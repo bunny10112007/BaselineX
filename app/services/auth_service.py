@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import Request
 
 from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+from app.core import is_cloud_mode
 from app.core.tenant import (
     DEFAULT_WORKSPACE_ID,
     validate_tenant_identifier,
@@ -81,8 +82,8 @@ def _parse_bool_env(name: str, default: bool) -> bool:
 
 
 def is_auth_required() -> bool:
-    """Return True when BASELINEX_AUTH_REQUIRED requires login/session or API key."""
-    return _parse_bool_env(_AUTH_REQUIRED_ENV, default=False)
+    """Require authentication in public cloud mode; local dev may opt in."""
+    return is_cloud_mode() or _parse_bool_env(_AUTH_REQUIRED_ENV, default=False)
 
 
 def is_signup_allowed() -> bool:

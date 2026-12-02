@@ -332,3 +332,52 @@ async def test_offline_mode_stays_deterministic_even_with_openai_compatible_head
     )
     assert res.status_code == 200
     assert res.json()["status"] == "VERIFIED_PARITY"
+
+
+@pytest.mark.parametrize("url", [
+    "http://localhost:11434", "http://169.254.169.254",
+    "https://untrusted.example/v1", "https://allowed.example/other",
+])
+def test_cloud_rejects_unconfigured_llm_endpoints(monkeypatch, url):
+    monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
+    monkeypatch.setenv("BASELINEX_LLM_BASE_URL", "https://allowed.example/v1")
+    with pytest.raises(LlmProviderError) as exc:
+        resolve_llm_config(header_provider="openai_compatible", header_base_url=url)
+    assert exc.value.status_code == 400
+
+
+def test_cloud_allows_only_configured_https_llm_endpoint(monkeypatch):
+    monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
+    monkeypatch.setenv("BASELINEX_LLM_BASE_URL", "https://allowed.example/v1")
+    monkeypatch.setenv("BASELINEX_LLM_API_KEY", "test-server-key")
+    cfg = resolve_llm_config(header_provider="openai_compatible",
+                             header_base_url="https://allowed.example/v1/")
+    assert cfg.api_key == "test-server-key"
+    monkeypatch.setenv("BASELINEX_LLM_BASE_URL", "http://allowed.example/v1")
+    with pytest.raises(LlmProviderError):
+        resolve_llm_config(header_provider="openai_compatible")
+
+
+def test_local_custom_endpoint_never_inherits_server_key(monkeypatch):
+    monkeypatch.setenv("BASELINEX_CLOUD_MODE", "false")
+    monkeypatch.setenv("BASELINEX_LLM_BASE_URL", "https://allowed.example/v1")
+    monkeypatch.setenv("BASELINEX_LLM_API_KEY", "test-server-key")
+    cfg = resolve_llm_config(header_provider="openai_compatible",
+                             header_base_url="http://localhost:11434")
+    assert cfg.api_key == ""
+    cfg = resolve_llm_config(header_provider="openai_compatible",
+                             header_base_url="http://localhost:11434", header_api_key="user-key")
+    assert cfg.api_key == "user-key"
+
+
+def test_cloud_rechecks_endpoint_before_outbound_request(monkeypatch):
+    from app.services.llm_provider import LlmRuntimeConfig
+    monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
+    monkeypatch.setenv("BASELINEX_LLM_BASE_URL", "https://allowed.example/v1")
+    cfg = LlmRuntimeConfig(provider="openai_compatible", base_url="https://untrusted.example/v1")
+    with pytest.raises(LlmProviderError):
+        call_openai_compatible_chat_sync(
+            file_path="a.py", llm_config=cfg, system_instruction="sys",
+            user_prompt="usr", plan_schema_cls=ModernizationPlan,
+            transport=httpx.MockTransport(lambda _: pytest.fail("Outbound call must be blocked")),
+        )
