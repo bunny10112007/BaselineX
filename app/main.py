@@ -9,13 +9,15 @@ from fastapi.staticfiles import StaticFiles
 load_dotenv()
 
 from app.core import is_cloud_mode
-from app.core.auth import is_api_key_auth_enabled, require_api_key
+from app.core.auth import is_auth_gate_enabled, require_api_key
 from app.routes.audit import router as audit_router
+from app.routes.auth import router as auth_router
 from app.routes.github import router as github_router
 from app.routes.modernize import router as modernize_router
 from app.routes.security import router as security_router
 from app.routes.terminal import router as terminal_router
 from app.routes.usage import router as usage_router
+from app.services.auth_service import is_auth_required, is_signup_allowed
 from app.services.usage_meter import QuotaExceededError
 
 app = FastAPI(title="BaseLineX API", version="1.0.0")
@@ -34,6 +36,7 @@ app.include_router(modernize_router, dependencies=_API_AUTH_DEPENDENCIES)
 app.include_router(terminal_router, dependencies=_API_AUTH_DEPENDENCIES)
 app.include_router(audit_router, dependencies=_API_AUTH_DEPENDENCIES)
 app.include_router(security_router, dependencies=_API_AUTH_DEPENDENCIES)
+app.include_router(auth_router)
 app.include_router(github_router)
 app.include_router(usage_router)
 
@@ -64,7 +67,9 @@ async def root_health() -> dict[str, object]:
         "status": "ok",
         "model": _configured_model(),
         "cloud_mode": is_cloud_mode(),
-        "auth_enabled": is_api_key_auth_enabled(),
+        "auth_enabled": is_auth_gate_enabled(),
+        "auth_required": is_auth_required(),
+        "allow_signup": is_signup_allowed(),
     }
 
 
@@ -76,7 +81,9 @@ async def health() -> dict[str, object]:
         "cwd": os.getcwd(),
         "model": _configured_model(),
         "cloud_mode": is_cloud_mode(),
-        "auth_enabled": is_api_key_auth_enabled(),
+        "auth_enabled": is_auth_gate_enabled(),
+        "auth_required": is_auth_required(),
+        "allow_signup": is_signup_allowed(),
     }
 
 

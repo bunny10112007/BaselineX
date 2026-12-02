@@ -5,6 +5,7 @@ import {
   EyeOff,
   KeyRound,
   Layers,
+  Lock,
   LockOpen,
   RotateCcw,
   ShieldCheck,
@@ -12,12 +13,14 @@ import {
 import {
   DEFAULT_ORG_ID,
   DEFAULT_WORKSPACE_ID,
+  type AuthUser,
   type WorkspaceConfig,
 } from "../types/workspace";
 
 interface WorkspaceBarProps {
   config: WorkspaceConfig;
   authEnabled: boolean | null;
+  authenticatedUser?: AuthUser | null;
   onChange: (next: WorkspaceConfig) => void;
   onReset: () => void;
 }
@@ -25,18 +28,28 @@ interface WorkspaceBarProps {
 export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
   config,
   authEnabled,
+  authenticatedUser = null,
   onChange,
   onReset,
 }) => {
   const [showKey, setShowKey] = useState(false);
 
-  const effectiveOrg = config.org_id.trim() || DEFAULT_ORG_ID;
-  const effectiveWs = config.workspace_id.trim() || DEFAULT_WORKSPACE_ID;
+  const isSessionLocked = Boolean(authenticatedUser);
+  const effectiveOrg =
+    authenticatedUser?.org_id || config.org_id.trim() || DEFAULT_ORG_ID;
+  const effectiveWs =
+    authenticatedUser?.workspace_id ||
+    config.workspace_id.trim() ||
+    DEFAULT_WORKSPACE_ID;
   const hasApiKey = config.api_key.trim().length > 0;
   const isCustom =
-    effectiveOrg !== DEFAULT_ORG_ID || effectiveWs !== DEFAULT_WORKSPACE_ID || hasApiKey;
+    (!isSessionLocked &&
+      (effectiveOrg !== DEFAULT_ORG_ID ||
+        effectiveWs !== DEFAULT_WORKSPACE_ID)) ||
+    hasApiKey;
 
   const normalizeFieldOnBlur = (field: "org_id" | "workspace_id", fallback: string) => {
+    if (isSessionLocked) return;
     const trimmed = config[field].trim() || fallback;
     if (trimmed !== config[field]) {
       onChange({ ...config, [field]: trimmed });
@@ -57,13 +70,19 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
           <input
             id="bx-org-id"
             type="text"
-            value={config.org_id}
+            value={effectiveOrg}
+            disabled={isSessionLocked}
             onChange={(e) => onChange({ ...config, org_id: e.target.value })}
             onBlur={() => normalizeFieldOnBlur("org_id", DEFAULT_ORG_ID)}
             placeholder={DEFAULT_ORG_ID}
             spellCheck={false}
             autoComplete="off"
-            className="h-7 w-28 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
+            title={
+              isSessionLocked
+                ? "Organization scope is locked to your authenticated session"
+                : undefined
+            }
+            className="h-7 w-28 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 disabled:opacity-65 disabled:cursor-not-allowed px-2 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
           />
         </div>
 
@@ -75,13 +94,19 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
           <input
             id="bx-workspace-id"
             type="text"
-            value={config.workspace_id}
+            value={effectiveWs}
+            disabled={isSessionLocked}
             onChange={(e) => onChange({ ...config, workspace_id: e.target.value })}
             onBlur={() => normalizeFieldOnBlur("workspace_id", DEFAULT_WORKSPACE_ID)}
             placeholder={DEFAULT_WORKSPACE_ID}
             spellCheck={false}
             autoComplete="off"
-            className="h-7 w-28 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
+            title={
+              isSessionLocked
+                ? "Workspace scope is locked to your authenticated session"
+                : undefined
+            }
+            className="h-7 w-28 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 disabled:opacity-65 disabled:cursor-not-allowed px-2 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
           />
         </div>
 
@@ -127,11 +152,17 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
       </div>
 
       <div className="hidden sm:flex items-center gap-2 text-[11px]">
-        <span className="h-6 inline-flex items-center font-mono text-zinc-400 px-2 rounded-md bg-[#111114] border border-white/[0.08]">
-          {effectiveOrg}/{effectiveWs}
+        <span className="h-6 inline-flex items-center gap-1 font-mono text-zinc-400 px-2 rounded-md bg-[#111114] border border-white/[0.08]">
+          {isSessionLocked && <Lock className="w-3 h-3 text-zinc-500" />}
+          <span>{effectiveOrg}/{effectiveWs}</span>
         </span>
 
-        {authEnabled === true && !hasApiKey ? (
+        {isSessionLocked ? (
+          <span className="h-6 inline-flex items-center gap-1 px-2 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-medium">
+            <ShieldCheck className="w-3 h-3" />
+            <span>Session active</span>
+          </span>
+        ) : authEnabled === true && !hasApiKey ? (
           <span className="h-6 inline-flex items-center gap-1 px-2 rounded-md bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 font-medium">
             <KeyRound className="w-3 h-3" />
             <span>Key required</span>

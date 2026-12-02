@@ -3,6 +3,10 @@ import os
 from fastapi import Depends, HTTPException, Request
 
 from app.core.tenant import TenantContext, get_tenant_context
+from app.services.auth_service import (
+    is_auth_required,
+    resolve_session_user_from_request,
+)
 
 API_KEYS_ENV_VAR = "BASELINEX_API_KEYS"
 AUTH_ERROR_DETAIL = "Invalid or missing API key"
@@ -24,6 +28,11 @@ def get_configured_api_keys() -> tuple[str, ...]:
 def is_api_key_auth_enabled() -> bool:
     """Return True when one or more valid API keys are configured."""
     return bool(get_configured_api_keys())
+
+
+def is_auth_gate_enabled() -> bool:
+    """Return True when API key auth or mandatory session login is active."""
+    return is_api_key_auth_enabled() or is_auth_required()
 
 
 def extract_api_key(request: Request) -> str | None:
@@ -54,24 +63,32 @@ def is_valid_api_key(presented_key: str, allowed_keys: tuple[str, ...]) -> bool:
 
 
 def require_api_key(request: Request) -> str | None:
-    """FastAPI dependency enforcing BASELINEX_API_KEYS when configured."""
+    """Enforce API key or active user session when auth is enabled, and bind session user."""
     allowed_keys = get_configured_api_keys()
-    if not allowed_keys:
-        return None
+    presented_key = extract_api_key(request)
+    if allowed_keys and presented_key and is_valid_api_key(presented_key, allowed_keys):
+        request.state.session_user = None
+        request.state._session_checked = True
+        return presented_key
 
-    presented = extract_api_key(request)
-    if not presented or not is_valid_api_key(presented, allowed_keys):
+    session_user = resolve_session_user_from_request(request)
+    request.state.session_user = session_user
+    request.state._session_checked = True
+    if session_user is not None:
+        return f"session:{session_user.id}"
+
+    if allowed_keys or is_auth_required():
         raise HTTPException(
             status_code=401,
             detail=AUTH_ERROR_DETAIL,
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return presented
+    return None
 
 
 def get_authenticated_tenant_context(
     _api_key: str | None = Depends(require_api_key),
     tenant: TenantContext = Depends(get_tenant_context),
 ) -> TenantContext:
-    """Enforce API key gate (when configured) and resolve TenantContext."""
+    """Enforce API key / session gate (when configured) and resolve TenantContext."""
     return tenant

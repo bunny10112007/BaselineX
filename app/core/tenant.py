@@ -83,8 +83,27 @@ def resolve_tenant_context(
     )
 
 
+def _get_verified_session_user(request: Request) -> Any:
+    """Return verified AuthUser bound by auth dependency or request session credentials."""
+    if getattr(request.state, "_session_checked", False):
+        return getattr(request.state, "session_user", None)
+    from app.services.auth_service import get_request_session_user
+
+    return get_request_session_user(request)
+
+
 def get_tenant_context(request: Request) -> TenantContext:
-    """FastAPI dependency resolving TenantContext from X-BaseLineX-* headers with safe defaults."""
+    """FastAPI dependency resolving TenantContext from session user or X-BaseLineX-* headers."""
+    session_user = _get_verified_session_user(request)
+    if session_user is not None:
+        try:
+            return resolve_tenant_context(
+                org_id=session_user.org_id,
+                workspace_id=session_user.workspace_id,
+                actor=session_user.email,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
         return resolve_tenant_context(
             org_id=request.headers.get(ORG_HEADER),
@@ -100,7 +119,11 @@ def resolve_audit_scope(
     query_org_id: str | None = None,
     query_workspace_id: str | None = None,
 ) -> tuple[str | None, str | None]:
-    """Resolve effective (org_id, workspace_id) audit filters from query params and/or headers."""
+    """Resolve effective (org_id, workspace_id) audit filters from session or query/headers."""
+    session_user = _get_verified_session_user(request)
+    if session_user is not None:
+        return session_user.org_id, session_user.workspace_id
+
     header_tenant = get_tenant_context(request)
     raw_hdr_org = (request.headers.get(ORG_HEADER) or "").strip()
     raw_hdr_ws = (request.headers.get(WORKSPACE_HEADER) or "").strip()
