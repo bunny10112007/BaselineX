@@ -43,6 +43,21 @@ JS_NEW_FUNCTION_RE = re.compile(r"""\bnew\s+Function\s*\(""")
 JS_LOOSE_EQ_RE = re.compile(r"""(?<![=!<>])==(?!=)|(?<![!])!=(?!=)""")
 JS_MODULE_EXPORTS_RE = re.compile(r"""\bmodule\.exports\b""")
 
+JAVA_PACKAGE_RE = re.compile(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;", re.MULTILINE)
+JAVA_IMPORT_RE = re.compile(
+    r"^\s*import\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.]*(?:\.\*)?)\s*;",
+    re.MULTILINE,
+)
+JAVA_TYPE_RE = re.compile(
+    r"\b(?:public\s+)?(?:abstract\s+|final\s+|sealed\s+|static\s+)*"
+    r"(?:class|record|interface|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+)
+CS_NAMESPACE_RE = re.compile(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_.]*)\b", re.MULTILINE)
+CS_USING_RE = re.compile(
+    r"^\s*(?:global\s+)?using\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*;",
+    re.MULTILINE,
+)
+
 
 class RepoScanError(Exception):
     """Typed archive validation error mapped to HTTP 400/413."""
@@ -56,7 +71,7 @@ class RepoScanError(Exception):
 class RepoFileEntry(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     relative_path: str
-    language: Literal["python", "javascript"]
+    language: Literal["python", "javascript", "java", "csharp"]
     line_count: int = Field(ge=0)
     imports: list[str]
     dependencies: list[str]
@@ -130,7 +145,13 @@ def _safe_extract_zip(zip_bytes: bytes, extract_root: Path) -> None:
                 rel_parts = PurePosixPath(info.filename.replace("\\", "/")).parts
                 if any(part in SKIP_DIR_PARTS for part in rel_parts):
                     continue
-                if PurePosixPath(info.filename).suffix.lower() not in {".py", ".js", ".cjs"}:
+                if PurePosixPath(info.filename).suffix.lower() not in {
+                    ".py",
+                    ".js",
+                    ".cjs",
+                    ".java",
+                    ".cs",
+                }:
                     continue
 
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -227,6 +248,44 @@ def _analyze_js_source(source: str) -> tuple[list[str], int, list[str]]:
     return dedup_imports, len(findings), findings
 
 
+def _analyze_java_source(source: str) -> tuple[list[str], int, list[str]]:
+    imports = [m.group(1) for m in JAVA_IMPORT_RE.finditer(source)]
+    findings: list[str] = []
+    for line_no, line in enumerate(source.splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith("//"):
+            continue
+        if "SimpleDateFormat" in line or re.search(r"\bjava\.util\.Date\b|\bnew\s+Date\s*\(", line):
+            findings.append(f"L{line_no}: Legacy java.util.Date / SimpleDateFormat usage")
+        if re.search(r"\b(?:Vector|Hashtable)\b", line):
+            findings.append(f"L{line_no}: Legacy Vector / Hashtable collection")
+        if re.search(r"\bnew\s+Comparator\s*<", line):
+            findings.append(f"L{line_no}: Verbose anonymous Comparator implementation")
+        if "Runtime.getRuntime().exec" in line or re.search(r"\bnew\s+ProcessBuilder\s*\(", line):
+            findings.append(f"L{line_no}: Dynamic OS process execution sink")
+    return list(dict.fromkeys(imports)), len(findings), findings
+
+
+def _analyze_csharp_source(source: str) -> tuple[list[str], int, list[str]]:
+    imports = [m.group(1) for m in CS_USING_RE.finditer(source)]
+    findings: list[str] = []
+    for line_no, line in enumerate(source.splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith("//"):
+            continue
+        if re.search(r"\bnamespace\s+[A-Za-z_][A-Za-z0-9_.]*\s*(?:\{|$)", stripped) and not stripped.endswith(";"):
+            findings.append(f"L{line_no}: Block-scoped .NET Framework namespace")
+        if re.search(r"\b(?:ArrayList|Hashtable)\b", line):
+            findings.append(f"L{line_no}: Non-generic ArrayList / Hashtable collection")
+        if re.search(r"\b(?:WebClient|HttpWebRequest)\b", line):
+            findings.append(f"L{line_no}: Legacy WebClient / HttpWebRequest usage")
+        if ".Result" in line or ".Wait()" in line:
+            findings.append(f"L{line_no}: Synchronous blocking .Result / .Wait() call")
+        if re.search(r"\bProcess\.Start\s*\(|\bBinaryFormatter\b", line):
+            findings.append(f"L{line_no}: High-risk .NET process or BinaryFormatter sink")
+    return list(dict.fromkeys(imports)), len(findings), findings
+
+
 def _resolve_python_import(importer_path: str, spec: str, known_files: set[str]) -> str | None:
     importer_dir = posixpath.dirname(importer_path)
     if spec.startswith("."):
@@ -272,6 +331,46 @@ def _resolve_js_import(importer_path: str, spec: str, known_files: set[str]) -> 
         if cand_norm in known_files and cand_norm != importer_path:
             return cand_norm
     return None
+
+
+def _resolve_java_import(
+    importer_path: str,
+    spec: str,
+    known_files: set[str],
+    java_fqcn_map: dict[str, list[str]],
+    java_pkg_map: dict[str, list[str]],
+) -> list[str]:
+    if spec.startswith(("java.", "javax.", "sun.", "jdk.")):
+        return []
+    matches: list[str] = []
+    if spec.endswith(".*"):
+        pkg = spec[:-2]
+        matches.extend(java_pkg_map.get(pkg, []))
+    else:
+        matches.extend(java_fqcn_map.get(spec, []))
+        # Also resolve static member imports (`pkg.Class.method`) via parent FQCN
+        if "." in spec and not matches:
+            parent_fqcn = spec.rsplit(".", 1)[0]
+            matches.extend(java_fqcn_map.get(parent_fqcn, []))
+        suffix_cand = f"{spec.replace('.', '/')}.java"
+        for known in known_files:
+            if known == suffix_cand or known.endswith(f"/{suffix_cand}"):
+                matches.append(known)
+    return [m for m in dict.fromkeys(matches) if m != importer_path]
+
+
+def _resolve_csharp_using(
+    importer_path: str,
+    spec: str,
+    cs_ns_map: dict[str, list[str]],
+) -> list[str]:
+    if spec == "System" or spec.startswith(("System.", "Microsoft.", "Windows.")):
+        return []
+    matches = list(cs_ns_map.get(spec, []))
+    if "." in spec and not matches:
+        # Handle `using static Namespace.TypeName;`
+        matches = list(cs_ns_map.get(spec.rsplit(".", 1)[0], []))
+    return [m for m in dict.fromkeys(matches) if m != importer_path]
 
 
 def _topological_modernization_order(
@@ -344,9 +443,13 @@ def _scan_directory_sync(
 
         suffix = path.suffix.lower()
         if suffix == ".py":
-            language: Literal["python", "javascript"] = "python"
+            language: Literal["python", "javascript", "java", "csharp"] = "python"
         elif suffix in {".js", ".cjs"}:
             language = "javascript"
+        elif suffix == ".java":
+            language = "java"
+        elif suffix == ".cs":
+            language = "csharp"
         else:
             continue
 
@@ -367,8 +470,12 @@ def _scan_directory_sync(
         line_count = len(source.splitlines())
         if language == "python":
             imports, risk_score, risk_findings = _analyze_python_source(source)
-        else:
+        elif language == "javascript":
             imports, risk_score, risk_findings = _analyze_js_source(source)
+        elif language == "java":
+            imports, risk_score, risk_findings = _analyze_java_source(source)
+        else:
+            imports, risk_score, risk_findings = _analyze_csharp_source(source)
 
         raw_records.append(
             {
@@ -383,6 +490,26 @@ def _scan_directory_sync(
         )
 
     known_files = {str(r["relative_path"]) for r in raw_records}
+    java_fqcn_map: dict[str, list[str]] = defaultdict(list)
+    java_pkg_map: dict[str, list[str]] = defaultdict(list)
+    cs_ns_map: dict[str, list[str]] = defaultdict(list)
+
+    for rec in raw_records:
+        rel_path = str(rec["relative_path"])
+        src = str(rec["source_code"])
+        if rec["language"] == "java":
+            pkg_match = JAVA_PACKAGE_RE.search(src)
+            pkg = pkg_match.group(1) if pkg_match else ""
+            if pkg:
+                java_pkg_map[pkg].append(rel_path)
+            type_names = JAVA_TYPE_RE.findall(src) or [PurePosixPath(rel_path).stem]
+            for type_name in type_names:
+                fqcn = f"{pkg}.{type_name}" if pkg else type_name
+                java_fqcn_map[fqcn].append(rel_path)
+        elif rec["language"] == "csharp":
+            for ns_match in CS_NAMESPACE_RE.finditer(src):
+                cs_ns_map[ns_match.group(1)].append(rel_path)
+
     deps_by_file: dict[str, list[str]] = {}
     risk_by_file: dict[str, int] = {}
     edges: list[DependencyEdge] = []
@@ -395,16 +522,27 @@ def _scan_directory_sync(
         resolved_deps: list[str] = []
 
         for spec in rec["imports"]:  # type: ignore[attr-defined]
+            spec_str = str(spec)
             if lang == "python":
-                target = _resolve_python_import(rel_path, str(spec), known_files)
+                single = _resolve_python_import(rel_path, spec_str, known_files)
+                targets = [single] if single else []
+            elif lang == "javascript":
+                single = _resolve_js_import(rel_path, spec_str, known_files)
+                targets = [single] if single else []
+            elif lang == "java":
+                targets = _resolve_java_import(
+                    rel_path, spec_str, known_files, java_fqcn_map, java_pkg_map
+                )
             else:
-                target = _resolve_js_import(rel_path, str(spec), known_files)
-            if target and target not in resolved_deps:
-                resolved_deps.append(target)
-                edge_key = (rel_path, target)
-                if edge_key not in seen_edges:
-                    seen_edges.add(edge_key)
-                    edges.append(DependencyEdge(source=rel_path, target=target))
+                targets = _resolve_csharp_using(rel_path, spec_str, cs_ns_map)
+
+            for target in targets:
+                if target and target not in resolved_deps:
+                    resolved_deps.append(target)
+                    edge_key = (rel_path, target)
+                    if edge_key not in seen_edges:
+                        seen_edges.add(edge_key)
+                        edges.append(DependencyEdge(source=rel_path, target=target))
 
         deps_by_file[rel_path] = resolved_deps
 

@@ -37,6 +37,14 @@ from app.services.policy_engine import (
     PolicyParseError,
     parse_policy_yaml,
 )
+from app.services.enterprise_modernizer import (
+    SAMPLE_LEGACY_CSHARP_CODE,
+    SAMPLE_LEGACY_CSHARP_FILE,
+    SAMPLE_LEGACY_JAVA_CODE,
+    SAMPLE_LEGACY_JAVA_FILE,
+    is_dotnet_target,
+    is_java_target,
+)
 from app.services.shadow_wrapper import ShadowWrapperBundle, generate_shadow_wrapper
 from app.services.sql_modernizer import is_sql_target
 from app.services.usage_meter import (
@@ -286,8 +294,20 @@ async def get_default_policy_yaml() -> dict[str, str]:
 
 @router.get("/sample")
 async def get_sample_legacy_module(
-    lang: Literal["py", "js", "sql"] = Query(default="py"),
+    lang: Literal["py", "js", "sql", "java", "cs"] = Query(default="py"),
 ) -> dict[str, str]:
+    if lang == "java":
+        return {
+            "file_path": SAMPLE_LEGACY_JAVA_FILE,
+            "legacy_code": SAMPLE_LEGACY_JAVA_CODE,
+            "target_runtime": "java21",
+        }
+    if lang == "cs":
+        return {
+            "file_path": SAMPLE_LEGACY_CSHARP_FILE,
+            "legacy_code": SAMPLE_LEGACY_CSHARP_CODE,
+            "target_runtime": "dotnet8",
+        }
     if lang == "sql":
         return {
             "file_path": SAMPLE_LEGACY_SQL_FILE,
@@ -579,14 +599,23 @@ class CreateGitHubPrRequest(BaseModel):
 @router.post("/export-pr-markdown", response_model=PrMarkdownExport)
 async def export_pr_markdown(req: ExportPrMarkdownRequest) -> PrMarkdownExport:
     is_js = _is_javascript_target(req.report.file_path, req.report.target_runtime)
+    is_sql = is_sql_target(req.report.file_path, req.report.target_runtime)
+    is_java = is_java_target(req.report.file_path, req.report.target_runtime)
+    is_dotnet = is_dotnet_target(req.report.file_path, req.report.target_runtime)
     golden_filename = req.report.golden_test_filename.strip() or build_golden_test_filename(
-        req.report.file_path, is_js=is_js
+        req.report.file_path,
+        is_js=is_js,
+        is_java=is_java,
+        is_dotnet=is_dotnet,
     )
     golden_code = req.report.golden_test_code or build_golden_test_code(
         req.report.file_path,
         req.report.characterization_tests,
         req.report.parity,
         is_js=is_js,
+        is_sql=is_sql,
+        is_java=is_java,
+        is_dotnet=is_dotnet,
     )
     enriched_report = req.report.model_copy(
         update={
@@ -643,7 +672,11 @@ class ShadowWrapperRequest(BaseModel):
 
 @router.post("/shadow-wrapper", response_model=ShadowWrapperBundle)
 async def create_shadow_wrapper(req: ShadowWrapperRequest) -> ShadowWrapperBundle:
-    if is_sql_target(req.file_path, req.target_runtime):
+    if (
+        is_sql_target(req.file_path, req.target_runtime)
+        or is_java_target(req.file_path, req.target_runtime)
+        or is_dotnet_target(req.file_path, req.target_runtime)
+    ):
         raise HTTPException(
             status_code=422,
             detail="Shadow-traffic code wrappers apply to Python and JavaScript/TypeScript modules.",

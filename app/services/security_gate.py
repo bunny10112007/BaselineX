@@ -220,9 +220,13 @@ def scan_dangerous_sinks(source_code: str, file_path: str) -> list[SecurityFindi
     """Flags dangerous execution sinks with exact line numbers and severity."""
     findings: list[SecurityFinding] = []
     lower_path = file_path.strip().lower()
-    is_js = lower_path.endswith((".js", ".cjs", ".mjs", ".ts"))
+    is_js = lower_path.endswith((".js", ".cjs", ".mjs", ".ts", ".mts"))
+    is_java = lower_path.endswith(".java")
+    is_cs = lower_path.endswith(".cs")
+    is_sql = lower_path.endswith(".sql")
+    is_py = not (is_js or is_java or is_cs or is_sql)
 
-    if not is_js:
+    if is_py:
         try:
             tree = ast.parse(source_code)
             for node in ast.walk(tree):
@@ -318,7 +322,57 @@ def scan_dangerous_sinks(source_code: str, file_path: str) -> list[SecurityFindi
                         message=f"Raw SQL string interpolation/concatenation at line {line_no}.",
                     )
                 )
-        else:
+        elif is_java:
+            if stripped.startswith("//"):
+                continue
+            if "Runtime.getRuntime().exec" in line or re.search(r"\bnew\s+ProcessBuilder\s*\(", line):
+                findings.append(
+                    SecurityFinding(
+                        category="dangerous_sink",
+                        severity="HIGH",
+                        line=line_no,
+                        file_path=file_path,
+                        rule_id="java-command-exec",
+                        message=f"Command execution sink at line {line_no}.",
+                    )
+                )
+            if re.search(r"\bnew\s+ObjectInputStream\s*\(", line):
+                findings.append(
+                    SecurityFinding(
+                        category="dangerous_sink",
+                        severity="HIGH",
+                        line=line_no,
+                        file_path=file_path,
+                        rule_id="java-deserialization",
+                        message=f"Unsafe Java ObjectInputStream deserialization at line {line_no}.",
+                    )
+                )
+        elif is_cs:
+            if stripped.startswith("//"):
+                continue
+            if re.search(r"\bProcess\.Start\s*\(", line):
+                findings.append(
+                    SecurityFinding(
+                        category="dangerous_sink",
+                        severity="HIGH",
+                        line=line_no,
+                        file_path=file_path,
+                        rule_id="dotnet-process-start",
+                        message=f"Command execution via Process.Start() at line {line_no}.",
+                    )
+                )
+            if re.search(r"\bBinaryFormatter\b", line):
+                findings.append(
+                    SecurityFinding(
+                        category="dangerous_sink",
+                        severity="HIGH",
+                        line=line_no,
+                        file_path=file_path,
+                        rule_id="dotnet-binaryformatter",
+                        message=f"Obsolete unsafe BinaryFormatter usage at line {line_no}.",
+                    )
+                )
+        elif is_py:
             if stripped.startswith("#"):
                 continue
             if _SQL_CALL_RE.search(line):

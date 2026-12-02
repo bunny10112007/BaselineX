@@ -414,22 +414,76 @@ def _analyze_sql_metrics(source: str) -> tuple[int, float, float]:
     return complexity, type_cov, maintainability
 
 
+def _analyze_enterprise_metrics(source: str, *, kind: str) -> tuple[int, float, float]:
+    """Compute cyclomatic complexity, modern type/API coverage %, and maintainability for Java/C#."""
+    stripped = _strip_js_comments_and_strings(source)
+    loc = _count_non_blank_lines(source)
+    branches = (
+        len(_JS_BRANCH_RE.findall(stripped))
+        + len(_JS_LOGICAL_RE.findall(stripped))
+        + len(_JS_TERNARY_RE.findall(stripped))
+    )
+    complexity = max(1, 1 + branches)
+
+    if kind == "java":
+        modern_hits = len(
+            re.findall(
+                r"\b(?:record|List\s*<|Map\s*<|ArrayList\s*<|HashMap\s*<|LocalDate|DateTimeFormatter|Instant)\b|->",
+                source,
+            )
+        )
+        legacy_hits = len(
+            re.findall(
+                r"\b(?:Vector|Hashtable|SimpleDateFormat|java\.util\.Date|new\s+Date\s*\()\b|new\s+Comparator\s*<",
+                source,
+            )
+        )
+    else:
+        modern_hits = len(
+            re.findall(
+                r"\b(?:record|List\s*<|Dictionary\s*<|HttpClient|async|await|Task<)\b|namespace\s+[A-Za-z_][A-Za-z0-9_.]*\s*;",
+                source,
+            )
+        )
+        legacy_hits = len(
+            re.findall(
+                r"\b(?:ArrayList|Hashtable|WebClient|HttpWebRequest)\b|\.Result\b|\.Wait\s*\(\s*\)",
+                source,
+            )
+        )
+
+    total_slots = modern_hits + legacy_hits
+    type_cov = round((modern_hits / total_slots) * 100.0, 1) if total_slots > 0 else 100.0
+    maintainability = _compute_maintainability(loc, complexity, float(loc))
+    return complexity, type_cov, maintainability
+
+
 def compute_quality_scorecard(
     legacy_code: str,
     modernized_code: str,
     is_js: bool,
     is_sql: bool = False,
+    *,
+    is_java: bool = False,
+    is_dotnet: bool = False,
 ) -> QualityScorecard:
     """Compute cyclomatic complexity, type annotation coverage %, and maintainability before/after."""
-    analyzer = (
-        _analyze_sql_metrics
-        if is_sql
-        else _analyze_js_ts_metrics
-        if is_js
-        else _analyze_python_metrics
-    )
-    before_cc, before_types, before_mi = analyzer(legacy_code)
-    after_cc, after_types, after_mi = analyzer(modernized_code)
+    if is_java:
+        before_cc, before_types, before_mi = _analyze_enterprise_metrics(legacy_code, kind="java")
+        after_cc, after_types, after_mi = _analyze_enterprise_metrics(modernized_code, kind="java")
+    elif is_dotnet:
+        before_cc, before_types, before_mi = _analyze_enterprise_metrics(legacy_code, kind="dotnet")
+        after_cc, after_types, after_mi = _analyze_enterprise_metrics(modernized_code, kind="dotnet")
+    else:
+        analyzer = (
+            _analyze_sql_metrics
+            if is_sql
+            else _analyze_js_ts_metrics
+            if is_js
+            else _analyze_python_metrics
+        )
+        before_cc, before_types, before_mi = analyzer(legacy_code)
+        after_cc, after_types, after_mi = analyzer(modernized_code)
     delta_pct = round(((after_cc - before_cc) / before_cc) * 100.0, 1)
 
     return QualityScorecard(
