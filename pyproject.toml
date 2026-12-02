@@ -1,0 +1,32 @@
+[project]
+name = "baselinex"
+version = "0.1.0"
+description = "Verified AI Modernization of Legacy Code with Source-Line Traceability and Executable Baseline Parity"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "python-dotenv>=1.0.1",
+    "httpx>=0.28.0",
+    "google-genai>=3.6.1",
+    "google-cloud-storage>=2.18.2",
+    "google-cloud-firestore>=2.19.0",
+    "python-multipart>=0.0.34",
+]
+
+[project.scripts]
+baselinex = "app.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.4",
+    "pytest-asyncio>=0.24.0",
+]

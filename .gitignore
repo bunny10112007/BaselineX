@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Environment & local state
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.baselinex.bak
+.baselinex-artifacts/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+*.log
+
+# Standalone Promo Video Generator
+promo-video/.tts-venv/
+promo-video/node_modules/
+promo-video/build/
+promo-video/public/audio/
+promo-video/scripts/friend_ref.wav
