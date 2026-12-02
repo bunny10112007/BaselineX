@@ -26,10 +26,16 @@ export interface AuthUser {
   created_at: string;
 }
 
+export interface OAuthProvidersStatus {
+  google: boolean;
+  github: boolean;
+}
+
 export interface AuthStatusResponse {
   authenticated: boolean;
   auth_required: boolean;
   allow_signup: boolean;
+  oauth_providers?: OAuthProvidersStatus;
   user: AuthUser | null;
 }
 

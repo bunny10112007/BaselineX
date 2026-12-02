@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hmac
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
 from app.core import is_cloud_mode
@@ -10,6 +12,7 @@ from app.services.auth_service import (
     EmailAlreadyExistsError,
     SESSION_COOKIE_NAME,
     authenticate_user,
+    create_session,
     extract_session_token_candidates,
     get_request_session_user,
     get_session_ttl_hours,
@@ -17,6 +20,19 @@ from app.services.auth_service import (
     is_signup_allowed,
     register_user,
     revoke_session_token,
+)
+from app.services.oauth_service import (
+    OAUTH_STATE_COOKIE_NAME,
+    OAUTH_STATE_TTL_SECONDS,
+    OAuthCallbackError,
+    build_oauth_authorize_url,
+    build_oauth_redirect_uri,
+    exchange_oauth_code_for_profile,
+    generate_oauth_state,
+    get_configured_oauth_providers,
+    get_oauth_provider_config,
+    link_or_provision_oauth_user,
+    validate_oauth_provider,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -122,5 +138,148 @@ def get_me(request: Request) -> dict[str, Any]:
         "authenticated": session_user is not None,
         "auth_required": is_auth_required(),
         "allow_signup": is_signup_allowed(),
+        "oauth_providers": get_configured_oauth_providers(),
         "user": session_user.to_dict() if session_user is not None else None,
     }
+
+
+def _set_oauth_state_cookie(response: Response, state: str) -> None:
+    response.set_cookie(
+        key=OAUTH_STATE_COOKIE_NAME,
+        value=state,
+        httponly=True,
+        samesite="lax",
+        secure=is_cloud_mode(),
+        max_age=OAUTH_STATE_TTL_SECONDS,
+        path="/",
+    )
+
+
+def _clear_oauth_state_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=OAUTH_STATE_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=is_cloud_mode(),
+    )
+
+
+def _oauth_error_response(request: Request, code: str, detail: str) -> Response:
+    accept = (request.headers.get("Accept") or "").lower()
+    if "application/json" in accept:
+        resp: Response = JSONResponse(
+            status_code=400,
+            content={"detail": detail, "auth_error": code},
+        )
+    else:
+        resp = RedirectResponse(url=f"/?auth_error={code}", status_code=302)
+    _clear_oauth_state_cookie(resp)
+    return resp
+
+
+@router.get("/oauth/{provider}/start")
+def oauth_start(provider: str, request: Request) -> Response:
+    """Initiate OAuth2 Authorization Code redirect for Google or GitHub."""
+    try:
+        clean_provider = validate_oauth_provider(provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    config = get_oauth_provider_config(clean_provider)
+    if config is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"OAuth provider '{clean_provider}' is not configured on this server.",
+        )
+
+    try:
+        redirect_uri = build_oauth_redirect_uri(request, clean_provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    state = generate_oauth_state()
+    authorize_url = build_oauth_authorize_url(
+        provider=clean_provider,
+        config=config,
+        redirect_uri=redirect_uri,
+        state=state,
+    )
+    redirect_resp = RedirectResponse(url=authorize_url, status_code=302)
+    _set_oauth_state_cookie(redirect_resp, state)
+    return redirect_resp
+
+
+@router.get("/oauth/{provider}/callback")
+def oauth_callback(
+    provider: str,
+    request: Request,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+) -> Response:
+    """Handle OAuth2 callback, verify CSRF state, link/provision user, and set session."""
+    try:
+        clean_provider = validate_oauth_provider(provider)
+    except ValueError as exc:
+        return _oauth_error_response(request, "unsupported_provider", str(exc))
+
+    if error and error.strip():
+        return _oauth_error_response(
+            request,
+            "oauth_denied",
+            "Authentication was canceled or denied by the OAuth provider.",
+        )
+
+    cookie_state = (request.cookies.get(OAUTH_STATE_COOKIE_NAME) or "").strip()
+    query_state = (state or "").strip()
+    if not cookie_state or not query_state or not hmac.compare_digest(cookie_state, query_state):
+        return _oauth_error_response(
+            request,
+            "invalid_state",
+            "OAuth state check failed or expired. Please try signing in again.",
+        )
+
+    clean_code = (code or "").strip()
+    if not clean_code:
+        return _oauth_error_response(
+            request,
+            "missing_code",
+            "OAuth callback did not include an authorization code.",
+        )
+
+    config = get_oauth_provider_config(clean_provider)
+    if config is None:
+        return _oauth_error_response(
+            request,
+            "provider_not_configured",
+            f"OAuth provider '{clean_provider}' is not configured on this server.",
+        )
+
+    try:
+        redirect_uri = build_oauth_redirect_uri(request, clean_provider)
+    except ValueError:
+        return _oauth_error_response(
+            request,
+            "invalid_redirect",
+            "Invalid server public base URL configuration.",
+        )
+
+    transport = getattr(request.app.state, "oauth_http_transport", None)
+    try:
+        profile = exchange_oauth_code_for_profile(
+            provider=clean_provider,
+            config=config,
+            code=clean_code,
+            redirect_uri=redirect_uri,
+            transport=transport,
+        )
+        user = link_or_provision_oauth_user(profile)
+    except OAuthCallbackError as exc:
+        return _oauth_error_response(request, exc.code, exc.detail)
+
+    raw_token, _expires_at = create_session(user)
+    redirect_resp = RedirectResponse(url="/", status_code=302)
+    _clear_oauth_state_cookie(redirect_resp)
+    _set_session_cookie(redirect_resp, raw_token)
+    return redirect_resp

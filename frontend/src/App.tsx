@@ -3,6 +3,7 @@ import { MotionConfig } from "framer-motion";
 import { BarChart3, Code2, Command, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
 import { AuditDashboard } from "./components/AuditDashboard";
 import { AuthPage } from "./components/AuthPage";
+import { LandingPage } from "./components/LandingPage";
 import { ModernizerWorkspace } from "./components/ModernizerWorkspace";
 import { TerminalPane } from "./components/TerminalPane";
 import { WorkspaceBar } from "./components/WorkspaceBar";
@@ -17,11 +18,13 @@ import {
   type AuthLoginResponse,
   type AuthStatusResponse,
   type AuthUser,
+  type OAuthProvidersStatus,
   type TerminalEntry,
   type WorkspaceConfig,
 } from "./types/workspace";
 
 type AppView = "workbench" | "audit";
+type EntryView = "landing" | "auth" | "workspace";
 
 export function App() {
   const [sessionId] = useState(() => `bx_${Math.random().toString(36).slice(2, 10)}`);
@@ -37,9 +40,18 @@ export function App() {
   const [authEnabled, setAuthEnabled] = useState<boolean | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const [allowSignup, setAllowSignup] = useState(true);
+  const [oauthProviders, setOauthProviders] = useState<OAuthProvidersStatus>({
+    google: false,
+    github: false,
+  });
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
-  const [showAuthGate, setShowAuthGate] = useState(false);
+  const [initialAuthError, setInitialAuthError] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("auth_error");
+  });
+  const [entryView, setEntryView] = useState<EntryView>("landing");
+  const [authInitialMode, setAuthInitialMode] = useState<"signin" | "register">("signin");
   const [workspaceConfig, setWorkspaceConfig] = useState<WorkspaceConfig>(() =>
     loadWorkspaceConfig()
   );
@@ -70,7 +82,8 @@ export function App() {
         saveWorkspaceConfig(next);
         return next;
       });
-      setShowAuthGate(true);
+      setAuthInitialMode("signin");
+      setEntryView("auth");
     };
     window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
     return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
@@ -116,7 +129,8 @@ export function App() {
 
   const handleAuthSuccess = useCallback((auth: AuthLoginResponse) => {
     setAuthUser(auth.user);
-    setShowAuthGate(false);
+    setInitialAuthError(null);
+    setEntryView("workspace");
     setWorkspaceConfig((prev) => {
       const next: WorkspaceConfig = {
         ...prev,
@@ -132,7 +146,8 @@ export function App() {
   const handleApiKeyAuth = useCallback(
     (apiKey: string, orgId: string, workspaceId: string) => {
       setAuthUser(null);
-      setShowAuthGate(false);
+      setInitialAuthError(null);
+      setEntryView("workspace");
       setWorkspaceConfig((prev) => {
         const next: WorkspaceConfig = {
           ...prev,
@@ -159,6 +174,7 @@ export function App() {
       // Clear local credentials even if network request fails
     }
     setAuthUser(null);
+    setInitialAuthError(null);
     setWorkspaceConfig((prev) => {
       const next: WorkspaceConfig = {
         ...prev,
@@ -168,12 +184,10 @@ export function App() {
       saveWorkspaceConfig(next);
       return next;
     });
-    if (authRequired || authEnabled) {
-      setShowAuthGate(true);
-    }
-  }, [authEnabled, authRequired]);
+    setEntryView("landing");
+  }, []);
 
-  // Sync real backend CWD, health status, and session state on initial load
+  // Sync real backend CWD, health status, and session/OAuth state on initial load
   useEffect(() => {
     const controller = new AbortController();
     Promise.allSettled([
@@ -215,10 +229,13 @@ export function App() {
           setAuthRequired(meData.auth_required);
           setAllowSignup(meData.allow_signup);
           requiredFlag = meData.auth_required;
+          if (meData.oauth_providers) {
+            setOauthProviders(meData.oauth_providers);
+          }
 
           if (meData.authenticated && meData.user) {
             setAuthUser(meData.user);
-            setShowAuthGate(false);
+            setEntryView("workspace");
             setWorkspaceConfig((prev) => {
               if (
                 prev.org_id === meData.user!.org_id &&
@@ -238,7 +255,6 @@ export function App() {
           }
         }
 
-        // Not authenticated by user session: check whether API key or gate requires sign-in
         setAuthUser(null);
         const currentCfg = loadWorkspaceConfig();
         if (currentCfg.session_token) {
@@ -247,27 +263,34 @@ export function App() {
           setWorkspaceConfig(cleared);
         }
 
-        if (requiredFlag || gateEnabled) {
-          const key = currentCfg.api_key.trim();
-          if (key) {
-            try {
-              const probe = await fetch("/api/usage", {
-                signal: controller.signal,
-                credentials: "include",
-                headers: buildWorkspaceHeaders(undefined, currentCfg),
-              });
-              if (probe.ok) {
-                setShowAuthGate(false);
-                return;
-              }
-            } catch {
-              // Ignore probe error and require sign-in below
-            }
-          }
-          setShowAuthGate(true);
-        } else {
-          setShowAuthGate(false);
+        const hasUrlAuthError =
+          Boolean(initialAuthError) ||
+          (typeof window !== "undefined" &&
+            Boolean(new URLSearchParams(window.location.search).get("auth_error")));
+
+        if (hasUrlAuthError) {
+          setAuthInitialMode("signin");
+          setEntryView("auth");
+          return;
         }
+
+        if ((requiredFlag || gateEnabled) && currentCfg.api_key.trim()) {
+          try {
+            const probe = await fetch("/api/usage", {
+              signal: controller.signal,
+              credentials: "include",
+              headers: buildWorkspaceHeaders(undefined, currentCfg),
+            });
+            if (probe.ok) {
+              setEntryView("workspace");
+              return;
+            }
+          } catch {
+            // Ignore probe error and fall through to landing page
+          }
+        }
+
+        setEntryView("landing");
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -278,7 +301,7 @@ export function App() {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [initialAuthError]);
 
   const openCommands = useCallback(() => {
     const dialog = commandDialogRef.current;
@@ -455,19 +478,52 @@ export function App() {
     );
   }
 
-  if (showAuthGate) {
+  if (entryView === "landing") {
+    return (
+      <MotionConfig reducedMotion="user">
+        <LandingPage
+          allowSignup={allowSignup}
+          authRequired={authRequired || Boolean(authEnabled)}
+          onSignIn={() => {
+            setAuthInitialMode("signin");
+            setInitialAuthError(null);
+            setEntryView("auth");
+          }}
+          onCreateAccount={() => {
+            setAuthInitialMode(allowSignup ? "register" : "signin");
+            setInitialAuthError(null);
+            setEntryView("auth");
+          }}
+          onExploreDemo={
+            !(authRequired || authEnabled)
+              ? () => setEntryView("workspace")
+              : undefined
+          }
+        />
+      </MotionConfig>
+    );
+  }
+
+  if (entryView === "auth") {
     return (
       <MotionConfig reducedMotion="user">
         <AuthPage
           authRequired={authRequired || Boolean(authEnabled)}
           allowSignup={allowSignup}
+          oauthProviders={oauthProviders}
+          initialMode={authInitialMode}
+          initialAuthError={initialAuthError}
           defaultOrgId={workspaceConfig.org_id}
           defaultWorkspaceId={workspaceConfig.workspace_id}
+          onBackToLanding={() => {
+            setInitialAuthError(null);
+            setEntryView("landing");
+          }}
           onAuthSuccess={handleAuthSuccess}
           onApiKeyAuth={handleApiKeyAuth}
           onContinueDemo={
             !(authRequired || authEnabled)
-              ? () => setShowAuthGate(false)
+              ? () => setEntryView("workspace")
               : undefined
           }
         />
@@ -558,7 +614,11 @@ export function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => setShowAuthGate(true)}
+                onClick={() => {
+                  setAuthInitialMode("signin");
+                  setInitialAuthError(null);
+                  setEntryView("auth");
+                }}
                 className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-xs font-medium text-indigo-200 transition-colors"
               >
                 <LogIn className="w-3.5 h-3.5 text-indigo-400" />

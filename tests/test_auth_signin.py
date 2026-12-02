@@ -148,6 +148,7 @@ def test_auth_me_anonymous_and_session():
         "authenticated": False,
         "auth_required": False,
         "allow_signup": True,
+        "oauth_providers": {"google": False, "github": False},
         "user": None,
     }
 
