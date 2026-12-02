@@ -111,6 +111,9 @@ export interface ParityAttempt {
 
 export interface ModernizationReport {
   run_id: string;
+  org_id?: string;
+  workspace_id?: string;
+  actor?: string;
   file_path: string;
   target_runtime: string;
   module_summary: string;
@@ -136,6 +139,9 @@ export interface ModernizationReport {
 
 export interface AuditRunEntry {
   run_id: string;
+  org_id?: string;
+  workspace_id?: string;
+  actor?: string;
   file_path: string;
   target_runtime: string;
   status: string;

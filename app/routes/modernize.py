@@ -7,12 +7,13 @@ import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.cloud.gcp_sync import sync_modernization_audit_to_gcp
 from app.core import is_cloud_mode
+from app.core.tenant import TenantContext, get_tenant_context
 from app.services.modernizer import (
     SAMPLE_LEGACY_CODE,
     SAMPLE_LEGACY_FILE,
@@ -178,10 +179,18 @@ def _format_sse(event: str, payload: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload)}\n\n"
 
 
-def _build_batch_error_report(item: BatchFileItem, detail: str) -> ModernizationReport:
+def _build_batch_error_report(
+    item: BatchFileItem,
+    detail: str,
+    tenant: TenantContext | None = None,
+) -> ModernizationReport:
     """Construct a structured PARITY_FAILED report if a batch item errors mid-stream."""
+    active_tenant = tenant or TenantContext()
     return ModernizationReport(
         run_id=uuid.uuid4().hex[:12],
+        org_id=active_tenant.org_id,
+        workspace_id=active_tenant.workspace_id,
+        actor=active_tenant.actor,
         file_path=item.relative_path,
         target_runtime=item.target_runtime,
         module_summary=detail,
@@ -215,6 +224,7 @@ async def _execute_and_record_run(
     target_runtime: str,
     repo_files: dict[str, str] | None = None,
     policy: PolicyConfig | None = None,
+    tenant: TenantContext | None = None,
 ) -> ModernizationReport:
     """Run single-module parity verification and record audit telemetry."""
     run_id = uuid.uuid4().hex[:12]
@@ -226,6 +236,7 @@ async def _execute_and_record_run(
         target_runtime=target_runtime,
         repo_files=repo_files,
         policy=policy,
+        tenant=tenant,
     )
     duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
     report_with_timing = report.model_copy(update={"duration_ms": duration_ms})
@@ -279,7 +290,10 @@ async def get_sample_legacy_module(
 
 
 @router.post("/run", response_model=ModernizationReport)
-async def run_modernization(req: ModernizeRequest) -> ModernizationReport:
+async def run_modernization(
+    req: ModernizeRequest,
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> ModernizationReport:
     policy_cfg = _parse_optional_policy_yaml(req.policy_yaml)
     try:
         return await _execute_and_record_run(
@@ -288,6 +302,7 @@ async def run_modernization(req: ModernizeRequest) -> ModernizationReport:
             target_runtime=req.target_runtime,
             repo_files=req.repo_files,
             policy=policy_cfg,
+            tenant=tenant,
         )
     except ModernizerServiceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -297,6 +312,7 @@ async def run_modernization(req: ModernizeRequest) -> ModernizationReport:
 async def stream_batch_modernization(
     req: BatchStreamRequest,
     request: Request,
+    tenant: TenantContext = Depends(get_tenant_context),
 ) -> StreamingResponse:
     """Modernize repository files sequentially in topological order and stream SSE progress."""
     policy_cfg = _parse_optional_policy_yaml(req.policy_yaml)
@@ -329,9 +345,10 @@ async def stream_batch_modernization(
                     target_runtime=item.target_runtime,
                     repo_files=batch_repo_files,
                     policy=policy_cfg,
+                    tenant=tenant,
                 )
             except ModernizerServiceError as exc:
-                report = _build_batch_error_report(item, exc.detail)
+                report = _build_batch_error_report(item, exc.detail, tenant=tenant)
 
             policy_passed = (
                 report.policy_evaluation.passed

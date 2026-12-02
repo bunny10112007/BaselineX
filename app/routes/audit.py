@@ -1,5 +1,5 @@
 import asyncio
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.cloud.gcp_sync import (
@@ -8,6 +8,14 @@ from app.cloud.gcp_sync import (
     fetch_roi_audit_telemetry,
     fetch_shadow_mismatches,
     record_shadow_mismatch,
+)
+from app.core.tenant import (
+    DEFAULT_ACTOR,
+    DEFAULT_ORG_ID,
+    DEFAULT_WORKSPACE_ID,
+    TenantContext,
+    get_tenant_context,
+    resolve_audit_scope,
 )
 from app.services.repo_scanner import RepoScanResponse
 from app.services.roi_estimator import (
@@ -23,6 +31,9 @@ router = APIRouter(prefix="/api/audit", tags=["audit"])
 class AuditRunEntry(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     run_id: str
+    org_id: str = DEFAULT_ORG_ID
+    workspace_id: str = DEFAULT_WORKSPACE_ID
+    actor: str = DEFAULT_ACTOR
     file_path: str
     target_runtime: str
     status: str
@@ -57,9 +68,18 @@ class AuditMetricsResponse(BaseModel):
 
 @router.get("/runs", response_model=AuditRunsResponse)
 async def list_audit_runs(
+    request: Request,
     limit: int = Query(default=50, ge=1, le=200),
+    org_id: str | None = Query(default=None),
+    workspace_id: str | None = Query(default=None),
 ) -> AuditRunsResponse:
-    runs, backend, gcp_configured = await asyncio.to_thread(fetch_audit_runs, limit)
+    scope_org, scope_ws = resolve_audit_scope(request, org_id, workspace_id)
+    runs, backend, gcp_configured = await asyncio.to_thread(
+        fetch_audit_runs,
+        limit,
+        org_id=scope_org,
+        workspace_id=scope_ws,
+    )
     return AuditRunsResponse(
         runs=[AuditRunEntry(**r) for r in runs],
         storage_backend=backend,
@@ -68,8 +88,17 @@ async def list_audit_runs(
 
 
 @router.get("/metrics", response_model=AuditMetricsResponse)
-async def get_audit_metrics() -> AuditMetricsResponse:
-    metrics, backend, gcp_configured = await asyncio.to_thread(fetch_audit_metrics)
+async def get_audit_metrics(
+    request: Request,
+    org_id: str | None = Query(default=None),
+    workspace_id: str | None = Query(default=None),
+) -> AuditMetricsResponse:
+    scope_org, scope_ws = resolve_audit_scope(request, org_id, workspace_id)
+    metrics, backend, gcp_configured = await asyncio.to_thread(
+        fetch_audit_metrics,
+        org_id=scope_org,
+        workspace_id=scope_ws,
+    )
     return AuditMetricsResponse(
         **metrics,
         storage_backend=backend,
@@ -97,6 +126,9 @@ class ShadowMismatchRequest(BaseModel):
 class ShadowMismatchRecord(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     mismatch_id: str
+    org_id: str = DEFAULT_ORG_ID
+    workspace_id: str = DEFAULT_WORKSPACE_ID
+    actor: str = DEFAULT_ACTOR
     file_path: str
     function_name: str
     inputs_repr: str
@@ -116,16 +148,34 @@ class ShadowMismatchesResponse(BaseModel):
 
 
 @router.post("/shadow-mismatch", response_model=ShadowMismatchRecord)
-async def log_shadow_mismatch(req: ShadowMismatchRequest) -> ShadowMismatchRecord:
-    saved = await asyncio.to_thread(record_shadow_mismatch, req.model_dump())
+async def log_shadow_mismatch(
+    req: ShadowMismatchRequest,
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> ShadowMismatchRecord:
+    payload = {
+        **req.model_dump(),
+        "org_id": tenant.org_id,
+        "workspace_id": tenant.workspace_id,
+        "actor": tenant.actor,
+    }
+    saved = await asyncio.to_thread(record_shadow_mismatch, payload)
     return ShadowMismatchRecord(**saved)
 
 
 @router.get("/shadow-mismatches", response_model=ShadowMismatchesResponse)
 async def list_shadow_mismatches(
+    request: Request,
     limit: int = Query(default=50, ge=1, le=200),
+    org_id: str | None = Query(default=None),
+    workspace_id: str | None = Query(default=None),
 ) -> ShadowMismatchesResponse:
-    items, backend, gcp_configured = await asyncio.to_thread(fetch_shadow_mismatches, limit)
+    scope_org, scope_ws = resolve_audit_scope(request, org_id, workspace_id)
+    items, backend, gcp_configured = await asyncio.to_thread(
+        fetch_shadow_mismatches,
+        limit,
+        org_id=scope_org,
+        workspace_id=scope_ws,
+    )
     return ShadowMismatchesResponse(
         mismatches=[ShadowMismatchRecord(**item, storage_backend=backend) for item in items],
         storage_backend=backend,
@@ -135,10 +185,18 @@ async def list_shadow_mismatches(
 
 @router.post("/roi-estimate", response_model=RoiEstimateResponse)
 async def estimate_migration_roi(
+    request: Request,
     payload: RepoScanResponse | RoiEstimateRequest | None = Body(default=None),
     hourly_rate_usd: float | None = Query(default=None, gt=0.0, le=2000.0),
+    org_id: str | None = Query(default=None),
+    workspace_id: str | None = Query(default=None),
 ) -> RoiEstimateResponse:
-    telemetry = await asyncio.to_thread(fetch_roi_audit_telemetry)
+    scope_org, scope_ws = resolve_audit_scope(request, org_id, workspace_id)
+    telemetry = await asyncio.to_thread(
+        fetch_roi_audit_telemetry,
+        org_id=scope_org,
+        workspace_id=scope_ws,
+    )
     if isinstance(payload, RepoScanResponse):
         scan = payload
         rate = hourly_rate_usd if hourly_rate_usd is not None else DEFAULT_HOURLY_RATE_USD

@@ -10,6 +10,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from app.core.tenant import (
+    DEFAULT_ACTOR,
+    DEFAULT_ORG_ID,
+    DEFAULT_WORKSPACE_ID,
+    resolve_tenant_context,
+    tenant_gcs_prefix,
+)
 from app.services.security_gate import scrub_text_of_secrets
 
 DEFAULT_AUDIT_DB = ".baselinex-artifacts/audit.db"
@@ -61,6 +68,9 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
                 """
                 CREATE TABLE IF NOT EXISTS modernization_runs (
                     run_id TEXT PRIMARY KEY,
+                    org_id TEXT NOT NULL DEFAULT 'org_default',
+                    workspace_id TEXT NOT NULL DEFAULT 'ws_default',
+                    actor TEXT NOT NULL DEFAULT 'local_dev',
                     file_path TEXT NOT NULL,
                     target_runtime TEXT NOT NULL,
                     status TEXT NOT NULL,
@@ -84,6 +94,9 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
                 for row in conn.execute("PRAGMA table_info(modernization_runs)").fetchall()
             }
             for col_name, col_def in (
+                ("org_id", "TEXT NOT NULL DEFAULT 'org_default'"),
+                ("workspace_id", "TEXT NOT NULL DEFAULT 'ws_default'"),
+                ("actor", "TEXT NOT NULL DEFAULT 'local_dev'"),
                 ("baseline_duration_ms", "REAL NOT NULL DEFAULT 0.0"),
                 ("modernized_duration_ms", "REAL NOT NULL DEFAULT 0.0"),
                 ("lines_of_code", "INTEGER NOT NULL DEFAULT 0"),
@@ -93,9 +106,15 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
                         f"ALTER TABLE modernization_runs ADD COLUMN {col_name} {col_def}"
                     )
             conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_runs_tenant ON modernization_runs (org_id, workspace_id, created_at DESC)"
+            )
+            conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS shadow_mismatches (
                     mismatch_id TEXT PRIMARY KEY,
+                    org_id TEXT NOT NULL DEFAULT 'org_default',
+                    workspace_id TEXT NOT NULL DEFAULT 'ws_default',
+                    actor TEXT NOT NULL DEFAULT 'local_dev',
                     file_path TEXT NOT NULL,
                     function_name TEXT NOT NULL,
                     inputs_repr TEXT NOT NULL,
@@ -107,7 +126,66 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
                 )
                 """
             )
+            shadow_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(shadow_mismatches)").fetchall()
+            }
+            for col_name, col_def in (
+                ("org_id", "TEXT NOT NULL DEFAULT 'org_default'"),
+                ("workspace_id", "TEXT NOT NULL DEFAULT 'ws_default'"),
+                ("actor", "TEXT NOT NULL DEFAULT 'local_dev'"),
+            ):
+                if col_name not in shadow_cols:
+                    conn.execute(
+                        f"ALTER TABLE shadow_mismatches ADD COLUMN {col_name} {col_def}"
+                    )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_shadow_tenant ON shadow_mismatches (org_id, workspace_id, created_at DESC)"
+            )
         yield conn
+
+
+def _build_tenant_where_clause(
+    org_id: str | None = DEFAULT_ORG_ID,
+    workspace_id: str | None = DEFAULT_WORKSPACE_ID,
+) -> tuple[str, tuple[Any, ...]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if org_id is not None:
+        clauses.append("org_id = ?")
+        params.append(org_id)
+    if workspace_id is not None:
+        clauses.append("workspace_id = ?")
+        params.append(workspace_id)
+    if not clauses:
+        return "", ()
+    return "WHERE " + " AND ".join(clauses), tuple(params)
+
+
+def _matches_tenant(
+    item: dict[str, Any],
+    org_id: str | None = DEFAULT_ORG_ID,
+    workspace_id: str | None = DEFAULT_WORKSPACE_ID,
+) -> bool:
+    item_org = str(item.get("org_id") or DEFAULT_ORG_ID)
+    item_ws = str(item.get("workspace_id") or DEFAULT_WORKSPACE_ID)
+    if org_id is not None and item_org != org_id:
+        return False
+    if workspace_id is not None and item_ws != workspace_id:
+        return False
+    return True
+
+
+def _extract_tenant_fields(payload: dict[str, Any]) -> tuple[str, str, str]:
+    try:
+        ctx = resolve_tenant_context(
+            org_id=payload.get("org_id"),
+            workspace_id=payload.get("workspace_id"),
+            actor=payload.get("actor"),
+        )
+        return ctx.org_id, ctx.workspace_id, ctx.actor
+    except ValueError:
+        return DEFAULT_ORG_ID, DEFAULT_WORKSPACE_ID, DEFAULT_ACTOR
 
 
 def _normalize_audit_record(
@@ -159,8 +237,13 @@ def _normalize_audit_record(
         mod_code = str(report_payload.get("modernized_code") or "")
         lines_of_code = len(mod_code.splitlines()) if mod_code.strip() else 0
 
+    org_id, workspace_id, actor = _extract_tenant_fields(report_payload)
+
     return {
         "run_id": run_id,
+        "org_id": org_id,
+        "workspace_id": workspace_id,
+        "actor": actor,
         "file_path": str(report_payload.get("file_path") or "module.py"),
         "target_runtime": str(report_payload.get("target_runtime") or "Python 3.12"),
         "status": str(report_payload.get("status") or "VERIFIED_PARITY"),
@@ -186,14 +269,17 @@ def _save_to_sqlite(record: dict[str, Any]) -> None:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO modernization_runs (
-                    run_id, file_path, target_runtime, status, parity_verified,
+                    run_id, org_id, workspace_id, actor, file_path, target_runtime, status, parity_verified,
                     attempts_used, valid_citation_count, rejected_citation_count,
                     duration_ms, baseline_duration_ms, modernized_duration_ms, lines_of_code,
                     gcs_diff_uri, unified_diff, gcp_sync_status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record["run_id"],
+                    record.get("org_id") or DEFAULT_ORG_ID,
+                    record.get("workspace_id") or DEFAULT_WORKSPACE_ID,
+                    record.get("actor") or DEFAULT_ACTOR,
                     record["file_path"],
                     record["target_runtime"],
                     record["status"],
@@ -213,25 +299,35 @@ def _save_to_sqlite(record: dict[str, Any]) -> None:
             )
 
 
-def _load_from_sqlite(limit: int = 50) -> list[dict[str, Any]]:
+def _load_from_sqlite(
+    limit: int = 50,
+    *,
+    org_id: str | None = DEFAULT_ORG_ID,
+    workspace_id: str | None = DEFAULT_WORKSPACE_ID,
+) -> list[dict[str, Any]]:
     db_path = _get_audit_db_path()
     if not db_path.is_file():
         return []
+    where_sql, params = _build_tenant_where_clause(org_id, workspace_id)
     with _sqlite_session(db_path) as conn:
         rows = conn.execute(
-            """
-            SELECT run_id, file_path, target_runtime, status, parity_verified,
+            f"""
+            SELECT run_id, org_id, workspace_id, actor, file_path, target_runtime, status, parity_verified,
                    attempts_used, valid_citation_count, rejected_citation_count,
                    duration_ms, gcs_diff_uri, unified_diff, gcp_sync_status, created_at
             FROM modernization_runs
+            {where_sql}
             ORDER BY created_at DESC
             LIMIT ?
             """,
-            (limit,),
+            (*params, limit),
         ).fetchall()
         return [
             {
                 "run_id": row["run_id"],
+                "org_id": row["org_id"] or DEFAULT_ORG_ID,
+                "workspace_id": row["workspace_id"] or DEFAULT_WORKSPACE_ID,
+                "actor": row["actor"] or DEFAULT_ACTOR,
                 "file_path": row["file_path"],
                 "target_runtime": row["target_runtime"],
                 "status": row["status"],
@@ -270,6 +366,8 @@ def sync_modernization_audit_to_gcp(
     created_at = str(report_payload.get("created_at") or datetime.now(timezone.utc).isoformat())
     target_file = str(report_payload.get("file_path") or "module.py")
     safe_diff_text = scrub_text_of_secrets(diff_text, file_path=target_file)
+    org_id, workspace_id, _ = _extract_tenant_fields(report_payload)
+    gcs_prefix = tenant_gcs_prefix(org_id, workspace_id)
 
     if not project_id:
         record = _normalize_audit_record(
@@ -289,9 +387,10 @@ def sync_modernization_audit_to_gcp(
         gcs_uri = ""
         if bucket_name:
             storage_client = _get_storage_client(storage, project_id)
-            blob = storage_client.bucket(bucket_name).blob(f"modernization-diffs/{run_id}.diff")
+            blob_name = f"{gcs_prefix}/{run_id}.diff"
+            blob = storage_client.bucket(bucket_name).blob(blob_name)
             blob.upload_from_string(safe_diff_text, content_type="text/plain")
-            gcs_uri = f"gs://{bucket_name}/modernization-diffs/{run_id}.diff"
+            gcs_uri = f"gs://{bucket_name}/{blob_name}"
 
         record = _normalize_audit_record(
             run_id=run_id,
@@ -309,6 +408,9 @@ def sync_modernization_audit_to_gcp(
         db.collection(collection_name).document(run_id).set(
             {
                 "run_id": record["run_id"],
+                "org_id": record["org_id"],
+                "workspace_id": record["workspace_id"],
+                "actor": record["actor"],
                 "file_path": record["file_path"],
                 "target_runtime": record["target_runtime"],
                 "status": record["status"],
@@ -352,6 +454,9 @@ def _doc_to_audit_run(doc: Any) -> dict[str, Any]:
     data = doc.to_dict() or {}
     return {
         "run_id": str(data.get("run_id") or doc.id),
+        "org_id": str(data.get("org_id") or DEFAULT_ORG_ID),
+        "workspace_id": str(data.get("workspace_id") or DEFAULT_WORKSPACE_ID),
+        "actor": str(data.get("actor") or DEFAULT_ACTOR),
         "file_path": str(data.get("file_path") or "module.py"),
         "target_runtime": str(data.get("target_runtime") or "Python 3.12"),
         "status": str(data.get("status") or "VERIFIED_PARITY"),
@@ -371,13 +476,18 @@ def _doc_to_audit_run(doc: Any) -> dict[str, Any]:
     }
 
 
-def _compute_sqlite_metrics() -> dict[str, Any]:
+def _compute_sqlite_metrics(
+    *,
+    org_id: str | None = DEFAULT_ORG_ID,
+    workspace_id: str | None = DEFAULT_WORKSPACE_ID,
+) -> dict[str, Any]:
     db_path = _get_audit_db_path()
     if not db_path.is_file():
         return compute_audit_metrics([])
+    where_sql, params = _build_tenant_where_clause(org_id, workspace_id)
     with _sqlite_session(db_path) as conn:
         row = conn.execute(
-            """
+            f"""
             SELECT
                 COUNT(*) AS total_runs,
                 COALESCE(SUM(CASE WHEN parity_verified != 0 THEN 1 ELSE 0 END), 0) AS verified_count,
@@ -389,7 +499,9 @@ def _compute_sqlite_metrics() -> dict[str, Any]:
                 ) AS regressions_caught_and_healed,
                 COALESCE(AVG(duration_ms), 0.0) AS avg_latency_ms
             FROM modernization_runs
-            """
+            {where_sql}
+            """,
+            params,
         ).fetchone()
     total = int(row["total_runs"]) if row else 0
     if total == 0:
@@ -410,8 +522,13 @@ def _compute_sqlite_metrics() -> dict[str, Any]:
     }
 
 
-def fetch_audit_runs(limit: int = 50) -> tuple[list[dict[str, Any]], str, bool]:
-    """Reads recent audit runs from Cloud Firestore when configured, falling back to local SQLite on errors."""
+def fetch_audit_runs(
+    limit: int = 50,
+    *,
+    org_id: str | None = DEFAULT_ORG_ID,
+    workspace_id: str | None = DEFAULT_WORKSPACE_ID,
+) -> tuple[list[dict[str, Any]], str, bool]:
+    """Reads recent tenant-scoped audit runs from Firestore when configured, falling back to local SQLite."""
     project_id = os.getenv("GCP_PROJECT_ID", "").strip()
     collection_name = (
         os.getenv("BASELINEX_FIRESTORE_COLLECTION", "").strip() or "modernization_runs"
@@ -421,13 +538,20 @@ def fetch_audit_runs(limit: int = 50) -> tuple[list[dict[str, Any]], str, bool]:
             from google.cloud import firestore
 
             db = _get_firestore_client(firestore, project_id)
+            query_limit = limit if (org_id is None and workspace_id is None) else max(limit * 5, 250)
             docs = (
                 db.collection(collection_name)
                 .order_by("created_at", direction=firestore.Query.DESCENDING)
-                .limit(limit)
+                .limit(query_limit)
                 .stream()
             )
-            return [_doc_to_audit_run(doc) for doc in docs]
+            filtered = [
+                run
+                for doc in docs
+                for run in (_doc_to_audit_run(doc),)
+                if _matches_tenant(run, org_id, workspace_id)
+            ]
+            return filtered[:limit]
 
         try:
             runs = _run_gcp_with_timeout(_query_firestore)
@@ -435,11 +559,19 @@ def fetch_audit_runs(limit: int = 50) -> tuple[list[dict[str, Any]], str, bool]:
         except Exception:
             pass
 
-    return _load_from_sqlite(limit=limit), "local_sqlite_fallback", bool(project_id)
+    return (
+        _load_from_sqlite(limit=limit, org_id=org_id, workspace_id=workspace_id),
+        "local_sqlite_fallback",
+        bool(project_id),
+    )
 
 
-def fetch_audit_metrics() -> tuple[dict[str, Any], str, bool]:
-    """Computes audit metrics across all persisted runs in Firestore or local SQLite."""
+def fetch_audit_metrics(
+    *,
+    org_id: str | None = DEFAULT_ORG_ID,
+    workspace_id: str | None = DEFAULT_WORKSPACE_ID,
+) -> tuple[dict[str, Any], str, bool]:
+    """Computes audit metrics across persisted tenant-scoped runs in Firestore or local SQLite."""
     project_id = os.getenv("GCP_PROJECT_ID", "").strip()
     collection_name = (
         os.getenv("BASELINEX_FIRESTORE_COLLECTION", "").strip() or "modernization_runs"
@@ -450,7 +582,12 @@ def fetch_audit_metrics() -> tuple[dict[str, Any], str, bool]:
 
             db = _get_firestore_client(firestore, project_id)
             docs = db.collection(collection_name).stream()
-            runs = [_doc_to_audit_run(doc) for doc in docs]
+            runs = [
+                run
+                for doc in docs
+                for run in (_doc_to_audit_run(doc),)
+                if _matches_tenant(run, org_id, workspace_id)
+            ]
             return compute_audit_metrics(runs)
 
         try:
@@ -459,7 +596,11 @@ def fetch_audit_metrics() -> tuple[dict[str, Any], str, bool]:
         except Exception:
             pass
 
-    return _compute_sqlite_metrics(), "local_sqlite_fallback", bool(project_id)
+    return (
+        _compute_sqlite_metrics(org_id=org_id, workspace_id=workspace_id),
+        "local_sqlite_fallback",
+        bool(project_id),
+    )
 
 
 def compute_audit_metrics(runs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -503,12 +644,15 @@ def _save_shadow_to_sqlite(record: dict[str, Any]) -> None:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO shadow_mismatches (
-                    mismatch_id, file_path, function_name, inputs_repr,
+                    mismatch_id, org_id, workspace_id, actor, file_path, function_name, inputs_repr,
                     legacy_output, modernized_output, error, gcp_sync_status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record["mismatch_id"],
+                    record.get("org_id") or DEFAULT_ORG_ID,
+                    record.get("workspace_id") or DEFAULT_WORKSPACE_ID,
+                    record.get("actor") or DEFAULT_ACTOR,
                     record["file_path"],
                     record["function_name"],
                     record["inputs_repr"],
@@ -525,9 +669,13 @@ def record_shadow_mismatch(payload: dict[str, Any]) -> dict[str, Any]:
     """Persist a scrubbed Strangler-Fig shadow mismatch to Firestore (if configured) and local SQLite."""
     mismatch_id = str(payload.get("mismatch_id") or uuid.uuid4().hex[:12])
     file_path = str(payload.get("file_path") or "module.py")
+    org_id, workspace_id, actor = _extract_tenant_fields(payload)
     created_at = datetime.now(timezone.utc).isoformat()
     record = {
         "mismatch_id": mismatch_id,
+        "org_id": org_id,
+        "workspace_id": workspace_id,
+        "actor": actor,
         "file_path": file_path,
         "function_name": str(payload.get("function_name") or "handler"),
         "inputs_repr": scrub_text_of_secrets(str(payload.get("inputs_repr") or ""), file_path=file_path),
@@ -559,15 +707,20 @@ def record_shadow_mismatch(payload: dict[str, Any]) -> dict[str, Any]:
             record["gcp_sync_status"] = "synced"
             backend = "gcp_firestore"
         except Exception as exc:
-            record["gcp_sync_status"] = f"degraded: {exc}"
+            record["gcp_sync_status"] = scrub_text_of_secrets(f"degraded: {exc}", file_path=file_path)
             backend = "gcp_error_fallback"
 
     _save_shadow_to_sqlite(record)
     return {**record, "storage_backend": backend}
 
 
-def fetch_shadow_mismatches(limit: int = 50) -> tuple[list[dict[str, Any]], str, bool]:
-    """Load persisted Strangler-Fig shadow mismatches from Firestore or local SQLite fallback."""
+def fetch_shadow_mismatches(
+    limit: int = 50,
+    *,
+    org_id: str | None = DEFAULT_ORG_ID,
+    workspace_id: str | None = DEFAULT_WORKSPACE_ID,
+) -> tuple[list[dict[str, Any]], str, bool]:
+    """Load persisted tenant-scoped Strangler-Fig shadow mismatches from Firestore or SQLite fallback."""
     project_id = os.getenv("GCP_PROJECT_ID", "").strip()
     collection_name = (
         os.getenv("BASELINEX_SHADOW_COLLECTION", "").strip()
@@ -578,29 +731,33 @@ def fetch_shadow_mismatches(limit: int = 50) -> tuple[list[dict[str, Any]], str,
             from google.cloud import firestore
 
             db = _get_firestore_client(firestore, project_id)
+            query_limit = limit if (org_id is None and workspace_id is None) else max(limit * 5, 250)
             docs = (
                 db.collection(collection_name)
                 .order_by("created_at", direction=firestore.Query.DESCENDING)
-                .limit(limit)
+                .limit(query_limit)
                 .stream()
             )
             results: list[dict[str, Any]] = []
             for doc in docs:
                 data = doc.to_dict() or {}
-                results.append(
-                    {
-                        "mismatch_id": str(data.get("mismatch_id") or doc.id),
-                        "file_path": str(data.get("file_path") or "module.py"),
-                        "function_name": str(data.get("function_name") or "handler"),
-                        "inputs_repr": str(data.get("inputs_repr") or ""),
-                        "legacy_output": str(data.get("legacy_output") or ""),
-                        "modernized_output": str(data.get("modernized_output") or ""),
-                        "error": str(data.get("error") or ""),
-                        "gcp_sync_status": str(data.get("gcp_sync_status") or "synced"),
-                        "created_at": str(data.get("created_at") or ""),
-                    }
-                )
-            return results
+                item = {
+                    "mismatch_id": str(data.get("mismatch_id") or doc.id),
+                    "org_id": str(data.get("org_id") or DEFAULT_ORG_ID),
+                    "workspace_id": str(data.get("workspace_id") or DEFAULT_WORKSPACE_ID),
+                    "actor": str(data.get("actor") or DEFAULT_ACTOR),
+                    "file_path": str(data.get("file_path") or "module.py"),
+                    "function_name": str(data.get("function_name") or "handler"),
+                    "inputs_repr": str(data.get("inputs_repr") or ""),
+                    "legacy_output": str(data.get("legacy_output") or ""),
+                    "modernized_output": str(data.get("modernized_output") or ""),
+                    "error": str(data.get("error") or ""),
+                    "gcp_sync_status": str(data.get("gcp_sync_status") or "synced"),
+                    "created_at": str(data.get("created_at") or ""),
+                }
+                if _matches_tenant(item, org_id, workspace_id):
+                    results.append(item)
+            return results[:limit]
 
         try:
             return _run_gcp_with_timeout(_query), "gcp_firestore", True
@@ -610,21 +767,27 @@ def fetch_shadow_mismatches(limit: int = 50) -> tuple[list[dict[str, Any]], str,
     db_path = _get_audit_db_path()
     if not db_path.is_file():
         return [], "local_sqlite_fallback", bool(project_id)
+    where_sql, params = _build_tenant_where_clause(org_id, workspace_id)
     with _sqlite_session(db_path) as conn:
         rows = conn.execute(
-            """
-            SELECT mismatch_id, file_path, function_name, inputs_repr,
+            f"""
+            SELECT mismatch_id, org_id, workspace_id, actor, file_path, function_name, inputs_repr,
                    legacy_output, modernized_output, error, gcp_sync_status, created_at
             FROM shadow_mismatches
+            {where_sql}
             ORDER BY created_at DESC
             LIMIT ?
             """,
-            (limit,),
+            (*params, limit),
         ).fetchall()
     return [dict(row) for row in rows], "local_sqlite_fallback", bool(project_id)
 
 
-def fetch_roi_audit_telemetry() -> dict[str, Any]:
+def fetch_roi_audit_telemetry(
+    *,
+    org_id: str | None = DEFAULT_ORG_ID,
+    workspace_id: str | None = DEFAULT_WORKSPACE_ID,
+) -> dict[str, Any]:
     """Return aggregate LOC, parity timing, citation, and self-heal stats for FinOps ROI."""
     empty = {
         "total_runs": 0,
@@ -647,6 +810,8 @@ def fetch_roi_audit_telemetry() -> dict[str, Any]:
             agg = dict(empty)
             for doc in db.collection(collection_name).stream():
                 data = doc.to_dict() or {}
+                if not _matches_tenant(data, org_id, workspace_id):
+                    continue
                 agg["total_runs"] += 1
                 agg["total_loc"] += int(data.get("lines_of_code", 0) or 0)
                 agg["total_valid_citations"] += int(
@@ -671,9 +836,10 @@ def fetch_roi_audit_telemetry() -> dict[str, Any]:
     if not db_path.is_file():
         return empty
 
+    where_sql, params = _build_tenant_where_clause(org_id, workspace_id)
     with _sqlite_session(db_path) as conn:
         row = conn.execute(
-            """
+            f"""
             SELECT
                 COUNT(*) AS total_runs,
                 COALESCE(SUM(lines_of_code), 0) AS total_loc,
@@ -695,7 +861,9 @@ def fetch_roi_audit_telemetry() -> dict[str, Any]:
                     0
                 ) AS telemetry_runs_sampled
             FROM modernization_runs
-            """
+            {where_sql}
+            """,
+            params,
         ).fetchone()
     if not row:
         return empty

@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 from dotenv import load_dotenv
 
+from app.core.tenant import TenantContext, resolve_tenant_context
 from app.services.modernizer import (
     ModernizationReport,
     ModernizerServiceError,
@@ -56,9 +57,14 @@ def _build_cli_failure_report(
     legacy_code: str,
     target_runtime: str,
     detail: str,
+    tenant: TenantContext | None = None,
 ) -> ModernizationReport:
+    active_tenant = tenant or TenantContext()
     return ModernizationReport(
         run_id=uuid.uuid4().hex[:12],
+        org_id=active_tenant.org_id,
+        workspace_id=active_tenant.workspace_id,
+        actor=active_tenant.actor,
         file_path=file_path,
         target_runtime=target_runtime,
         module_summary=detail,
@@ -88,8 +94,10 @@ def _build_cli_failure_report(
 async def _verify_scanned_repo(
     scan_result: RepoScanResponse,
     policy: PolicyConfig | None = None,
+    tenant: TenantContext | None = None,
 ) -> tuple[list[dict[str, object]], int, int]:
     """Run parity verification in topological order across all scanned modules."""
+    active_tenant = tenant or TenantContext()
     repo_files = {entry.relative_path: entry.source_code for entry in scan_result.files}
     total = len(scan_result.files)
     verified_count = 0
@@ -109,6 +117,7 @@ async def _verify_scanned_repo(
                 target_runtime=target_runtime,
                 repo_files=repo_files,
                 policy=policy,
+                tenant=active_tenant,
             )
         except ModernizerServiceError as exc:
             report = _build_cli_failure_report(
@@ -116,6 +125,7 @@ async def _verify_scanned_repo(
                 entry.source_code,
                 target_runtime,
                 exc.detail,
+                tenant=active_tenant,
             )
 
         policy_ok = (
@@ -185,6 +195,21 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional path to a .baselinex.yml Policy-as-Code compliance file.",
     )
+    scan_cmd.add_argument(
+        "--org-id",
+        default=None,
+        help="Optional tenant organization identifier (defaults to org_default).",
+    )
+    scan_cmd.add_argument(
+        "--workspace-id",
+        default=None,
+        help="Optional tenant workspace identifier (defaults to ws_default).",
+    )
+    scan_cmd.add_argument(
+        "--actor",
+        default=None,
+        help="Optional actor identifier attributed to CLI runs (defaults to local_dev).",
+    )
     return parser
 
 
@@ -195,6 +220,16 @@ def _write_json_output(out_path: str, payload: dict[str, object]) -> None:
 
 
 def _run_scan(args: argparse.Namespace) -> int:
+    try:
+        tenant = resolve_tenant_context(
+            org_id=getattr(args, "org_id", None),
+            workspace_id=getattr(args, "workspace_id", None),
+            actor=getattr(args, "actor", None),
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
     if args.max_files is not None and args.max_files <= 0:
         print("Error: --max-files must be a positive integer.", file=sys.stderr)
         return 2
@@ -224,6 +259,9 @@ def _run_scan(args: argparse.Namespace) -> int:
                 args.json_out,
                 {
                     "target_dir": str(target_dir),
+                    "org_id": tenant.org_id,
+                    "workspace_id": tenant.workspace_id,
+                    "actor": tenant.actor,
                     "total_files": 0,
                     "verified_count": 0,
                     "failed_count": 0,
@@ -233,7 +271,10 @@ def _run_scan(args: argparse.Namespace) -> int:
             )
         return 0
 
-    print(f"BaseLineX Scan: {target_dir} ({scan_result.total_files} file(s), {len(scan_result.dependency_edges)} edge(s))")
+    print(
+        f"BaseLineX Scan: {target_dir} ({scan_result.total_files} file(s), "
+        f"{len(scan_result.dependency_edges)} edge(s), org={tenant.org_id}, ws={tenant.workspace_id})"
+    )
     print(_format_ascii_table(scan_result))
 
     if not args.verify:
@@ -242,6 +283,9 @@ def _run_scan(args: argparse.Namespace) -> int:
                 args.json_out,
                 {
                     "target_dir": str(target_dir),
+                    "org_id": tenant.org_id,
+                    "workspace_id": tenant.workspace_id,
+                    "actor": tenant.actor,
                     "total_files": scan_result.total_files,
                     "scan": scan_result.model_dump(),
                 },
@@ -253,7 +297,7 @@ def _run_scan(args: argparse.Namespace) -> int:
         os.environ["BASELINEX_OFFLINE_MODE"] = "true"
     try:
         reports_payload, verified_count, failed_count = asyncio.run(
-            _verify_scanned_repo(scan_result, policy=policy_cfg)
+            _verify_scanned_repo(scan_result, policy=policy_cfg, tenant=tenant)
         )
     finally:
         if args.offline:
@@ -271,6 +315,9 @@ def _run_scan(args: argparse.Namespace) -> int:
             args.json_out,
             {
                 "target_dir": str(target_dir),
+                "org_id": tenant.org_id,
+                "workspace_id": tenant.workspace_id,
+                "actor": tenant.actor,
                 "total_files": scan_result.total_files,
                 "verified_count": verified_count,
                 "failed_count": failed_count,

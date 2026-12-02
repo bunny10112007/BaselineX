@@ -47,6 +47,14 @@ class ModernizerServiceError(Exception):
         self.detail = detail
 
 
+from app.core.tenant import (
+    DEFAULT_ACTOR,
+    DEFAULT_ORG_ID,
+    DEFAULT_WORKSPACE_ID,
+    TenantContext,
+)
+
+
 SAMPLE_LEGACY_FILE = "legacy_payroll_calc.py"
 SAMPLE_LEGACY_CODE = '''# Legacy Python payroll & tax calculator (pre-typing, integer division & mutable defaults)
 import datetime
@@ -176,6 +184,9 @@ class ParityAttempt(BaseModel):
 class ModernizationReport(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     run_id: str
+    org_id: str = DEFAULT_ORG_ID
+    workspace_id: str = DEFAULT_WORKSPACE_ID
+    actor: str = DEFAULT_ACTOR
     file_path: str
     target_runtime: str
     module_summary: str
@@ -1428,9 +1439,12 @@ async def modernize_and_verify_module(
     target_runtime: str = "Python 3.12",
     repo_files: dict[str, str] | None = None,
     policy: PolicyConfig | None = None,
+    tenant: TenantContext | None = None,
 ) -> ModernizationReport:
     if not legacy_code.strip():
         raise ModernizerServiceError(422, "Legacy source code cannot be empty.")
+
+    active_tenant = tenant or TenantContext()
 
     normalized_path = file_path.strip().replace("\\", "/") or "module.py"
     _validate_runtime_extension_match(normalized_path, target_runtime)
@@ -1616,6 +1630,9 @@ async def modernize_and_verify_module(
 
             report = ModernizationReport(
                 run_id=run_id,
+                org_id=active_tenant.org_id,
+                workspace_id=active_tenant.workspace_id,
+                actor=active_tenant.actor,
                 file_path=normalized_path,
                 target_runtime=target_runtime,
                 module_summary=safe_summary,
