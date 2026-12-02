@@ -129,7 +129,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
   return (
     <section
       aria-label="GitHub Pull Request Gate"
-      className="rounded-lg bg-[#111114] border border-white/[0.08] shrink-0 overflow-hidden"
+      className="rounded-lg bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] transition-colors shrink-0 overflow-hidden"
     >
       <div
         className={`h-10 px-3.5 flex items-center justify-between gap-2 ${
@@ -140,7 +140,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="inline-flex items-center gap-2 text-xs font-medium text-zinc-100 hover:text-white transition-colors"
+          className="flex-1 min-w-0 inline-flex items-center gap-2 text-xs font-medium text-zinc-100 hover:text-white transition-colors text-left"
         >
           {expanded ? (
             <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />

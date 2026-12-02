@@ -776,65 +776,6 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
             <span>Repo scanner</span>
           </button>
 
-          {/* Sample Selector */}
-          <div
-            role="group"
-            aria-label="Load sample module"
-            className="h-8 inline-flex items-center rounded-md bg-[#070709] border border-white/[0.08] p-0.5"
-          >
-            <button
-              type="button"
-              disabled={isLoadingSample}
-              onClick={() => void loadSampleModule("py")}
-              className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
-                sampleLang === "py" && canInspect
-                  ? "bg-[#111114] text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              {isLoadingSample && sampleLang === "py" ? (
-                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-              ) : (
-                <Code2 className="w-3 h-3 text-indigo-400" />
-              )}
-              <span>Python Legacy Payroll</span>
-            </button>
-            <button
-              type="button"
-              disabled={isLoadingSample}
-              onClick={() => void loadSampleModule("js")}
-              className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
-                sampleLang === "js" && canInspect
-                  ? "bg-[#111114] text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              {isLoadingSample && sampleLang === "js" ? (
-                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-              ) : (
-                <Code2 className="w-3 h-3 text-zinc-400" />
-              )}
-              <span>JS Legacy Invoice</span>
-            </button>
-            <button
-              type="button"
-              disabled={isLoadingSample || isRunning}
-              onClick={() => void loadSampleModule("sql")}
-              className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
-                sampleLang === "sql" && canInspect
-                  ? "bg-[#111114] text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              {isLoadingSample && sampleLang === "sql" ? (
-                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-              ) : (
-                <Database className="w-3 h-3 text-zinc-400" />
-              )}
-              <span>SQL Legacy Billing</span>
-            </button>
-          </div>
-
           <button
             type="button"
             disabled={isRunning || !canInspect}
@@ -867,7 +808,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
       )}
 
       {/* Main Body: Optional Repo Explorer + Split Source & Parity Workbench */}
-      <div className="bx-editor-layout flex gap-3 flex-1 min-h-[420px]">
+      <div className="bx-editor-layout flex gap-3 flex-1 min-h-[500px]">
         {repoOpen && (
           <RepoExplorer
             repoScan={repoScan}
@@ -896,58 +837,122 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
 
         <div className="bx-editor-grid gap-3 flex-1 min-w-0">
           {/* Left Pane: Unified Source Editor / Line-Numbered Citation Inspector */}
-          <section className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden min-h-[380px]">
-            <div className="h-10 px-3.5 border-b border-[var(--bx-border)] flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-xs font-semibold text-[var(--bx-ink)] truncate">
-                  Legacy source
-                </span>
-                <span className="font-mono text-[11px] text-[var(--bx-muted)] tabular-nums">
-                  {canInspect ? `${numberedLines.length} lines` : "empty"}
-                </span>
-                {selectedRepoEntry && (
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/5 text-[var(--bx-ink)] border border-[var(--bx-border)] tabular-nums">
-                    risk {selectedRepoEntry.risk_score}
+          <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden min-h-[460px]">
+            <div className="border-b border-white/[0.08] shrink-0">
+              <div className="min-h-[40px] px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-xs font-semibold text-zinc-100 truncate">
+                    Legacy source
                   </span>
-                )}
-                {selectedCitation && sourceMode === "inspect" && (
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[var(--bx-signal)]/15 text-[var(--bx-signal)] border border-[var(--bx-signal)]/30 tabular-nums">
-                    L{selectedCitation.start_line}-L{selectedCitation.end_line}
+                  <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                    {canInspect ? `${numberedLines.length} lines` : "empty"}
                   </span>
-                )}
+                  {selectedRepoEntry && (
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/[0.05] text-zinc-200 border border-white/[0.08] tabular-nums">
+                      risk {selectedRepoEntry.risk_score}
+                    </span>
+                  )}
+                  {selectedCitation && sourceMode === "inspect" && (
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 tabular-nums">
+                      L{selectedCitation.start_line}-L{selectedCitation.end_line}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center rounded-md bg-[#070709] border border-white/[0.08] p-0.5">
+                  <button
+                    type="button"
+                    disabled={!canInspect}
+                    onClick={() => setSourceMode("inspect")}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                      sourceMode === "inspect"
+                        ? "bg-[#111114] text-zinc-100"
+                        : "text-zinc-400 hover:text-zinc-100"
+                    }`}
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>Inspect lines</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSourceMode("edit")}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                      sourceMode === "edit"
+                        ? "bg-[#111114] text-zinc-100"
+                        : "text-zinc-400 hover:text-zinc-100"
+                    }`}
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Edit source</span>
+                  </button>
+                </div>
               </div>
 
-            <div className="flex items-center rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] p-0.5">
-              <button
-                type="button"
-                disabled={!canInspect}
-                onClick={() => setSourceMode("inspect")}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors disabled:opacity-40 ${
-                  sourceMode === "inspect"
-                    ? "bg-[var(--bx-panel)] text-[var(--bx-ink)]"
-                    : "text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
-                }`}
+              {/* Quick-Load Sample Toolbar */}
+              <div
+                role="group"
+                aria-label="Load sample module"
+                className="px-3.5 py-1.5 border-t border-white/[0.08] bg-[#070709] flex flex-wrap items-center gap-1.5"
               >
-                <Eye className="w-3 h-3" />
-                <span>Inspect lines</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSourceMode("edit")}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
-                  sourceMode === "edit"
-                    ? "bg-[var(--bx-panel)] text-[var(--bx-ink)]"
-                    : "text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
-                }`}
-              >
-                <Pencil className="w-3 h-3" />
-                <span>Edit source</span>
-              </button>
+                <span className="text-[11px] font-mono text-zinc-500 mr-1">
+                  Samples
+                </span>
+                <button
+                  type="button"
+                  disabled={isLoadingSample || isRunning}
+                  onClick={() => void loadSampleModule("py")}
+                  className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
+                    sampleLang === "py" && canInspect
+                      ? "bg-[#111114] border-white/[0.15] text-zinc-100"
+                      : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
+                  }`}
+                >
+                  {isLoadingSample && sampleLang === "py" ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                  ) : (
+                    <Code2 className="w-3 h-3 text-indigo-400" />
+                  )}
+                  <span>Python Legacy Payroll</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoadingSample || isRunning}
+                  onClick={() => void loadSampleModule("js")}
+                  className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
+                    sampleLang === "js" && canInspect
+                      ? "bg-[#111114] border-white/[0.15] text-zinc-100"
+                      : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
+                  }`}
+                >
+                  {isLoadingSample && sampleLang === "js" ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                  ) : (
+                    <Code2 className="w-3 h-3 text-zinc-400" />
+                  )}
+                  <span>JS Legacy Invoice</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoadingSample || isRunning}
+                  onClick={() => void loadSampleModule("sql")}
+                  className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
+                    sampleLang === "sql" && canInspect
+                      ? "bg-[#111114] border-white/[0.15] text-zinc-100"
+                      : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
+                  }`}
+                >
+                  {isLoadingSample && sampleLang === "sql" ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                  ) : (
+                    <Database className="w-3 h-3 text-zinc-400" />
+                  )}
+                  <span>SQL Legacy Billing</span>
+                </button>
+              </div>
             </div>
-          </div>
 
           {selectedRepoEntry && (
-            <div className="px-3.5 py-1.5 border-b border-[var(--bx-border)] bg-[var(--bx-canvas)] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--bx-muted)] shrink-0">
+            <div className="px-3.5 py-1.5 border-b border-white/[0.08] bg-[#0A0A0C] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-400 shrink-0">
               <span className="truncate">
                 {selectedRepoEntry.dependencies.length > 0
                   ? `deps: ${selectedRepoEntry.dependencies.join(", ")}`
@@ -968,8 +973,8 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                 if (selectedCitation) setSelectedCitation(null);
                 if (applyStatus) setApplyStatus(null);
               }}
-              placeholder="Paste legacy Python or CommonJS code here, or pick a sample module above."
-              className="flex-1 w-full bg-[var(--bx-well)] p-3.5 font-mono text-xs leading-6 text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)] focus:outline-none resize-none"
+              placeholder="Paste legacy Python, JavaScript, or SQL code here, or load a sample module above."
+              className="flex-1 w-full bg-[#070709] p-3.5 font-mono text-xs leading-6 text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none"
               spellCheck={false}
               aria-label="Legacy source editor"
             />
@@ -1009,48 +1014,21 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
         </section>
 
         {/* Right Pane: Parity Gate, Self-Heal Timeline, Diff / Code / Tests & Apply Patch */}
-        <section className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden min-h-[380px]">
+        <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden min-h-[460px]">
           {!report ? (
             <div className="flex-1 flex flex-col items-start justify-center p-8 max-w-md mx-auto gap-3">
-              <div className="w-9 h-9 rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] flex items-center justify-center">
-                <ShieldCheck className="w-5 h-5 text-[var(--bx-signal)]" />
+              <div className="w-9 h-9 rounded-md bg-[#070709] border border-white/[0.08] flex items-center justify-center">
+                <ShieldCheck className="w-5 h-5 text-indigo-400" />
               </div>
-              <h2 className="text-base font-semibold text-[var(--bx-ink)] tracking-tight">
+              <h2 className="text-base font-semibold text-zinc-100 tracking-tight">
                 Verify before you merge
               </h2>
-              <p className="text-xs leading-relaxed text-[var(--bx-muted)]">
+              <p className="text-xs leading-relaxed text-zinc-400">
                 BaseLineX numbers every source line, verifies citations stay within file bounds,
                 executes legacy and modernized modules side-by-side, and runs a second self-heal
-                pass automatically if Attempt 1 drifts.
+                pass automatically if Attempt 1 drifts. Pick a sample in the Legacy source toolbar
+                or paste your own code, then run a parity check.
               </p>
-              {!canInspect && (
-                <div className="mt-1 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void loadSampleModule("py")}
-                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-indigo-400 transition-colors"
-                  >
-                    <Code2 className="w-3.5 h-3.5" />
-                    <span>Load Python Legacy Payroll</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void loadSampleModule("js")}
-                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
-                  >
-                    <Code2 className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>Load JS Legacy Invoice</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void loadSampleModule("sql")}
-                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
-                  >
-                    <Database className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>Load SQL Legacy Billing</span>
-                  </button>
-                </div>
-              )}
             </div>
           ) : (
             <motion.div
@@ -1684,11 +1662,14 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
         </section>
       )}
 
-      <PrCheckPanel
-        activeFilePath={filePath}
-        activeSourceCode={legacyCode}
-        activeTargetRuntime={targetRuntime}
-      />
+      {/* Dedicated Below-Stage GitHub PR Gate */}
+      <div className="pt-2 border-t border-white/[0.08] shrink-0">
+        <PrCheckPanel
+          activeFilePath={filePath}
+          activeSourceCode={legacyCode}
+          activeTargetRuntime={targetRuntime}
+        />
+      </div>
 
       <PrExportModal
         isOpen={isPrModalOpen}
