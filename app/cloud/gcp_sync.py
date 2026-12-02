@@ -207,6 +207,21 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, revoked, expires_at DESC)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_oauth_identities (
+                    provider TEXT NOT NULL,
+                    provider_subject TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (provider, provider_subject)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_oauth_user_id ON user_oauth_identities (user_id)"
+            )
         yield conn
 
 
