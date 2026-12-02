@@ -13,7 +13,7 @@ export interface ParityCheckResult {
   stdout_exact_match: boolean;
   tests_passed: boolean;
   parity_verified: boolean;
-  runner_backend: "local_sandbox" | "gcp_cloud_build" | "local_isolated_subprocess" | "remote_isolated_runner";
+  runner_backend: "local_sandbox" | "gcp_cloud_build" | "local_isolated_subprocess" | "remote_isolated_runner" | "onlinecompiler_public_python";
   test_output?: string;
   baseline_duration_ms?: number;
   modernized_duration_ms?: number;

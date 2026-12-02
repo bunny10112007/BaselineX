@@ -15,7 +15,7 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core import is_cloud_mode
-from app.services import llm_provider, runner_client
+from app.services import llm_provider, runner_client, onlinecompiler_runner
 from app.services.fuzzer import FuzzMismatch, FuzzSummary, run_python_boundary_fuzz_sync
 from app.services.llm_provider import LlmProviderError, LlmRuntimeConfig, resolve_llm_config
 from app.services.policy_engine import PolicyConfig, PolicyEvaluation, evaluate_policy
@@ -177,7 +177,7 @@ class ParityCheckResult(BaseModel):
     stdout_exact_match: bool
     tests_passed: bool
     parity_verified: bool
-    runner_backend: Literal["local_sandbox", "gcp_cloud_build", "local_isolated_subprocess", "remote_isolated_runner"]
+    runner_backend: Literal["local_sandbox", "gcp_cloud_build", "local_isolated_subprocess", "remote_isolated_runner", "onlinecompiler_public_python"]
     test_output: str = ""
     baseline_duration_ms: float = 0.0
     modernized_duration_ms: float = 0.0
@@ -1581,8 +1581,21 @@ async def _run_isolated_parity_step(
     secret_map: dict[str, str],
     normalized_path: str,
     repo_files: dict[str, str] | None,
+    public_compiler: bool = False,
 ) -> ParityCheckResult:
     """Restore secrets strictly inside an isolated parity run and scrub all outputs immediately."""
+    if public_compiler:
+        if secret_map or repo_files:
+            raise ModernizerServiceError(422, "Public compiler does not accept secrets or repository context.")
+        try:
+            raw = await asyncio.to_thread(
+                onlinecompiler_runner.verify_public_python,
+                legacy_code, plan.modernized_code, plan.characterization_tests,
+            )
+            return _scrub_parity_result(ParityCheckResult.model_validate(raw), secret_map, normalized_path)
+        except (runner_client.RunnerError, ValidationError) as exc:
+            raise ModernizerServiceError(503, str(exc) if isinstance(exc, runner_client.RunnerError)
+                                         else "Invalid external verification response.") from exc
     exec_modernized = restore_secrets(plan.modernized_code, secret_map)
     exec_tests = restore_secrets(plan.characterization_tests, secret_map)
     try:
@@ -1661,14 +1674,26 @@ async def modernize_and_verify_module(
     policy: PolicyConfig | None = None,
     tenant: TenantContext | None = None,
     llm_config: LlmRuntimeConfig | None = None,
+    allow_public_compiler: bool = False,
 ) -> ModernizationReport:
     if not legacy_code.strip():
         raise ModernizerServiceError(422, "Legacy source code cannot be empty.")
-    if is_cloud_mode():
+    if allow_public_compiler and not is_cloud_mode():
+        raise ModernizerServiceError(422, "Public compiler mode is only available in cloud deployments.")
+    public_compiler = is_cloud_mode() and allow_public_compiler
+    if public_compiler:
+        if not onlinecompiler_runner.enabled():
+            raise ModernizerServiceError(503, "Public OnlineCompiler runner is not configured.")
+        if target_runtime.strip().lower() != "python 3.14" or not file_path.lower().endswith(".py") or repo_files:
+            raise ModernizerServiceError(422, "Public compiler currently supports single Python 3.14 files only.")
+        _, detected_secrets, detected_findings = redact_secrets(legacy_code, file_path)
+        if detected_secrets or detected_findings:
+            raise ModernizerServiceError(422, "Public compiler refuses detected credentials. Use only public, non-sensitive source.")
+    elif is_cloud_mode():
         try:
             runner_client.runner_config()
         except runner_client.RunnerError as exc:
-            raise ModernizerServiceError(503, str(exc)) from exc
+            raise ModernizerServiceError(503, "Dedicated runner unavailable. For public single-file Python only, select Python 3.14 and explicitly opt in to OnlineCompiler.") from exc
 
     active_tenant = tenant or TenantContext()
     try:
@@ -1743,6 +1768,7 @@ async def modernize_and_verify_module(
                 secret_map=secret_map,
                 normalized_path=normalized_path,
                 repo_files=repo_files,
+                public_compiler=public_compiler,
             )
             stdout_diff_1 = scrub_text_of_secrets(
                 _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
@@ -1769,7 +1795,8 @@ async def modernize_and_verify_module(
                 {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
             )
             if (
-                not is_js
+                not public_compiler
+                and not is_js
                 and not is_sql
                 and not is_java
                 and not is_dotnet
@@ -1802,6 +1829,7 @@ async def modernize_and_verify_module(
                     secret_map=secret_map,
                     normalized_path=normalized_path,
                     repo_files=repo_files,
+                    public_compiler=public_compiler,
                 )
                 stdout_diff_2 = scrub_text_of_secrets(
                     _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
@@ -1824,7 +1852,8 @@ async def modernize_and_verify_module(
 
             execution_trace: ExecutionTraceSummary | None = None
             if (
-                not is_js
+                not public_compiler
+                and not is_js
                 and not is_sql
                 and not is_java
                 and not is_dotnet
@@ -1856,6 +1885,8 @@ async def modernize_and_verify_module(
                 scrub_text_of_secrets(note, response_scrub_map, normalized_path)
                 for note in plan.migration_notes
             ]
+            if public_compiler:
+                safe_notes.append(onlinecompiler_runner.MODE_NOTE)
             if (is_java or is_dotnet) and parity.test_output:
                 mode_note = parity.test_output.splitlines()[0].strip()
                 if mode_note and not any(mode_note in existing for existing in safe_notes):
