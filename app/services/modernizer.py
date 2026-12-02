@@ -1678,6 +1678,8 @@ async def modernize_and_verify_module(
 ) -> ModernizationReport:
     if not legacy_code.strip():
         raise ModernizerServiceError(422, "Legacy source code cannot be empty.")
+    if allow_public_compiler and not is_cloud_mode():
+        raise ModernizerServiceError(422, "Public compiler mode is only available in cloud deployments.")
     public_compiler = is_cloud_mode() and allow_public_compiler
     if public_compiler:
         if not onlinecompiler_runner.enabled():
