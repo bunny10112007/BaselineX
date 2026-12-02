@@ -20,6 +20,11 @@ from app.services.security_patcher import (
     run_security_auto_patch,
     run_security_scan,
 )
+from app.services.security_pr_bot import (
+    GitHubAutoPatchPrResponse,
+    SecurityPrBotError,
+    run_github_security_autopatch_pr,
+)
 
 router = APIRouter(
     prefix="/api/security",
@@ -84,6 +89,27 @@ class SecurityScanRequest(BaseModel):
 class SecurityAutoPatchRequest(SecurityScanRequest):
     verify_parity: bool = True
     use_llm: bool = False
+
+
+class GitHubAutoPatchPrRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    repo: str = Field(min_length=3, max_length=200)
+    base_branch: str = Field(default="main", min_length=1, max_length=120)
+    target_paths: list[str] | None = Field(default=None, max_length=50)
+    dry_run: bool = False
+    verify_parity: bool = True
+    use_cache: bool = True
+
+    @field_validator("repo")
+    @classmethod
+    def _validate_repo(cls, value: str) -> str:
+        return _require_non_blank(value, "repo").strip()
+
+    @field_validator("base_branch")
+    @classmethod
+    def _validate_base_branch(cls, value: str) -> str:
+        return _require_non_blank(value, "base_branch").strip()
 
 
 @router.get("/sample")
@@ -167,6 +193,29 @@ async def auto_patch_security_findings(
             llm_config=llm_config,
         )
     except SecurityPatchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    finally:
+        llm_config.clear_secret()
+
+
+@router.post("/github-autopatch-pr", response_model=GitHubAutoPatchPrResponse)
+async def github_security_autopatch_pr(
+    req: GitHubAutoPatchPrRequest,
+    tenant: TenantContext = Depends(get_tenant_context),
+    llm_config: LlmRuntimeConfig = Depends(get_llm_config),
+) -> GitHubAutoPatchPrResponse:
+    try:
+        return await run_github_security_autopatch_pr(
+            repo=req.repo,
+            base_branch=req.base_branch,
+            target_paths=req.target_paths,
+            dry_run=req.dry_run,
+            verify_parity=req.verify_parity,
+            use_cache=req.use_cache,
+            tenant=tenant,
+            llm_config=llm_config,
+        )
+    except SecurityPrBotError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     finally:
         llm_config.clear_secret()

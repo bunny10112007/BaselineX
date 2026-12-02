@@ -3,9 +3,13 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Copy,
+  ExternalLink,
   FileDiff,
+  GitPullRequest,
   Loader2,
   Package,
   Play,
@@ -16,6 +20,9 @@ import {
 import type {
   AdvisoryVulnerability,
   CodePatchResult,
+  GitHubAutoPatchPrRequest,
+  GitHubAutoPatchPrResponse,
+  GitHubAutoPatchPrStatus,
   ManifestPatchResult,
   SecurityAutoPatchResponse,
   SecurityPatchEcosystem,
@@ -94,10 +101,18 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
   const [isScanning, setIsScanning] = useState(false);
   const [isPatching, setIsPatching] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [copiedDiff, setCopiedDiff] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [scanResult, setScanResult] = useState<SecurityScanResponse | null>(null);
   const [patchResult, setPatchResult] = useState<SecurityAutoPatchResponse | null>(null);
+
+  const [prRepo, setPrRepo] = useState("acme/legacy-web");
+  const [prBaseBranch, setPrBaseBranch] = useState("main");
+  const [prDryRun, setPrDryRun] = useState(true);
+  const [isOpeningPr, setIsOpeningPr] = useState(false);
+  const [prErrorMsg, setPrErrorMsg] = useState<string | null>(null);
+  const [prResult, setPrResult] = useState<GitHubAutoPatchPrResponse | null>(null);
+  const [showPrPreview, setShowPrPreview] = useState(false);
 
   const activeResult = patchResult ?? scanResult;
   const manifestResults: ManifestPatchResult[] = activeResult?.manifest_results ?? [];
@@ -193,14 +208,70 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
     }
   };
 
-  const handleCopyDiff = async () => {
-    if (!combinedDiff) return;
+  const handleCopyText = async (text: string, key: string) => {
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(combinedDiff);
-      setCopiedDiff(true);
-      window.setTimeout(() => setCopiedDiff(false), 1800);
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
     } catch {
       setErrorMsg("Clipboard write unavailable.");
+    }
+  };
+
+  const renderPrStatusPill = (status: GitHubAutoPatchPrStatus) => {
+    const cls =
+      status === "opened"
+        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+        : status === "no_patches_needed"
+        ? "bg-[#070709] border-white/[0.08] text-zinc-400"
+        : "bg-indigo-500/10 border-indigo-500/30 text-indigo-300";
+    return (
+      <span className={`inline-flex items-center px-2 py-0.5 rounded border font-mono text-[11px] ${cls}`}>
+        {status}
+      </span>
+    );
+  };
+
+  const handleTriggerGithubPr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isOpeningPr) return;
+    const repoClean = prRepo.trim();
+    const branchClean = prBaseBranch.trim() || "main";
+    if (!repoClean || !repoClean.includes("/")) {
+      setPrErrorMsg("Enter GitHub repository in 'owner/repo' format.");
+      return;
+    }
+
+    setPrErrorMsg(null);
+    setIsOpeningPr(true);
+    try {
+      const payload: GitHubAutoPatchPrRequest = {
+        repo: repoClean,
+        base_branch: branchClean,
+        dry_run: prDryRun,
+        verify_parity: true,
+        use_cache: true,
+      };
+      const res = await apiFetch("/api/security/github-autopatch-pr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        throw new Error(
+          await parseErrorDetail(res, `GitHub Auto-Patch PR failed (HTTP ${res.status}).`)
+        );
+      }
+      const data = (await res.json()) as GitHubAutoPatchPrResponse;
+      setPrResult(data);
+      setShowPrPreview(Boolean(data.combined_diff || data.pr_markdown));
+    } catch (err) {
+      setPrErrorMsg(
+        err instanceof Error ? err.message : "Failed to run GitHub security auto-patch PR."
+      );
+    } finally {
+      setIsOpeningPr(false);
     }
   };
 
@@ -508,15 +579,15 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                 <button
                   type="button"
                   disabled={!combinedDiff}
-                  onClick={() => void handleCopyDiff()}
+                  onClick={() => void handleCopyText(combinedDiff, "main-diff")}
                   className="h-7 inline-flex items-center gap-1 px-2.5 rounded bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] disabled:opacity-40 text-[11px] text-zinc-200 transition-colors"
                 >
-                  {copiedDiff ? (
+                  {copiedKey === "main-diff" ? (
                     <Check className="w-3 h-3 text-emerald-400" />
                   ) : (
                     <Copy className="w-3 h-3 text-zinc-400" />
                   )}
-                  <span>{copiedDiff ? "Copied" : "Copy Diff"}</span>
+                  <span>{copiedKey === "main-diff" ? "Copied" : "Copy Diff"}</span>
                 </button>
               </div>
 
@@ -544,6 +615,199 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
           </div>
         </>
       )}
+
+      {/* Auto-Patch GitHub PR Card */}
+      <section
+        aria-label="Automated GitHub Security PR"
+        className="rounded-lg bg-[#111114] border border-white/[0.08] p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <GitPullRequest className="w-4 h-4 text-indigo-400 shrink-0" />
+            <div>
+              <h2 className="text-xs font-semibold text-zinc-100">Auto-Patch GitHub PR</h2>
+              <p className="text-[11px] text-zinc-400">
+                Scan repository manifests and web sources on a target branch, verify parity, and open a PR.
+              </p>
+            </div>
+          </div>
+          {prResult && renderPrStatusPill(prResult.status)}
+        </div>
+
+        <form
+          onSubmit={(e) => void handleTriggerGithubPr(e)}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="bx-sec-pr-repo" className="text-[11px] text-zinc-400">
+              Repo
+            </label>
+            <input
+              id="bx-sec-pr-repo"
+              type="text"
+              value={prRepo}
+              onChange={(e) => setPrRepo(e.target.value)}
+              placeholder="owner/repo"
+              className="h-8 w-52 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="bx-sec-pr-branch" className="text-[11px] text-zinc-400">
+              Base
+            </label>
+            <input
+              id="bx-sec-pr-branch"
+              type="text"
+              value={prBaseBranch}
+              onChange={(e) => setPrBaseBranch(e.target.value)}
+              placeholder="main"
+              className="h-8 w-28 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+            />
+          </div>
+
+          <label className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={prDryRun}
+              onChange={(e) => setPrDryRun(e.target.checked)}
+              className="accent-indigo-500 rounded"
+            />
+            <span>Dry run</span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={isOpeningPr}
+            className="ml-auto h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+          >
+            {isOpeningPr ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Running...</span>
+              </>
+            ) : (
+              <>
+                <GitPullRequest className="w-3.5 h-3.5" />
+                <span>{prDryRun ? "Preview PR Diff" : "Open Security PR"}</span>
+              </>
+            )}
+          </button>
+        </form>
+
+        {prErrorMsg && (
+          <div
+            role="alert"
+            className="rounded-md bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+          >
+            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{prErrorMsg}</span>
+          </div>
+        )}
+
+        {prResult && (
+          <div className="space-y-2.5 pt-2.5 border-t border-white/[0.08]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-400">
+                <span className="text-zinc-100">
+                  {prResult.repo}@{prResult.base_branch}
+                </span>
+                {prResult.branch_name && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#070709] border border-white/[0.08] text-indigo-300">
+                    {prResult.branch_name}
+                  </span>
+                )}
+                <span className="tabular-nums">
+                  patched_cves={prResult.patched_cve_count} code_fixes={prResult.code_fixes_count}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {prResult.pr_url && (
+                  <a
+                    href={prResult.pr_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-400 hover:text-indigo-300 hover:underline"
+                  >
+                    <span>
+                      View PR{prResult.pr_number ? ` #${prResult.pr_number}` : ""}
+                    </span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+
+                {(prResult.combined_diff || prResult.pr_markdown) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPrPreview((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 hover:text-zinc-100"
+                  >
+                    {showPrPreview ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                    <span>Diff &amp; PR Body</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {prResult.detail && (
+              <p className="text-xs text-zinc-400">{prResult.detail}</p>
+            )}
+
+            {showPrPreview && (prResult.combined_diff || prResult.pr_markdown) && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div className="rounded-md bg-[#070709] border border-white/[0.08] overflow-hidden flex flex-col">
+                  <div className="h-8 px-2.5 border-b border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                    <span>Unified Diff</span>
+                    <button
+                      type="button"
+                      disabled={!prResult.combined_diff}
+                      onClick={() => void handleCopyText(prResult.combined_diff, "pr-diff")}
+                      className="inline-flex items-center gap-1 text-zinc-300 hover:text-white disabled:opacity-40"
+                    >
+                      {copiedKey === "pr-diff" ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedKey === "pr-diff" ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                  <pre className="p-2.5 font-mono text-[11px] leading-5 overflow-auto max-h-56 text-zinc-300">
+                    {prResult.combined_diff || "(no diff)"}
+                  </pre>
+                </div>
+
+                <div className="rounded-md bg-[#070709] border border-white/[0.08] overflow-hidden flex flex-col">
+                  <div className="h-8 px-2.5 border-b border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                    <span>PR Markdown Summary</span>
+                    <button
+                      type="button"
+                      disabled={!prResult.pr_markdown}
+                      onClick={() => void handleCopyText(prResult.pr_markdown, "pr-md")}
+                      className="inline-flex items-center gap-1 text-zinc-300 hover:text-white disabled:opacity-40"
+                    >
+                      {copiedKey === "pr-md" ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedKey === "pr-md" ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                  <pre className="p-2.5 font-mono text-[11px] leading-5 overflow-auto max-h-56 text-zinc-300 whitespace-pre-wrap">
+                    {prResult.pr_markdown || "(no summary)"}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 };

@@ -439,3 +439,43 @@ export interface SecurityAutoPatchResponse {
   patched_files: Record<string, string>;
   combined_diff: string;
 }
+
+export type GitHubAutoPatchPrStatus =
+  | "opened"
+  | "dry_run"
+  | "skipped_no_token"
+  | "no_patches_needed";
+
+export interface GitHubAutoPatchPrRequest {
+  repo: string;
+  base_branch: string;
+  target_paths?: string[];
+  dry_run: boolean;
+  verify_parity?: boolean;
+  use_cache?: boolean;
+}
+
+export interface GitHubAutoPatchPrResponse {
+  status: GitHubAutoPatchPrStatus;
+  repo: string;
+  base_branch: string;
+  branch_name: string;
+  base_sha: string;
+  pr_url: string;
+  pr_number?: number | null;
+  org_id: string;
+  workspace_id: string;
+  actor: string;
+  scanned_files: number;
+  dependencies_count: number;
+  vulnerabilities_count: number;
+  patched_cve_count: number;
+  code_fixes_count: number;
+  verified_code_files: number;
+  failed_code_files: number;
+  severity_counts: Record<string, number>;
+  patched_files: Record<string, string>;
+  combined_diff: string;
+  pr_markdown: string;
+  detail: string;
+}

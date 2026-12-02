@@ -1,0 +1,39 @@
+name: BaseLineX Security Auto-Patch
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      base_branch:
+        description: "Target base branch to scan and open PR against"
+        required: false
+        default: "main"
+        type: string
+      dry_run:
+        description: "Generate patches without opening a GitHub PR"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  security-autopatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger BaseLineX Security Auto-Patch PR
+        env:
+          BASELINEX_API_URL: ${{ secrets.BASELINEX_API_URL }}
+          BASELINEX_API_KEY: ${{ secrets.BASELINEX_API_KEY }}
+          BASELINEX_ORG_ID: ${{ vars.BASELINEX_ORG_ID || 'org_default' }}
+          BASELINEX_WORKSPACE_ID: ${{ vars.BASELINEX_WORKSPACE_ID || 'ws_default' }}
+          TARGET_BRANCH: ${{ inputs.base_branch || github.event.repository.default_branch || 'main' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          curl -fsS -X POST "${BASELINEX_API_URL%/}/api/security/github-autopatch-pr" \
+            -H "Content-Type: application/json" \
+            -H "X-API-Key: ${BASELINEX_API_KEY}" \
+            -H "X-BaseLineX-Org-Id: ${BASELINEX_ORG_ID}" \
+            -H "X-BaseLineX-Workspace-Id: ${BASELINEX_WORKSPACE_ID}" \
+            -d "$(printf '{"repo":"%s","base_branch":"%s","dry_run":%s,"verify_parity":true}' \
+              "${GITHUB_REPOSITORY}" "${TARGET_BRANCH}" "${DRY_RUN}")"
