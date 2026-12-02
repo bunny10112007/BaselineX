@@ -81,16 +81,19 @@ def _tracer(frame, event, arg):
     global truncated
     if event not in {"call", "line", "return", "exception"}:
         return _tracer
+    raw_filename = str(frame.f_code.co_filename or "")
+    if "<frozen" in raw_filename:
+        return _tracer
     try:
-        frame_file = os.path.normcase(str(Path(frame.f_code.co_filename).resolve()))
+        frame_file = os.path.normcase(str(Path(raw_filename).resolve()))
     except OSError:
         return _tracer
     if frame_file != target_norm:
         return _tracer
     fn_name = str(frame.f_code.co_name or "<module>")
-    # Skip Python class-definition evaluation frames (TypedDict, dataclasses, etc.) and genexpr frames
+    # Skip Python class-definition, PEP 649 __annotate__, and comprehension/genexpr frames
     if fn_name != "<module>" and (
-        fn_name in {"<genexpr>", "<listcomp>", "<dictcomp>", "<setcomp>"}
+        fn_name in {"<genexpr>", "<listcomp>", "<dictcomp>", "<setcomp>", "__annotate__"}
         or ("__module__" in frame.f_locals and "__qualname__" in frame.f_locals)
     ):
         return _tracer

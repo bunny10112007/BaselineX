@@ -152,32 +152,27 @@ async def execute_terminal_command(req: TerminalExecRequest) -> TerminalExecResp
     }
 
     try:
-        proc = await asyncio.create_subprocess_exec(
-            *argv,
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            argv,
             cwd=active_cwd,
             env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30.0,
+            shell=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        raw_out, raw_err = await asyncio.wait_for(proc.communicate(), timeout=30.0)
         return TerminalExecResponse(
             command=cmd_trimmed,
             cwd=active_cwd,
-            stdout=raw_out.decode("utf-8", errors="replace").strip(),
-            stderr=raw_err.decode("utf-8", errors="replace").strip(),
-            exit_code=proc.returncode or 0,
+            stdout=(proc.stdout or "").strip(),
+            stderr=(proc.stderr or "").strip(),
+            exit_code=proc.returncode,
         )
-    except asyncio.TimeoutError:
-        if proc.returncode is None:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-            try:
-                await proc.wait()
-            except Exception:
-                pass
+    except subprocess.TimeoutExpired:
         return TerminalExecResponse(
             command=cmd_trimmed,
             cwd=active_cwd,

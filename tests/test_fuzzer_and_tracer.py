@@ -146,3 +146,30 @@ def test_fuzzer_and_tracer_isolate_sandbox_env_secrets(monkeypatch):
     trace_json = trace.model_dump_json()
     assert "secret-gemini-canary-999" not in trace_json
     assert "ghp_secret_canary_999" not in trace_json
+
+
+def test_tracer_filters_pep649_annotate_and_frozen_frames():
+    legacy = (
+        "def compute(x):\n"
+        "    return {'val': x + 1}\n"
+        "print(compute(10)['val'])\n"
+    )
+    modern = (
+        "from typing import TypedDict\n\n"
+        "class ResultBox(TypedDict):\n"
+        "    val: int\n\n"
+        "def compute(x: int) -> ResultBox:\n"
+        "    return {'val': x + 1}\n\n"
+        "print(compute(10)['val'])\n"
+    )
+    trace = capture_python_execution_trace_sync(
+        legacy,
+        modern,
+        env=modernizer._build_safe_sandbox_env({"PYTHONUTF8": "1"}),
+        parity_verified=True,
+    )
+    mod_funcs = {ev.function_name for ev in trace.modernized_events}
+    mod_events = {ev.event_type for ev in trace.modernized_events}
+    assert "__annotate__" not in mod_funcs
+    assert "exception" not in mod_events
+    assert trace.first_divergence is None

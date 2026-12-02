@@ -103,7 +103,7 @@ export function App() {
         if (!res.ok) {
           const errBody = (await res.json().catch(() => null)) as { detail?: string } | null;
           const detail = errBody?.detail || `Terminal request failed (HTTP ${res.status}).`;
-          setBackendOnline(res.status < 500);
+          setBackendOnline(true);
           setTerminalEntries((prev) => [
             ...prev,
             {
@@ -147,7 +147,9 @@ export function App() {
           err instanceof Error
             ? err.message
             : "Cannot reach backend on port 8000. Run scripts/dev.ps1.";
-        setBackendOnline(false);
+        if (err instanceof TypeError) {
+          setBackendOnline(false);
+        }
         setTerminalEntries((prev) => [
           ...prev,
           {

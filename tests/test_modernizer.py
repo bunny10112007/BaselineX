@@ -562,40 +562,19 @@ def test_command_safety_blocks_reversed_destructive_flags():
 
 
 async def test_terminal_exec_kills_process_on_timeout(client, tmp_path: Path, monkeypatch):
-    import asyncio
+    import subprocess as stdlib_subprocess
     from app.routes import terminal
 
     monkeypatch.delenv("BASELINEX_CLOUD_MODE", raising=False)
     monkeypatch.chdir(tmp_path)
 
-    killed = False
-    waited = False
+    captured_kwargs: dict[str, object] = {}
 
-    class HangingProc:
-        returncode = None
+    def _fake_run(*_args, **kwargs):
+        captured_kwargs.update(kwargs)
+        raise stdlib_subprocess.TimeoutExpired(cmd="powershell.exe", timeout=kwargs.get("timeout", 30.0))
 
-        async def communicate(self):
-            return b"", b""
-
-        def kill(self):
-            nonlocal killed
-            killed = True
-            self.returncode = -9
-
-        async def wait(self):
-            nonlocal waited
-            waited = True
-            return -9
-
-    async def _fake_exec(*_args, **_kwargs):
-        return HangingProc()
-
-    async def _fake_wait_for(coro, timeout=None):
-        coro.close()
-        raise asyncio.TimeoutError()
-
-    monkeypatch.setattr(terminal.asyncio, "create_subprocess_exec", _fake_exec)
-    monkeypatch.setattr(terminal.asyncio, "wait_for", _fake_wait_for)
+    monkeypatch.setattr(terminal.subprocess, "run", _fake_run)
 
     res = await client.post(
         "/api/terminal/exec",
@@ -604,8 +583,10 @@ async def test_terminal_exec_kills_process_on_timeout(client, tmp_path: Path, mo
     assert res.status_code == 200
     body = res.json()
     assert body["exit_code"] == 124
-    assert killed is True
-    assert waited is True
+    assert "timed out" in body["stderr"].lower()
+    assert captured_kwargs.get("timeout") == 30.0
+    assert captured_kwargs.get("capture_output") is True
+    assert captured_kwargs.get("text") is True
 
 
 async def test_parity_checks_raw_stdout_runtime_validation_and_runner_backend(client, monkeypatch):
