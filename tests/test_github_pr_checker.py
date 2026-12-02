@@ -365,7 +365,7 @@ async def test_pr_checker_reports_policy_violations_and_caps_file_count(monkeypa
     )
 
 
-async def test_manual_pr_check_enforces_api_key_auth_and_works_in_cloud_mode(client, monkeypatch):
+async def test_manual_pr_check_enforces_api_key_auth_and_works_in_cloud_mode(client, monkeypatch, mock_isolated_runner):
     monkeypatch.setenv("BASELINEX_API_KEYS", "pr-gate-secret")
     monkeypatch.setenv("BASELINEX_GITHUB_WEBHOOK_SECRET", "whsec_active")
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
