@@ -329,3 +329,28 @@ export interface GitHubPrCheckSummary {
   check_run_id?: number | null;
   check_run_detail: string;
 }
+
+export interface WorkspaceUsageEntry {
+  org_id: string;
+  workspace_id: string;
+  period: string;
+  verified_modules: number;
+  parity_runs: number;
+  pr_checks: number;
+  updated_at: string;
+}
+
+export interface UsageSummaryResponse {
+  org_id: string;
+  workspace_id: string | null;
+  period: string;
+  verified_modules: number;
+  parity_runs: number;
+  pr_checks: number;
+  monthly_module_quota: number | null;
+  remaining_modules: number | null;
+  quota_exceeded: boolean;
+  unlimited: boolean;
+  updated_at: string;
+  workspaces: WorkspaceUsageEntry[];
+}

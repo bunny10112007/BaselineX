@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.cloud.gcp_sync import sync_modernization_audit_to_gcp
 from app.core import is_cloud_mode
 from app.core.tenant import TenantContext, get_tenant_context
+from app.services.llm_provider import LlmRuntimeConfig, get_llm_config
 from app.services.modernizer import (
     SAMPLE_LEGACY_CODE,
     SAMPLE_LEGACY_FILE,
@@ -230,6 +231,7 @@ async def _execute_and_record_run(
     repo_files: dict[str, str] | None = None,
     policy: PolicyConfig | None = None,
     tenant: TenantContext | None = None,
+    llm_config: LlmRuntimeConfig | None = None,
 ) -> ModernizationReport:
     """Run single-module parity verification and record audit telemetry."""
     active_tenant = tenant or TenantContext()
@@ -245,6 +247,7 @@ async def _execute_and_record_run(
         repo_files=repo_files,
         policy=policy,
         tenant=active_tenant,
+        llm_config=llm_config,
     )
     duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
     report_with_timing = report.model_copy(update={"duration_ms": duration_ms})
@@ -308,6 +311,7 @@ async def get_sample_legacy_module(
 async def run_modernization(
     req: ModernizeRequest,
     tenant: TenantContext = Depends(get_tenant_context),
+    llm_config: LlmRuntimeConfig = Depends(get_llm_config),
 ) -> ModernizationReport:
     policy_cfg = _parse_optional_policy_yaml(req.policy_yaml)
     try:
@@ -318,9 +322,12 @@ async def run_modernization(
             repo_files=req.repo_files,
             policy=policy_cfg,
             tenant=tenant,
+            llm_config=llm_config,
         )
     except ModernizerServiceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    finally:
+        llm_config.clear_secret()
 
 
 @router.post("/batch-stream")
@@ -328,6 +335,7 @@ async def stream_batch_modernization(
     req: BatchStreamRequest,
     request: Request,
     tenant: TenantContext = Depends(get_tenant_context),
+    llm_config: LlmRuntimeConfig = Depends(get_llm_config),
 ) -> StreamingResponse:
     """Modernize repository files sequentially in topological order and stream SSE progress."""
     policy_cfg = _parse_optional_policy_yaml(req.policy_yaml)
@@ -341,93 +349,97 @@ async def stream_batch_modernization(
         verified_count = 0
         failed_count = 0
 
-        for idx, item in enumerate(req.files):
-            if await request.is_disconnected():
-                return
+        try:
+            for idx, item in enumerate(req.files):
+                if await request.is_disconnected():
+                    return
 
-            yield _format_sse(
-                "file_started",
-                {
-                    "relative_path": item.relative_path,
-                    "index": idx,
-                    "total": total,
-                },
-            )
-
-            try:
-                report = await _execute_and_record_run(
-                    file_path=item.relative_path,
-                    legacy_code=item.source_code,
-                    target_runtime=item.target_runtime,
-                    repo_files=batch_repo_files,
-                    policy=policy_cfg,
-                    tenant=tenant,
-                )
-            except QuotaExceededError as exc:
                 yield _format_sse(
-                    "batch_paused",
+                    "file_started",
                     {
                         "relative_path": item.relative_path,
-                        "status": "QUOTA_EXCEEDED",
-                        "detail": exc.detail,
-                        "used": exc.used,
-                        "quota": exc.quota,
-                        "verified_count": verified_count,
-                        "failed_count": failed_count,
-                        "total_files": total,
+                        "index": idx,
+                        "total": total,
                     },
                 )
-                return
-            except ModernizerServiceError as exc:
-                report = _build_batch_error_report(item, exc.detail, tenant=tenant)
 
-            policy_passed = (
-                report.policy_evaluation.passed
-                if report.policy_evaluation is not None
-                else True
-            )
-            if report.parity.parity_verified and report.status == "VERIFIED_PARITY" and policy_passed:
-                verified_count += 1
-            else:
-                failed_count += 1
+                try:
+                    report = await _execute_and_record_run(
+                        file_path=item.relative_path,
+                        legacy_code=item.source_code,
+                        target_runtime=item.target_runtime,
+                        repo_files=batch_repo_files,
+                        policy=policy_cfg,
+                        tenant=tenant,
+                        llm_config=llm_config,
+                    )
+                except QuotaExceededError as exc:
+                    yield _format_sse(
+                        "batch_paused",
+                        {
+                            "relative_path": item.relative_path,
+                            "status": "QUOTA_EXCEEDED",
+                            "detail": exc.detail,
+                            "used": exc.used,
+                            "quota": exc.quota,
+                            "verified_count": verified_count,
+                            "failed_count": failed_count,
+                            "total_files": total,
+                        },
+                    )
+                    return
+                except ModernizerServiceError as exc:
+                    report = _build_batch_error_report(item, exc.detail, tenant=tenant)
 
-            yield _format_sse(
-                "file_completed",
-                {
-                    "relative_path": item.relative_path,
-                    "status": report.status,
-                    "parity_verified": report.parity.parity_verified,
-                    "policy_passed": policy_passed,
-                    "attempts_used": len(report.attempts),
-                    "report": report.model_dump(),
-                },
-            )
+                policy_passed = (
+                    report.policy_evaluation.passed
+                    if report.policy_evaluation is not None
+                    else True
+                )
+                if report.parity.parity_verified and report.status == "VERIFIED_PARITY" and policy_passed:
+                    verified_count += 1
+                else:
+                    failed_count += 1
 
-            if req.stop_on_failure and (
-                report.status != "VERIFIED_PARITY"
-                or not report.parity.parity_verified
-                or not policy_passed
-            ):
                 yield _format_sse(
-                    "batch_paused",
+                    "file_completed",
                     {
                         "relative_path": item.relative_path,
                         "status": report.status,
-                        "verified_count": verified_count,
-                        "failed_count": failed_count,
-                        "total_files": total,
+                        "parity_verified": report.parity.parity_verified,
+                        "policy_passed": policy_passed,
+                        "attempts_used": len(report.attempts),
+                        "report": report.model_dump(),
                     },
                 )
-                return
 
-        yield _format_sse(
-            "batch_finished",
-            {
-                "verified_count": verified_count,
-                "failed_count": failed_count,
-                "total_files": total,
-            },
-        )
+                if req.stop_on_failure and (
+                    report.status != "VERIFIED_PARITY"
+                    or not report.parity.parity_verified
+                    or not policy_passed
+                ):
+                    yield _format_sse(
+                        "batch_paused",
+                        {
+                            "relative_path": item.relative_path,
+                            "status": report.status,
+                            "verified_count": verified_count,
+                            "failed_count": failed_count,
+                            "total_files": total,
+                        },
+                    )
+                    return
+
+            yield _format_sse(
+                "batch_finished",
+                {
+                    "verified_count": verified_count,
+                    "failed_count": failed_count,
+                    "total_files": total,
+                },
+            )
+        finally:
+            llm_config.clear_secret()
 
     return StreamingResponse(
         _event_stream(),

@@ -11,11 +11,18 @@ export interface TerminalEntry {
 export const DEFAULT_ORG_ID = "org_default";
 export const DEFAULT_WORKSPACE_ID = "ws_default";
 export const WORKSPACE_STORAGE_KEY = "baselinex.workspace.v1";
+export const WORKSPACE_CHANGE_EVENT = "baselinex:workspace-changed";
+
+export type LlmProviderType = "gemini" | "openai_compatible";
 
 export interface WorkspaceConfig {
   org_id: string;
   workspace_id: string;
   api_key: string;
+  llm_provider?: LlmProviderType;
+  llm_model?: string;
+  llm_base_url?: string;
+  llm_api_key?: string;
 }
 
 export function getDefaultWorkspaceConfig(): WorkspaceConfig {
@@ -23,6 +30,10 @@ export function getDefaultWorkspaceConfig(): WorkspaceConfig {
     org_id: DEFAULT_ORG_ID,
     workspace_id: DEFAULT_WORKSPACE_ID,
     api_key: "",
+    llm_provider: "gemini",
+    llm_model: "",
+    llm_base_url: "",
+    llm_api_key: "",
   };
 }
 
@@ -46,6 +57,11 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
           ? parsed.workspace_id.trim()
           : DEFAULT_WORKSPACE_ID,
       api_key: typeof parsed.api_key === "string" ? parsed.api_key : "",
+      llm_provider:
+        parsed.llm_provider === "openai_compatible" ? "openai_compatible" : "gemini",
+      llm_model: typeof parsed.llm_model === "string" ? parsed.llm_model : "",
+      llm_base_url: typeof parsed.llm_base_url === "string" ? parsed.llm_base_url : "",
+      llm_api_key: typeof parsed.llm_api_key === "string" ? parsed.llm_api_key : "",
     };
   } catch {
     return fallback;
@@ -56,6 +72,7 @@ export function saveWorkspaceConfig(config: WorkspaceConfig): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(config));
+    window.dispatchEvent(new Event(WORKSPACE_CHANGE_EVENT));
   } catch {
     // Ignore private browsing or storage quota errors
   }
@@ -72,6 +89,23 @@ export function buildWorkspaceHeaders(
   const trimmedKey = active.api_key.trim();
   if (trimmedKey) {
     headers.set("X-API-Key", trimmedKey);
+  }
+
+  const provider = active.llm_provider ?? "gemini";
+  const llmModel = (active.llm_model ?? "").trim();
+  const llmBaseUrl = (active.llm_base_url ?? "").trim();
+  const llmApiKey = (active.llm_api_key ?? "").trim();
+  if (provider !== "gemini" || llmModel || llmBaseUrl || llmApiKey) {
+    headers.set("X-BaseLineX-Llm-Provider", provider);
+  }
+  if (llmModel) {
+    headers.set("X-BaseLineX-Llm-Model", llmModel);
+  }
+  if (llmBaseUrl) {
+    headers.set("X-BaseLineX-Llm-Base-Url", llmBaseUrl);
+  }
+  if (llmApiKey) {
+    headers.set("X-BaseLineX-Llm-Api-Key", llmApiKey);
   }
   return headers;
 }

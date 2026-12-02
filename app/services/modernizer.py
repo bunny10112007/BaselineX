@@ -14,7 +14,9 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.services import llm_provider
 from app.services.fuzzer import FuzzMismatch, FuzzSummary, run_python_boundary_fuzz_sync
+from app.services.llm_provider import LlmProviderError, LlmRuntimeConfig, resolve_llm_config
 from app.services.policy_engine import PolicyConfig, PolicyEvaluation, evaluate_policy
 from app.services.quality_metrics import QualityScorecard, compute_quality_scorecard
 from app.services.security_gate import (
@@ -669,24 +671,12 @@ def _is_offline_mode() -> bool:
     return os.getenv("BASELINEX_OFFLINE_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _call_gemini_modernizer_sync(
+def _build_modernization_prompts(
     file_path: str,
-    legacy_code: str,
     numbered_source: str,
     target_runtime: str,
     self_heal_feedback: str | None = None,
-    client: genai.Client | None = None,
-) -> ModernizationPlan:
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key or _is_offline_mode():
-        return _offline_deterministic_plan(
-            file_path, legacy_code, target_runtime=target_runtime, self_heal_feedback=self_heal_feedback
-        )
-
-    model_id = os.getenv("GEMINI_MODEL", "").strip() or "gemini-4-hydrogen"
-    thinking_level = (os.getenv("GEMINI_THINKING_LEVEL", "").strip() or "MEDIUM").upper()
-    active_client = client if client is not None else genai.Client(api_key=api_key)
-
+) -> tuple[str, str]:
     is_sql = is_sql_target(file_path, target_runtime)
     is_js = _is_javascript_target(file_path, target_runtime)
     lang_guidance = (
@@ -724,12 +714,26 @@ def _call_gemini_modernizer_sync(
                 "Fix the discrepancy so modernized stdout, exit code, and characterization tests match the legacy baseline identically.",
             ]
         )
+    return system_instruction, "\n".join(prompt_parts)
+
+
+def _invoke_gemini_with_retry_sync(
+    *,
+    file_path: str,
+    api_key: str,
+    model_id: str,
+    system_instruction: str,
+    user_prompt: str,
+    client: genai.Client | None = None,
+) -> ModernizationPlan:
+    thinking_level = (os.getenv("GEMINI_THINKING_LEVEL", "").strip() or "MEDIUM").upper()
+    active_client = client if client is not None else genai.Client(api_key=api_key)
 
     for attempt in range(2):
         try:
             resp = active_client.models.generate_content(
                 model=model_id,
-                contents="\n".join(prompt_parts),
+                contents=user_prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
                     response_mime_type="application/json",
@@ -787,6 +791,78 @@ def _call_gemini_modernizer_sync(
         raise ModernizerServiceError(
             502, f"Gemini returned invalid ModernizationPlan JSON: {exc}"
         ) from exc
+
+
+def _call_gemini_modernizer_sync(
+    file_path: str,
+    legacy_code: str,
+    numbered_source: str,
+    target_runtime: str,
+    self_heal_feedback: str | None = None,
+    client: genai.Client | None = None,
+) -> ModernizationPlan:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or _is_offline_mode():
+        return _offline_deterministic_plan(
+            file_path, legacy_code, target_runtime=target_runtime, self_heal_feedback=self_heal_feedback
+        )
+
+    model_id = os.getenv("GEMINI_MODEL", "").strip() or "gemini-4-hydrogen"
+    system_instruction, user_prompt = _build_modernization_prompts(
+        file_path, numbered_source, target_runtime, self_heal_feedback
+    )
+    return _invoke_gemini_with_retry_sync(
+        file_path=file_path,
+        api_key=api_key,
+        model_id=model_id,
+        system_instruction=system_instruction,
+        user_prompt=user_prompt,
+        client=client,
+    )
+
+
+def _call_byo_llm_modernizer_sync(
+    file_path: str,
+    legacy_code: str,
+    numbered_source: str,
+    target_runtime: str,
+    llm_config: LlmRuntimeConfig,
+    self_heal_feedback: str | None = None,
+    gemini_client: genai.Client | None = None,
+) -> ModernizationPlan:
+    if _is_offline_mode():
+        return _offline_deterministic_plan(
+            file_path, legacy_code, target_runtime=target_runtime, self_heal_feedback=self_heal_feedback
+        )
+
+    system_instruction, user_prompt = _build_modernization_prompts(
+        file_path, numbered_source, target_runtime, self_heal_feedback
+    )
+    if llm_config.provider == "openai_compatible":
+        try:
+            return llm_provider.call_openai_compatible_chat_sync(
+                file_path=file_path,
+                llm_config=llm_config,
+                system_instruction=system_instruction,
+                user_prompt=user_prompt,
+                plan_schema_cls=ModernizationPlan,
+            )
+        except LlmProviderError as exc:
+            raise ModernizerServiceError(exc.status_code, exc.detail) from exc
+
+    if not llm_config.api_key:
+        return _offline_deterministic_plan(
+            file_path, legacy_code, target_runtime=target_runtime, self_heal_feedback=self_heal_feedback
+        )
+
+    return _invoke_gemini_with_retry_sync(
+        file_path=file_path,
+        api_key=llm_config.api_key,
+        model_id=llm_config.model,
+        system_instruction=system_instruction,
+        user_prompt=user_prompt,
+        client=gemini_client,
+    )
 
 
 def _run_subprocess(
@@ -1440,11 +1516,23 @@ async def modernize_and_verify_module(
     repo_files: dict[str, str] | None = None,
     policy: PolicyConfig | None = None,
     tenant: TenantContext | None = None,
+    llm_config: LlmRuntimeConfig | None = None,
 ) -> ModernizationReport:
     if not legacy_code.strip():
         raise ModernizerServiceError(422, "Legacy source code cannot be empty.")
 
     active_tenant = tenant or TenantContext()
+    try:
+        active_llm = llm_config.model_copy() if llm_config is not None else resolve_llm_config()
+    except LlmProviderError as exc:
+        raise ModernizerServiceError(exc.status_code, exc.detail) from exc
+
+    llm_secret_key = active_llm.api_key
+    use_custom_llm_dispatch = (
+        active_llm.provider != "gemini"
+        or active_llm.custom_model_override
+        or active_llm.custom_api_key_override
+    )
 
     normalized_path = file_path.strip().replace("\\", "/") or "module.py"
     _validate_runtime_extension_match(normalized_path, target_runtime)
@@ -1463,21 +1551,35 @@ async def modernize_and_verify_module(
     )
 
     attempts: list[ParityAttempt] = []
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    api_key = active_llm.api_key if active_llm.provider == "gemini" else ""
     shared_client = genai.Client(api_key=api_key) if (api_key and not _is_offline_mode()) else None
 
-    try:
-        try:
-            # Attempt 1: Gemini receives secret-redacted source only; restore strictly inside isolated sandbox
-            plan = await asyncio.to_thread(
-                _call_gemini_modernizer_sync,
+    async def _request_plan(feedback_text: str | None) -> ModernizationPlan:
+        if use_custom_llm_dispatch:
+            return await asyncio.to_thread(
+                _call_byo_llm_modernizer_sync,
                 normalized_path,
                 redacted_source,
                 numbered_source,
                 target_runtime,
-                None,
+                active_llm,
+                feedback_text,
                 shared_client,
             )
+        return await asyncio.to_thread(
+            _call_gemini_modernizer_sync,
+            normalized_path,
+            redacted_source,
+            numbered_source,
+            target_runtime,
+            feedback_text,
+            shared_client,
+        )
+
+    try:
+        try:
+            # Attempt 1: LLM receives secret-redacted source only; restore strictly inside isolated sandbox
+            plan = await _request_plan(None)
             valid_cites, rejected_cites = validate_citations(plan.citations, normalized_path, line_count)
             parity = await _run_isolated_parity_step(
                 parity_runner,
@@ -1534,15 +1636,7 @@ async def modernize_and_verify_module(
                     _build_self_heal_feedback(parity, plan.modernized_code),
                     secret_map,
                 )
-                plan = await asyncio.to_thread(
-                    _call_gemini_modernizer_sync,
-                    normalized_path,
-                    redacted_source,
-                    numbered_source,
-                    target_runtime,
-                    feedback,
-                    shared_client,
-                )
+                plan = await _request_plan(feedback)
                 valid_cites, rejected_cites = validate_citations(plan.citations, normalized_path, line_count)
                 parity = await _run_isolated_parity_step(
                     parity_runner,
@@ -1592,15 +1686,19 @@ async def modernize_and_verify_module(
                         update={"attempt_1_divergence": attempt_1_divergence}
                     )
 
-            safe_modernized = scrub_text_of_secrets(plan.modernized_code, secret_map, normalized_path)
-            safe_tests = scrub_text_of_secrets(plan.characterization_tests, secret_map, normalized_path)
-            safe_summary = scrub_text_of_secrets(plan.module_summary, secret_map, normalized_path)
+            response_scrub_map = dict(secret_map)
+            if llm_secret_key:
+                response_scrub_map["[REDACTED]"] = llm_secret_key
+
+            safe_modernized = scrub_text_of_secrets(plan.modernized_code, response_scrub_map, normalized_path)
+            safe_tests = scrub_text_of_secrets(plan.characterization_tests, response_scrub_map, normalized_path)
+            safe_summary = scrub_text_of_secrets(plan.module_summary, response_scrub_map, normalized_path)
             safe_notes = [
-                scrub_text_of_secrets(note, secret_map, normalized_path)
+                scrub_text_of_secrets(note, response_scrub_map, normalized_path)
                 for note in plan.migration_notes
             ]
             safe_cites = [
-                c.model_copy(update={"finding": scrub_text_of_secrets(c.finding, secret_map, normalized_path)})
+                c.model_copy(update={"finding": scrub_text_of_secrets(c.finding, response_scrub_map, normalized_path)})
                 for c in valid_cites
             ]
 
@@ -1659,9 +1757,15 @@ async def modernize_and_verify_module(
                 )
             return report
         except ModernizerServiceError as exc:
+            err_scrub_map = dict(secret_map)
+            if llm_secret_key:
+                err_scrub_map["[REDACTED]"] = llm_secret_key
             raise ModernizerServiceError(
                 exc.status_code,
-                scrub_text_of_secrets(exc.detail, secret_map, normalized_path),
+                scrub_text_of_secrets(exc.detail, err_scrub_map, normalized_path),
             ) from exc
     finally:
         secret_map.clear()
+        llm_secret_key = ""
+        active_llm.clear_secret()
+        shared_client = None
