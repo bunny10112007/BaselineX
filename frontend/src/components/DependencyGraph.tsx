@@ -46,11 +46,11 @@ function nodePalette(status: BatchNodeStatus): {
   switch (status) {
     case "verifying":
       return {
-        fill: "rgba(234, 179, 8, 0.13)",
-        stroke: "#eab308",
-        badgeText: "#fde047",
+        fill: "rgba(165, 163, 255, 0.13)",
+        stroke: "#a5a3ff",
+        badgeText: "#c7c5ff",
         label: "Verifying",
-        accent: "#eab308",
+        accent: "#a5a3ff",
       };
     case "VERIFIED_PARITY":
       return {
@@ -79,11 +79,11 @@ function nodePalette(status: BatchNodeStatus): {
     case "queued":
     default:
       return {
-        fill: "#080a0d",
+        fill: "#0e0e10",
         stroke: "rgba(236, 238, 242, 0.18)",
-        badgeText: "#8b93a1",
+        badgeText: "#a1a1aa",
         label: "Queued",
-        accent: "#8b93a1",
+        accent: "#a1a1aa",
       };
   }
 }
@@ -203,7 +203,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
               markerHeight="6"
               orient="auto"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#eab308" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a5a3ff" />
             </marker>
             <marker
               id="bx-dag-arrow-pass"
@@ -232,7 +232,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                 depStatus === "VERIFIED_PARITY" || depStatus === "SELF_HEALED";
 
               const stroke = isRelated
-                ? "#eab308"
+                ? "#a5a3ff"
                 : isDepPassing
                 ? "rgba(16, 185, 129, 0.55)"
                 : "rgba(236, 238, 242, 0.24)";
@@ -321,7 +321,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                       height={NODE_H + 6}
                       rx={8}
                       fill="none"
-                      stroke="#eab308"
+                      stroke="#a5a3ff"
                       strokeWidth={1.5}
                       strokeOpacity={0.9}
                     />
@@ -343,7 +343,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                   <text
                     x={x + 9}
                     y={y + 20}
-                    fill="#8b93a1"
+                    fill="#a1a1aa"
                     fontSize="10"
                     fontFamily="IBM Plex Mono, monospace"
                   >
@@ -352,7 +352,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                   <text
                     x={x + labelOffsetX}
                     y={y + 20}
-                    fill="#eceef2"
+                    fill="#f4f4f5"
                     fontSize="11"
                     fontWeight="600"
                     fontFamily="IBM Plex Mono, monospace"
@@ -366,7 +366,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                       cx={x + NODE_W - 14}
                       cy={y + 16}
                       r={4.5}
-                      fill="#eab308"
+                      fill="#a5a3ff"
                       className="animate-pulse"
                     />
                   ) : status === "VERIFIED_PARITY" || status === "SELF_HEALED" ? (
@@ -398,7 +398,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                       cy={y + 16}
                       r={3.5}
                       fill="none"
-                      stroke="#8b93a1"
+                      stroke="#a1a1aa"
                       strokeWidth={1.2}
                     />
                   )}
@@ -417,7 +417,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                     x={x + NODE_W - 9}
                     y={y + 42}
                     textAnchor="end"
-                    fill={entry.risk_score > 0 ? "#fcd34d" : "#8b93a1"}
+                    fill={entry.risk_score > 0 ? "#fcd34d" : "#a1a1aa"}
                     fontSize="10"
                     fontFamily="IBM Plex Mono, monospace"
                   >
@@ -436,7 +436,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
           <Circle className="w-2.5 h-2.5 text-zinc-400" />
           <span>Queued</span>
         </span>
-        <span className="inline-flex items-center gap-1 text-amber-300">
+        <span className="inline-flex items-center gap-1 text-[var(--bx-signal)]">
           <Loader2 className="w-2.5 h-2.5" />
           <span>Verifying</span>
         </span>

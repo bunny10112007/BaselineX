@@ -69,7 +69,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       <div className="h-10 px-3 border-b border-[var(--bx-border)] flex items-center justify-between bg-[var(--bx-panel)] shrink-0">
         <div className="flex items-center gap-2 text-[var(--bx-ink)]">
           <Terminal className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
-          <span className="font-medium">powershell.exe</span>
+          <span className="font-medium">Terminal</span>
+          <span className="text-[10px] text-[var(--bx-muted)]">PowerShell</span>
         </div>
         <button
           type="button"

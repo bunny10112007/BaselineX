@@ -433,7 +433,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                     <button
                       type="button"
                       onClick={handleDownloadPatch}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 text-xs font-semibold text-[#0B0D10] transition"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download .patch</span>
@@ -570,7 +570,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                 <button
                   type="submit"
                   disabled={isCreatingPr || !repoFullName.trim() || !githubToken.trim()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[#0B0D10] transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
                 >
                   {isCreatingPr ? (
                     <>
@@ -635,7 +635,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                     <button
                       type="button"
                       onClick={handleDownloadShadowWrapper}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 text-xs font-semibold text-[#0B0D10] transition"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download {shadowBundle.filename}</span>

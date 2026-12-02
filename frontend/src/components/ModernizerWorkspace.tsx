@@ -726,6 +726,13 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
 
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-4 gap-4 bg-[var(--bx-canvas)]">
+      <div className="bx-page-heading shrink-0">
+        <div>
+          <p className="bx-eyebrow">Workspace / Modernizer</p>
+          <h1>Modernization workbench</h1>
+          <p>Compare legacy and modernized code, verify behavior, and ship with confidence.</p>
+        </div>
+      </div>
       {/* Control Strip */}
       <section
         aria-label="Modernization controls"
@@ -838,7 +845,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
             type="button"
             disabled={isRunning || !canInspect}
             onClick={() => void runModernize()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[#0B0D10] transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
           >
             {isRunning ? (
               <>
@@ -866,7 +873,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
       )}
 
       {/* Main Body: Optional Repo Explorer + Split Source & Parity Workbench */}
-      <div className="flex flex-col xl:flex-row gap-4 flex-1 min-h-[420px]">
+      <div className="bx-editor-layout flex gap-3 flex-1 min-h-[420px]">
         {repoOpen && (
           <RepoExplorer
             repoScan={repoScan}
@@ -893,7 +900,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
           />
         )}
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 flex-1 min-w-0">
+        <div className="bx-editor-grid gap-3 flex-1 min-w-0">
           {/* Left Pane: Unified Source Editor / Line-Numbered Citation Inspector */}
           <section className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden min-h-[380px]">
             <div className="h-10 px-3.5 border-b border-[var(--bx-border)] flex items-center justify-between gap-2 shrink-0">
@@ -1014,9 +1021,9 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
               <div className="w-9 h-9 rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] flex items-center justify-center">
                 <ShieldCheck className="w-5 h-5 text-[var(--bx-signal)]" />
               </div>
-              <h1 className="text-base font-semibold text-[var(--bx-ink)] tracking-tight">
+              <h2 className="text-base font-semibold text-[var(--bx-ink)] tracking-tight">
                 Verify before you merge
-              </h1>
+              </h2>
               <p className="text-xs leading-relaxed text-[var(--bx-muted)]">
                 BaseLineX numbers every source line, verifies citations stay within file bounds,
                 executes legacy and modernized modules side-by-side, and runs a second self-heal
@@ -1606,7 +1613,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                           ? "Blocked by Policy-as-Code (.baselinex.yml) compliance violations."
                           : undefined
                       }
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-pass)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[#080A0D] transition"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-pass)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
                     >
                       {isApplying ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
