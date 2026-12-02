@@ -142,6 +142,23 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_shadow_tenant ON shadow_mismatches (org_id, workspace_id, created_at DESC)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tenant_usage_monthly (
+                    org_id TEXT NOT NULL DEFAULT 'org_default',
+                    workspace_id TEXT NOT NULL DEFAULT 'ws_default',
+                    period TEXT NOT NULL,
+                    verified_modules INTEGER NOT NULL DEFAULT 0,
+                    parity_runs INTEGER NOT NULL DEFAULT 0,
+                    pr_checks INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (org_id, workspace_id, period)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_usage_tenant_period ON tenant_usage_monthly (org_id, workspace_id, period DESC)"
+            )
         yield conn
 
 

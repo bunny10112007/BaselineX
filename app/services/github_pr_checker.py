@@ -35,6 +35,7 @@ from app.services.policy_engine import (
 )
 from app.services.pr_exporter import GITHUB_API_BASE, GITHUB_TIMEOUT_SECONDS, _sanitize_error_text
 from app.services.repo_scanner import MAX_FILE_CHARS, SKIP_DIR_PARTS
+from app.services.usage_meter import enforce_monthly_module_quota, record_usage_event
 
 GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _SAFE_REF_RE = re.compile(r"^[0-9A-Za-z._/-]{1,120}$")
@@ -551,6 +552,7 @@ async def evaluate_pull_request_files(
 ) -> GitHubPrCheckSummary:
     """Evaluate supported PR files via BaseLineX modernization, parity, and Policy-as-Code gates."""
     active_tenant = tenant or TenantContext()
+    await asyncio.to_thread(enforce_monthly_module_quota, active_tenant)
 
     bundle = await _resolve_pr_files_bundle(
         event,
@@ -676,6 +678,15 @@ async def evaluate_pull_request_files(
             )
 
     checked_files = len(results)
+    completed_modules = sum(1 for item in results if item.status != "ERROR")
+    await asyncio.to_thread(
+        record_usage_event,
+        org_id=active_tenant.org_id,
+        workspace_id=active_tenant.workspace_id,
+        verified_modules=completed_modules,
+        parity_runs=completed_modules,
+        pr_checks=1,
+    )
     overall_status: Literal["PASSED", "FAILED", "NO_SUPPORTED_FILES"] = (
         "NO_SUPPORTED_FILES"
         if checked_files == 0

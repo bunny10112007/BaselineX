@@ -38,6 +38,11 @@ from app.services.policy_engine import (
 )
 from app.services.shadow_wrapper import ShadowWrapperBundle, generate_shadow_wrapper
 from app.services.sql_modernizer import is_sql_target
+from app.services.usage_meter import (
+    QuotaExceededError,
+    enforce_monthly_module_quota,
+    record_usage_event,
+)
 from app.services.pr_exporter import (
     GitHubPrResult,
     PrExporterError,
@@ -227,6 +232,9 @@ async def _execute_and_record_run(
     tenant: TenantContext | None = None,
 ) -> ModernizationReport:
     """Run single-module parity verification and record audit telemetry."""
+    active_tenant = tenant or TenantContext()
+    await asyncio.to_thread(enforce_monthly_module_quota, active_tenant)
+
     run_id = uuid.uuid4().hex[:12]
     started = time.perf_counter()
     report = await modernize_and_verify_module(
@@ -236,7 +244,7 @@ async def _execute_and_record_run(
         target_runtime=target_runtime,
         repo_files=repo_files,
         policy=policy,
-        tenant=tenant,
+        tenant=active_tenant,
     )
     duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
     report_with_timing = report.model_copy(update={"duration_ms": duration_ms})
@@ -246,6 +254,13 @@ async def _execute_and_record_run(
         run_id,
         report_with_timing.model_dump(),
         report_with_timing.unified_diff,
+    )
+    await asyncio.to_thread(
+        record_usage_event,
+        org_id=active_tenant.org_id,
+        workspace_id=active_tenant.workspace_id,
+        verified_modules=1,
+        parity_runs=1,
     )
     return report_with_timing.model_copy(
         update={"gcp_sync_status": sync_meta.get("status", "skipped")}
@@ -316,6 +331,7 @@ async def stream_batch_modernization(
 ) -> StreamingResponse:
     """Modernize repository files sequentially in topological order and stream SSE progress."""
     policy_cfg = _parse_optional_policy_yaml(req.policy_yaml)
+    await asyncio.to_thread(enforce_monthly_module_quota, tenant)
     batch_repo_files: dict[str, str] = dict(req.repo_files or {})
     for item in req.files:
         batch_repo_files[item.relative_path.replace("\\", "/")] = item.source_code
@@ -347,6 +363,21 @@ async def stream_batch_modernization(
                     policy=policy_cfg,
                     tenant=tenant,
                 )
+            except QuotaExceededError as exc:
+                yield _format_sse(
+                    "batch_paused",
+                    {
+                        "relative_path": item.relative_path,
+                        "status": "QUOTA_EXCEEDED",
+                        "detail": exc.detail,
+                        "used": exc.used,
+                        "quota": exc.quota,
+                        "verified_count": verified_count,
+                        "failed_count": failed_count,
+                        "total_files": total,
+                    },
+                )
+                return
             except ModernizerServiceError as exc:
                 report = _build_batch_error_report(item, exc.detail, tenant=tenant)
 
