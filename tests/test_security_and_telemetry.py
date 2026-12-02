@@ -148,12 +148,17 @@ async def test_modernize_redacts_secrets_across_self_heal_and_populates_py_telem
 
     assert "__BASELINEX_SECRET_1__" in (captured_calls[1]["feedback"] or "")
 
-    # Restored locally for working parity and final code
+    # Restored strictly inside isolated parity execution; kept masked in returned API report and trace
     assert report.status == "VERIFIED_PARITY"
     assert report.parity.parity_verified is True
     assert report.parity.baseline_stdout == "AKIA|42"
     assert report.parity.modernized_stdout == "AKIA|42"
-    assert aws_secret in report.modernized_code
+    assert "__BASELINEX_SECRET_1__" in report.modernized_code
+    assert aws_secret not in report.modernized_code
+    assert aws_secret not in report.unified_diff
+    assert aws_secret not in report.golden_test_code
+    if report.execution_trace is not None:
+        assert aws_secret not in report.execution_trace.model_dump_json()
     assert report.secrets_redacted_count == 1
     assert any(f.category == "secret_redacted" and f.line == 1 for f in report.security_findings)
     assert any(f.category == "dangerous_sink" and f.line == 2 for f in report.security_findings)
@@ -254,3 +259,115 @@ def test_parity_sandbox_isolates_os_environ_secrets(monkeypatch):
     assert js_parity.baseline_exit_code == 0
     assert js_parity.baseline_stdout == "G=undefined|P=undefined|E=undefined"
     assert "secret-gemini-key-leak-check" not in js_parity.baseline_stdout
+
+
+async def test_zero_retention_wipes_secret_map_and_scrubs_api_sqlite_and_trace(
+    client, monkeypatch
+):
+    from pathlib import Path
+    from app.cloud.gcp_sync import fetch_audit_runs
+    from app.services import security_gate
+    from app.services.fuzzer import run_python_boundary_fuzz_sync
+    from app.services.shadow_wrapper import generate_shadow_wrapper
+    from app.services.tracer import capture_python_execution_trace_sync
+
+    monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
+    monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
+    monkeypatch.delenv("BASELINEX_CLOUD_MODE", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-gemini-canary-phase1a")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "secret-elevenlabs-canary-phase1a")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "C:/secret/sa-key.json")
+
+    raw_secret = "AKIA9988776655443322"
+    captured_maps: list[dict[str, str]] = []
+    real_redact = security_gate.redact_secrets
+
+    def _spy_redact(source_code: str, file_path: str = "module.py"):
+        redacted, s_map, findings = real_redact(source_code, file_path)
+        if s_map:
+            captured_maps.append(s_map)
+        return redacted, s_map, findings
+
+    monkeypatch.setattr(modernizer, "redact_secrets", _spy_redact)
+
+    legacy = (
+        f'AWS_TOKEN = "{raw_secret}"\n'
+        "def token_len():\n"
+        "    local_tok = AWS_TOKEN\n"
+        "    return len(local_tok)\n"
+        'if __name__ == "__main__":\n'
+        "    print(token_len())\n"
+    )
+    res = await client.post(
+        "/api/modernize/run",
+        json={"file_path": "zero_retention.py", "legacy_code": legacy, "target_runtime": "Python 3.12"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    serialized = res.text
+
+    # Secret map cleared after run and secret never echoed in API response or SQLite audit
+    assert captured_maps and all(len(m) == 0 for m in captured_maps)
+    assert raw_secret not in serialized
+    assert raw_secret not in body["modernized_code"]
+    assert raw_secret not in body["unified_diff"]
+    assert "__BASELINEX_SECRET_" in body["modernized_code"]
+
+    runs, _, _ = fetch_audit_runs(limit=10)
+    assert runs
+    assert raw_secret not in runs[0]["unified_diff"]
+
+    # Direct tracer & fuzzer strip raw os.environ secrets and scrub local snapshots
+    import os
+    import tempfile
+
+    trace = capture_python_execution_trace_sync(
+        legacy,
+        legacy,
+        env=dict(os.environ),
+        parity_verified=True,
+    )
+    assert raw_secret not in trace.model_dump_json()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        l_file = root / "legacy_mod.py"
+        m_file = root / "modern_mod.py"
+        leak_l = "import os\ndef read_creds():\n    return os.environ.get('GEMINI_API_KEY', 'STRIPPED')\n"
+        leak_m = "import os\ndef read_creds():\n    return os.environ.get('ELEVENLABS_API_KEY', 'MISMATCH')\n"
+        l_file.write_text(leak_l, encoding="utf-8")
+        m_file.write_text(leak_m, encoding="utf-8")
+        fuzz_res = run_python_boundary_fuzz_sync(
+            root, l_file, m_file, leak_l, env=dict(os.environ), cases_per_function=2
+        )
+        assert fuzz_res.fuzz_cases_run == 2
+        assert "secret-gemini-canary-phase1a" not in fuzz_res.model_dump_json()
+        assert "secret-elevenlabs-canary-phase1a" not in fuzz_res.model_dump_json()
+
+    # Terminal /exec strips sensitive env vars and bounds stdout
+    import sys
+
+    py_probe = "import os; print((os.environ.get('GEMINI_API_KEY'), os.environ.get('ELEVENLABS_API_KEY'), os.environ.get('GOOGLE_APPLICATION_CREDENTIALS')))"
+    term_cmd = (
+        f'& "{sys.executable}" -c "{py_probe}"'
+        if sys.platform == "win32"
+        else f'"{sys.executable}" -c "{py_probe}"'
+    )
+    term_res = await client.post(
+        "/api/terminal/exec",
+        json={"session_id": "bx_env_check", "command": term_cmd},
+    )
+    assert term_res.status_code == 200
+    assert term_res.json()["exit_code"] == 0
+    assert term_res.json()["stdout"] == "(None, None, None)"
+    assert "secret-gemini-canary-phase1a" not in term_res.json()["stdout"]
+
+    # Shadow wrapper sanitizes path banners cleanly
+    bundle = generate_shadow_wrapper(
+        file_path='bad\n"""path.py',
+        legacy_code="def fn(x):\n    return x\n",
+        modernized_code="def fn(x: int) -> int:\n    return x\n",
+        is_js=False,
+    )
+    import ast
+    ast.parse(bundle.wrapper_code)

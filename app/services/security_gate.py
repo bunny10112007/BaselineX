@@ -1,7 +1,37 @@
 import ast
+import os
 import re
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
+
+MAX_CAPTURED_OUTPUT_CHARS = 65_536
+
+_SAFE_SANDBOX_ENV_KEYS = (
+    "PATH",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "PATHEXT",
+    "LANG",
+    "LC_ALL",
+)
+
+_SAFE_TERMINAL_EXTRA_ENV_KEYS = (
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMMONPROGRAMFILES",
+    "SYSTEMDRIVE",
+    "PSMODULEPATH",
+    "TERM",
+    "COLORTERM",
+)
 
 
 class SecurityFinding(BaseModel):
@@ -125,6 +155,54 @@ def redact_with_known_map(text: str, secret_map: dict[str, str]) -> str:
         if original:
             masked = masked.replace(original, placeholder)
     return masked
+
+
+def scrub_text_of_secrets(
+    text: str,
+    secret_map: dict[str, str] | None = None,
+    file_path: str = "module.py",
+) -> str:
+    """Scrub known secret literals and pattern-matched secrets without retaining a secret map."""
+    if not text:
+        return text
+    masked = redact_with_known_map(text, secret_map or {})
+    temp_map: dict[str, str] = {}
+    try:
+        scrubbed, temp_map, _ = redact_secrets(masked, file_path=file_path)
+        return scrubbed
+    finally:
+        temp_map.clear()
+
+
+def truncate_output(text: str, limit: int = MAX_CAPTURED_OUTPUT_CHARS) -> str:
+    """Bound captured subprocess stdout/stderr to protect memory, JSON payloads, and DB rows."""
+    if len(text) <= limit:
+        return text
+    suffix = "\n...[truncated to 64 KB]"
+    return text[: max(0, limit - len(suffix))] + suffix
+
+
+def build_safe_sandbox_env(
+    extra: dict[str, str] | None = None,
+    *,
+    base_env: dict[str, str] | None = None,
+    terminal_mode: bool = False,
+) -> dict[str, str]:
+    """Build a strictly allowlisted env so child processes never receive API keys or cloud secrets."""
+    source = base_env if base_env is not None else os.environ
+    allowed = (
+        (*_SAFE_SANDBOX_ENV_KEYS, *_SAFE_TERMINAL_EXTRA_ENV_KEYS)
+        if terminal_mode
+        else _SAFE_SANDBOX_ENV_KEYS
+    )
+    safe: dict[str, str] = {}
+    for key in allowed:
+        val = source.get(key)
+        if val:
+            safe[key] = val
+    if extra:
+        safe.update(extra)
+    return safe
 
 
 def _attr_chain(node: ast.AST) -> str:

@@ -7,7 +7,16 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.security_gate import (
+    build_safe_sandbox_env,
+    redact_secrets,
+    scrub_text_of_secrets,
+)
+
 MAX_TRACE_EVENTS = 200
+TRACE_TIMEOUT_SECONDS = 10.0
+MAX_TRACE_TIMEOUT_SECONDS = 20.0
+MAX_TRACE_OUT_BYTES = 524_288
 
 
 class TraceEvent(BaseModel):
@@ -39,7 +48,6 @@ class ExecutionTraceSummary(BaseModel):
 
 
 _TRACE_WRAPPER_SCRIPT = """import contextlib
-import io
 import json
 import os
 import runpy
@@ -112,11 +120,11 @@ def _tracer(frame, event, arg):
     return _tracer
 
 sys.argv = [target]
-sink = io.StringIO()
 sys.settrace(_tracer)
 try:
-    with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-        runpy.run_path(target, run_name="__main__")
+    with open(os.devnull, "w", encoding="utf-8") as sink:
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            runpy.run_path(target, run_name="__main__")
 except BaseException:
     pass
 finally:
@@ -151,7 +159,9 @@ def _run_trace_subprocess(
     *,
     cwd: str,
     env: dict[str, str],
+    timeout: float = TRACE_TIMEOUT_SECONDS,
 ) -> tuple[list[TraceEvent], bool]:
+    safe_timeout = max(1.0, min(float(timeout), MAX_TRACE_TIMEOUT_SECONDS))
     try:
         proc = subprocess.run(
             [sys.executable, str(wrapper_file), str(target_file), str(out_file), str(MAX_TRACE_EVENTS)],
@@ -161,10 +171,14 @@ def _run_trace_subprocess(
             encoding="utf-8",
             errors="replace",
             env=env,
-            timeout=10.0,
+            timeout=safe_timeout,
             shell=False,
         )
-        if proc.returncode != 0 or not out_file.is_file():
+        if (
+            proc.returncode != 0
+            or not out_file.is_file()
+            or out_file.stat().st_size > MAX_TRACE_OUT_BYTES
+        ):
             return [], False
         raw = json.loads(out_file.read_text(encoding="utf-8"))
         events = [TraceEvent.model_validate(item) for item in raw.get("events", [])[:MAX_TRACE_EVENTS]]
@@ -300,47 +314,84 @@ def capture_python_execution_trace_sync(
     parity_verified: bool = False,
     file_path: str = "module.py",
     repo_files: dict[str, str] | None = None,
+    timeout: float = TRACE_TIMEOUT_SECONDS,
 ) -> ExecutionTraceSummary:
     """Execute legacy and modernized Python modules under sys.settrace inside an allowlisted sandbox."""
-    with tempfile.TemporaryDirectory(prefix="baselinex_trace_") as tmp:
-        root = Path(tmp).resolve()
-        if repo_files:
-            for rel_path, sibling_source in repo_files.items():
-                dest = _safe_rel_dest(root, rel_path)
-                if dest is None or dest == root:
-                    continue
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(sibling_source, encoding="utf-8")
-
-        py_paths = [str(root)]
-        target_dest = _safe_rel_dest(root, file_path)
-        if target_dest is not None and target_dest.parent != root:
-            py_paths.append(str(target_dest.parent))
-        trace_env = {**env, "PYTHONPATH": os.pathsep.join(py_paths)}
-
-        wrapper_file = root / "_bx_trace_py.py"
-        legacy_file = root / "legacy_mod.py"
-        modern_file = root / "modern_mod.py"
-        base_out = root / "_bx_base_trace.json"
-        mod_out = root / "_bx_mod_trace.json"
-
-        wrapper_file.write_text(_TRACE_WRAPPER_SCRIPT, encoding="utf-8")
-        legacy_file.write_text(legacy_code, encoding="utf-8")
-        modern_file.write_text(modernized_code, encoding="utf-8")
-
-        base_events, base_trunc = _run_trace_subprocess(
-            wrapper_file, legacy_file, base_out, cwd=str(root), env=trace_env
+    temp_secret_map: dict[str, str] = {}
+    try:
+        _, temp_secret_map, _ = redact_secrets(
+            f"{legacy_code}\n{modernized_code}", file_path=file_path
         )
-        mod_events, mod_trunc = _run_trace_subprocess(
-            wrapper_file, modern_file, mod_out, cwd=str(root), env=trace_env
-        )
+        with tempfile.TemporaryDirectory(prefix="baselinex_trace_") as tmp:
+            root = Path(tmp).resolve()
+            if repo_files:
+                for rel_path, sibling_source in repo_files.items():
+                    dest = _safe_rel_dest(root, rel_path)
+                    if dest is None or dest == root:
+                        continue
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(sibling_source, encoding="utf-8")
 
+            py_paths = [str(root)]
+            target_dest = _safe_rel_dest(root, file_path)
+            if target_dest is not None and target_dest.parent != root:
+                py_paths.append(str(target_dest.parent))
+            trace_env = build_safe_sandbox_env(
+                base_env=env,
+                extra={
+                    "PYTHONUTF8": "1",
+                    "PYTHONIOENCODING": "utf-8",
+                    "PYTHONPATH": os.pathsep.join(py_paths),
+                },
+            )
+
+            wrapper_file = root / "_bx_trace_py.py"
+            legacy_file = root / "legacy_mod.py"
+            modern_file = root / "modern_mod.py"
+            base_out = root / "_bx_base_trace.json"
+            mod_out = root / "_bx_mod_trace.json"
+
+            wrapper_file.write_text(_TRACE_WRAPPER_SCRIPT, encoding="utf-8")
+            legacy_file.write_text(legacy_code, encoding="utf-8")
+            modern_file.write_text(modernized_code, encoding="utf-8")
+
+            base_events, base_trunc = _run_trace_subprocess(
+                wrapper_file, legacy_file, base_out, cwd=str(root), env=trace_env, timeout=timeout
+            )
+            mod_events, mod_trunc = _run_trace_subprocess(
+                wrapper_file, modern_file, mod_out, cwd=str(root), env=trace_env, timeout=timeout
+            )
+
+        def _scrub_snap(snap: dict[str, str]) -> dict[str, str]:
+            return {
+                k: scrub_text_of_secrets(v, temp_secret_map, file_path)
+                for k, v in snap.items()
+            }
+
+        clean_base_events = [
+            ev.model_copy(update={"locals_snapshot": _scrub_snap(ev.locals_snapshot)})
+            for ev in base_events
+        ]
+        clean_mod_events = [
+            ev.model_copy(update={"locals_snapshot": _scrub_snap(ev.locals_snapshot)})
+            for ev in mod_events
+        ]
         divergence = compute_first_divergence(
-            base_events, mod_events, parity_verified=parity_verified
+            clean_base_events, clean_mod_events, parity_verified=parity_verified
         )
+        if divergence is not None:
+            divergence = divergence.model_copy(
+                update={
+                    "baseline_locals": _scrub_snap(divergence.baseline_locals),
+                    "modernized_locals": _scrub_snap(divergence.modernized_locals),
+                    "reason": scrub_text_of_secrets(divergence.reason, temp_secret_map, file_path),
+                }
+            )
         return ExecutionTraceSummary(
-            baseline_events=base_events,
-            modernized_events=mod_events,
+            baseline_events=clean_base_events,
+            modernized_events=clean_mod_events,
             first_divergence=divergence,
             truncated=base_trunc or mod_trunc,
         )
+    finally:
+        temp_secret_map.clear()

@@ -14,15 +14,19 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.services.fuzzer import FuzzSummary, run_python_boundary_fuzz_sync
+from app.services.fuzzer import FuzzMismatch, FuzzSummary, run_python_boundary_fuzz_sync
 from app.services.policy_engine import PolicyConfig, PolicyEvaluation, evaluate_policy
 from app.services.quality_metrics import QualityScorecard, compute_quality_scorecard
 from app.services.security_gate import (
+    MAX_CAPTURED_OUTPUT_CHARS,
     SecurityFinding,
+    build_safe_sandbox_env,
     redact_secrets,
     redact_with_known_map,
     restore_secrets,
     scan_dangerous_sinks,
+    scrub_text_of_secrets,
+    truncate_output,
 )
 from app.services.sql_modernizer import (
     SAMPLE_LEGACY_SQL_CODE,
@@ -646,14 +650,8 @@ def test_parity_without_deductions():
     )
 
 
-MAX_CAPTURED_OUTPUT_CHARS = 65_536
-
-
-def _truncate_output(text: str, limit: int = MAX_CAPTURED_OUTPUT_CHARS) -> str:
-    if len(text) <= limit:
-        return text
-    suffix = "\n...[truncated to 64 KB]"
-    return text[: max(0, limit - len(suffix))] + suffix
+_truncate_output = truncate_output
+_build_safe_sandbox_env = build_safe_sandbox_env
 
 
 def _is_offline_mode() -> bool:
@@ -739,20 +737,34 @@ def _call_gemini_modernizer_sync(
                     429, "Gemini API rate limit reached. Retry shortly or clear GEMINI_API_KEY for offline mode."
                 ) from exc
             if code in (400, 401, 403):
-                raise ModernizerServiceError(
-                    code, f"Gemini API rejected the request ({code}): {getattr(exc, 'message', str(exc))}"
-                ) from exc
+                detail = scrub_text_of_secrets(
+                    f"Gemini API rejected the request ({code}): {getattr(exc, 'message', str(exc))}",
+                    {"__GEMINI_API_KEY__": api_key},
+                    file_path,
+                )
+                raise ModernizerServiceError(code, detail) from exc
             if code == 503:
-                raise ModernizerServiceError(
-                    503, f"Gemini API temporarily overloaded (503): {getattr(exc, 'message', str(exc))}"
-                ) from exc
-            raise ModernizerServiceError(
-                502, f"Gemini API error ({code or 'unknown'}): {getattr(exc, 'message', str(exc))}"
-            ) from exc
+                detail = scrub_text_of_secrets(
+                    f"Gemini API temporarily overloaded (503): {getattr(exc, 'message', str(exc))}",
+                    {"__GEMINI_API_KEY__": api_key},
+                    file_path,
+                )
+                raise ModernizerServiceError(503, detail) from exc
+            detail = scrub_text_of_secrets(
+                f"Gemini API error ({code or 'unknown'}): {getattr(exc, 'message', str(exc))}",
+                {"__GEMINI_API_KEY__": api_key},
+                file_path,
+            )
+            raise ModernizerServiceError(502, detail) from exc
         except TimeoutError as exc:
             raise ModernizerServiceError(504, "Gemini API request timed out.") from exc
         except Exception as exc:
-            raise ModernizerServiceError(502, f"Gemini API call failed: {exc}") from exc
+            detail = scrub_text_of_secrets(
+                f"Gemini API call failed: {exc}",
+                {"__GEMINI_API_KEY__": api_key},
+                file_path,
+            )
+            raise ModernizerServiceError(502, detail) from exc
 
     raw_text = (getattr(resp, "text", None) or "").strip()
     if not raw_text:
@@ -889,18 +901,6 @@ _SAFE_SANDBOX_ENV_KEYS = (
     "LANG",
     "LC_ALL",
 )
-
-
-def _build_safe_sandbox_env(extra: dict[str, str] | None = None) -> dict[str, str]:
-    """Build a strict allowlisted environment so parity subprocesses never see API keys or .env secrets."""
-    safe: dict[str, str] = {}
-    for key in _SAFE_SANDBOX_ENV_KEYS:
-        val = os.environ.get(key)
-        if val:
-            safe[key] = val
-    if extra:
-        safe.update(extra)
-    return safe
 
 
 def _resolve_sandbox_relpath(root: Path, rel_path: str) -> Path:
@@ -1303,6 +1303,124 @@ def build_golden_test_code(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _scrub_parity_result(
+    parity: ParityCheckResult, secret_map: dict[str, str], file_path: str
+) -> ParityCheckResult:
+    """Scrub any accidental secret literals from parity stdout, test output, and fuzz mismatches."""
+    scrubbed_fuzz = parity.fuzz_summary
+    if scrubbed_fuzz is not None and scrubbed_fuzz.fuzz_mismatches:
+        clean_mismatches = [
+            FuzzMismatch(
+                function_name=m.function_name,
+                inputs_repr=scrub_text_of_secrets(m.inputs_repr, secret_map, file_path),
+                legacy_output=scrub_text_of_secrets(m.legacy_output, secret_map, file_path),
+                modernized_output=scrub_text_of_secrets(m.modernized_output, secret_map, file_path),
+            )
+            for m in scrubbed_fuzz.fuzz_mismatches
+        ]
+        scrubbed_fuzz = scrubbed_fuzz.model_copy(update={"fuzz_mismatches": clean_mismatches})
+
+    return parity.model_copy(
+        update={
+            "baseline_stdout": scrub_text_of_secrets(parity.baseline_stdout, secret_map, file_path),
+            "modernized_stdout": scrub_text_of_secrets(parity.modernized_stdout, secret_map, file_path),
+            "test_output": scrub_text_of_secrets(parity.test_output, secret_map, file_path),
+            "fuzz_summary": scrubbed_fuzz,
+        }
+    )
+
+
+def _scrub_trace_summary(
+    trace: ExecutionTraceSummary, secret_map: dict[str, str], file_path: str
+) -> ExecutionTraceSummary:
+    """Scrub secret values from trace events and divergence payloads without persisting originals."""
+    def _clean_snapshot(snap: dict[str, str]) -> dict[str, str]:
+        return {
+            k: scrub_text_of_secrets(v, secret_map, file_path)
+            for k, v in snap.items()
+        }
+
+    def _clean_events(events):
+        return [
+            ev.model_copy(update={"locals_snapshot": _clean_snapshot(ev.locals_snapshot)})
+            for ev in events
+        ]
+
+    def _clean_div(div):
+        if div is None:
+            return None
+        return div.model_copy(
+            update={
+                "baseline_locals": _clean_snapshot(div.baseline_locals),
+                "modernized_locals": _clean_snapshot(div.modernized_locals),
+                "reason": scrub_text_of_secrets(div.reason, secret_map, file_path),
+            }
+        )
+
+    return trace.model_copy(
+        update={
+            "baseline_events": _clean_events(trace.baseline_events),
+            "modernized_events": _clean_events(trace.modernized_events),
+            "first_divergence": _clean_div(trace.first_divergence),
+            "attempt_1_divergence": _clean_div(trace.attempt_1_divergence),
+        }
+    )
+
+
+async def _run_isolated_parity_step(
+    parity_runner,
+    *,
+    legacy_code: str,
+    plan: ModernizationPlan,
+    secret_map: dict[str, str],
+    normalized_path: str,
+    repo_files: dict[str, str] | None,
+) -> ParityCheckResult:
+    """Restore secrets strictly inside an isolated parity run and scrub all outputs immediately."""
+    exec_modernized = restore_secrets(plan.modernized_code, secret_map)
+    exec_tests = restore_secrets(plan.characterization_tests, secret_map)
+    try:
+        raw_parity = await asyncio.to_thread(
+            parity_runner,
+            legacy_code,
+            exec_modernized,
+            exec_tests,
+            normalized_path,
+            repo_files,
+        )
+    finally:
+        exec_modernized = ""
+        exec_tests = ""
+    return _scrub_parity_result(raw_parity, secret_map, normalized_path)
+
+
+async def _run_isolated_trace_step(
+    *,
+    legacy_code: str,
+    plan: ModernizationPlan,
+    secret_map: dict[str, str],
+    trace_env: dict[str, str],
+    parity_verified: bool,
+    normalized_path: str,
+    repo_files: dict[str, str] | None,
+) -> ExecutionTraceSummary:
+    """Restore secrets solely for isolated trace capture and scrub trace step payloads immediately."""
+    exec_trace_mod = restore_secrets(plan.modernized_code, secret_map)
+    try:
+        raw_trace = await asyncio.to_thread(
+            capture_python_execution_trace_sync,
+            legacy_code,
+            exec_trace_mod,
+            env=trace_env,
+            parity_verified=parity_verified,
+            file_path=normalized_path,
+            repo_files=repo_files,
+        )
+    finally:
+        exec_trace_mod = ""
+    return _scrub_trace_summary(raw_trace, secret_map, normalized_path)
+
+
 async def modernize_and_verify_module(
     run_id: str,
     file_path: str,
@@ -1334,174 +1452,199 @@ async def modernize_and_verify_module(
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     shared_client = genai.Client(api_key=api_key) if (api_key and not _is_offline_mode()) else None
 
-    # Attempt 1 (Gemini receives secret-redacted source only; restore locally before sandbox run)
-    plan = await asyncio.to_thread(
-        _call_gemini_modernizer_sync,
-        normalized_path,
-        redacted_source,
-        numbered_source,
-        target_runtime,
-        None,
-        shared_client,
-    )
-    modernized_code = restore_secrets(plan.modernized_code, secret_map)
-    test_code = restore_secrets(plan.characterization_tests, secret_map)
-    valid_cites, rejected_cites = validate_citations(plan.citations, normalized_path, line_count)
-    parity = await asyncio.to_thread(
-        parity_runner,
-        legacy_code,
-        modernized_code,
-        test_code,
-        normalized_path,
-        repo_files,
-    )
-    stdout_diff_1 = _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout)
-    attempts.append(
-        ParityAttempt(
-            attempt_number=1,
-            parity_verified=parity.parity_verified,
-            stdout_diff=stdout_diff_1,
-            pytest_output=parity.test_output,
-            self_heal_reason=(
-                "Attempt 1 passed baseline parity and characterization tests."
-                if parity.parity_verified
-                else "Attempt 1 failed parity verification; triggering self-heal pass with stdout & test diagnostics."
-            ),
-        )
-    )
-
-    # Attempt 2: Automatic self-heal loop if Attempt 1 failed parity (feedback scrubbed of secrets)
-    attempt_1_divergence = None
-    trace_env = _build_safe_sandbox_env(
-        {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-    )
-    if (
-        not is_js
-        and not is_sql
-        and not parity.parity_verified
-        and parity.baseline_exit_code != 124
-        and parity.modernized_exit_code != 124
-    ):
-        attempt_1_trace = await asyncio.to_thread(
-            capture_python_execution_trace_sync,
-            legacy_code,
-            modernized_code,
-            env=trace_env,
-            parity_verified=False,
-            file_path=normalized_path,
-            repo_files=repo_files,
-        )
-        attempt_1_divergence = attempt_1_trace.first_divergence
-
-    if not parity.parity_verified:
-        feedback = redact_with_known_map(
-            _build_self_heal_feedback(parity, plan.modernized_code),
-            secret_map,
-        )
-        plan = await asyncio.to_thread(
-            _call_gemini_modernizer_sync,
-            normalized_path,
-            redacted_source,
-            numbered_source,
-            target_runtime,
-            feedback,
-            shared_client,
-        )
-        modernized_code = restore_secrets(plan.modernized_code, secret_map)
-        test_code = restore_secrets(plan.characterization_tests, secret_map)
-        valid_cites, rejected_cites = validate_citations(plan.citations, normalized_path, line_count)
-        parity = await asyncio.to_thread(
-            parity_runner,
-            legacy_code,
-            modernized_code,
-            test_code,
-            normalized_path,
-            repo_files,
-        )
-        stdout_diff_2 = _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout)
-        attempts.append(
-            ParityAttempt(
-                attempt_number=2,
-                parity_verified=parity.parity_verified,
-                stdout_diff=stdout_diff_2,
-                pytest_output=parity.test_output,
-                self_heal_reason=(
-                    "Attempt 2 self-healed the behavioral discrepancy and verified 100% baseline parity."
-                    if parity.parity_verified
-                    else "Attempt 2 did not reach parity; patch remains blocked for human review."
-                ),
+    try:
+        try:
+            # Attempt 1: Gemini receives secret-redacted source only; restore strictly inside isolated sandbox
+            plan = await asyncio.to_thread(
+                _call_gemini_modernizer_sync,
+                normalized_path,
+                redacted_source,
+                numbered_source,
+                target_runtime,
+                None,
+                shared_client,
             )
-        )
-
-    execution_trace: ExecutionTraceSummary | None = None
-    if (
-        not is_js
-        and not is_sql
-        and parity.baseline_exit_code != 124
-        and parity.modernized_exit_code != 124
-    ):
-        execution_trace = await asyncio.to_thread(
-            capture_python_execution_trace_sync,
-            legacy_code,
-            modernized_code,
-            env=trace_env,
-            parity_verified=parity.parity_verified,
-            file_path=normalized_path,
-            repo_files=repo_files,
-        )
-        if attempt_1_divergence is not None:
-            execution_trace = execution_trace.model_copy(
-                update={"attempt_1_divergence": attempt_1_divergence}
+            valid_cites, rejected_cites = validate_citations(plan.citations, normalized_path, line_count)
+            parity = await _run_isolated_parity_step(
+                parity_runner,
+                legacy_code=legacy_code,
+                plan=plan,
+                secret_map=secret_map,
+                normalized_path=normalized_path,
+                repo_files=repo_files,
+            )
+            stdout_diff_1 = scrub_text_of_secrets(
+                _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
+                secret_map,
+                normalized_path,
+            )
+            attempts.append(
+                ParityAttempt(
+                    attempt_number=1,
+                    parity_verified=parity.parity_verified,
+                    stdout_diff=stdout_diff_1,
+                    pytest_output=parity.test_output,
+                    self_heal_reason=(
+                        "Attempt 1 passed baseline parity and characterization tests."
+                        if parity.parity_verified
+                        else "Attempt 1 failed parity verification; triggering self-heal pass with stdout & test diagnostics."
+                    ),
+                )
             )
 
-    diff = "".join(
-        difflib.unified_diff(
-            legacy_code.splitlines(keepends=True),
-            modernized_code.splitlines(keepends=True),
-            fromfile=f"legacy/{normalized_path}",
-            tofile=f"modern/{normalized_path}",
-        )
-    )
+            # Attempt 2: Automatic self-heal loop if Attempt 1 failed parity (feedback scrubbed of secrets)
+            attempt_1_divergence = None
+            trace_env = _build_safe_sandbox_env(
+                {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+            )
+            if (
+                not is_js
+                and not is_sql
+                and not parity.parity_verified
+                and parity.baseline_exit_code != 124
+                and parity.modernized_exit_code != 124
+            ):
+                attempt_1_trace = await _run_isolated_trace_step(
+                    legacy_code=legacy_code,
+                    plan=plan,
+                    secret_map=secret_map,
+                    trace_env=trace_env,
+                    parity_verified=False,
+                    normalized_path=normalized_path,
+                    repo_files=repo_files,
+                )
+                attempt_1_divergence = attempt_1_trace.first_divergence
 
-    status: Literal["VERIFIED_PARITY", "PARITY_FAILED", "CITATION_ERROR"] = (
-        "VERIFIED_PARITY"
-        if parity.parity_verified and len(valid_cites) > 0
-        else "CITATION_ERROR"
-        if len(valid_cites) == 0
-        else "PARITY_FAILED"
-    )
-    scorecard = compute_quality_scorecard(
-        legacy_code, modernized_code, is_js=is_js, is_sql=is_sql
-    )
-    golden_filename = build_golden_test_filename(normalized_path, is_js=is_js)
-    golden_code = build_golden_test_code(
-        normalized_path, test_code, parity, is_js=is_js, is_sql=is_sql
-    )
+            if not parity.parity_verified:
+                feedback = redact_with_known_map(
+                    _build_self_heal_feedback(parity, plan.modernized_code),
+                    secret_map,
+                )
+                plan = await asyncio.to_thread(
+                    _call_gemini_modernizer_sync,
+                    normalized_path,
+                    redacted_source,
+                    numbered_source,
+                    target_runtime,
+                    feedback,
+                    shared_client,
+                )
+                valid_cites, rejected_cites = validate_citations(plan.citations, normalized_path, line_count)
+                parity = await _run_isolated_parity_step(
+                    parity_runner,
+                    legacy_code=legacy_code,
+                    plan=plan,
+                    secret_map=secret_map,
+                    normalized_path=normalized_path,
+                    repo_files=repo_files,
+                )
+                stdout_diff_2 = scrub_text_of_secrets(
+                    _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
+                    secret_map,
+                    normalized_path,
+                )
+                attempts.append(
+                    ParityAttempt(
+                        attempt_number=2,
+                        parity_verified=parity.parity_verified,
+                        stdout_diff=stdout_diff_2,
+                        pytest_output=parity.test_output,
+                        self_heal_reason=(
+                            "Attempt 2 self-healed the behavioral discrepancy and verified 100% baseline parity."
+                            if parity.parity_verified
+                            else "Attempt 2 did not reach parity; patch remains blocked for human review."
+                        ),
+                    )
+                )
 
-    report = ModernizationReport(
-        run_id=run_id,
-        file_path=normalized_path,
-        target_runtime=target_runtime,
-        module_summary=plan.module_summary,
-        valid_citations=valid_cites,
-        rejected_citations=rejected_cites,
-        unified_diff=diff,
-        modernized_code=modernized_code,
-        characterization_tests=test_code,
-        migration_notes=plan.migration_notes,
-        parity=parity,
-        attempts=attempts,
-        secrets_redacted_count=len(secret_findings),
-        security_findings=security_findings,
-        quality_scorecard=scorecard,
-        golden_test_filename=golden_filename,
-        golden_test_code=golden_code,
-        execution_trace=execution_trace,
-        gcp_sync_status="pending",
-        status=status,
-    )
-    if policy is not None:
-        report = report.model_copy(
-            update={"policy_evaluation": evaluate_policy(report, policy)}
-        )
-    return report
+            execution_trace: ExecutionTraceSummary | None = None
+            if (
+                not is_js
+                and not is_sql
+                and parity.baseline_exit_code != 124
+                and parity.modernized_exit_code != 124
+            ):
+                execution_trace = await _run_isolated_trace_step(
+                    legacy_code=legacy_code,
+                    plan=plan,
+                    secret_map=secret_map,
+                    trace_env=trace_env,
+                    parity_verified=parity.parity_verified,
+                    normalized_path=normalized_path,
+                    repo_files=repo_files,
+                )
+                if attempt_1_divergence is not None:
+                    execution_trace = execution_trace.model_copy(
+                        update={"attempt_1_divergence": attempt_1_divergence}
+                    )
+
+            safe_modernized = scrub_text_of_secrets(plan.modernized_code, secret_map, normalized_path)
+            safe_tests = scrub_text_of_secrets(plan.characterization_tests, secret_map, normalized_path)
+            safe_summary = scrub_text_of_secrets(plan.module_summary, secret_map, normalized_path)
+            safe_notes = [
+                scrub_text_of_secrets(note, secret_map, normalized_path)
+                for note in plan.migration_notes
+            ]
+            safe_cites = [
+                c.model_copy(update={"finding": scrub_text_of_secrets(c.finding, secret_map, normalized_path)})
+                for c in valid_cites
+            ]
+
+            diff = "".join(
+                difflib.unified_diff(
+                    redacted_source.splitlines(keepends=True),
+                    safe_modernized.splitlines(keepends=True),
+                    fromfile=f"legacy/{normalized_path}",
+                    tofile=f"modern/{normalized_path}",
+                )
+            )
+
+            status: Literal["VERIFIED_PARITY", "PARITY_FAILED", "CITATION_ERROR"] = (
+                "VERIFIED_PARITY"
+                if parity.parity_verified and len(safe_cites) > 0
+                else "CITATION_ERROR"
+                if len(safe_cites) == 0
+                else "PARITY_FAILED"
+            )
+            scorecard = compute_quality_scorecard(
+                redacted_source, safe_modernized, is_js=is_js, is_sql=is_sql
+            )
+            golden_filename = build_golden_test_filename(normalized_path, is_js=is_js)
+            golden_code = build_golden_test_code(
+                normalized_path, safe_tests, parity, is_js=is_js, is_sql=is_sql
+            )
+
+            report = ModernizationReport(
+                run_id=run_id,
+                file_path=normalized_path,
+                target_runtime=target_runtime,
+                module_summary=safe_summary,
+                valid_citations=safe_cites,
+                rejected_citations=rejected_cites,
+                unified_diff=diff,
+                modernized_code=safe_modernized,
+                characterization_tests=safe_tests,
+                migration_notes=safe_notes,
+                parity=parity,
+                attempts=attempts,
+                secrets_redacted_count=len(secret_findings),
+                security_findings=security_findings,
+                quality_scorecard=scorecard,
+                golden_test_filename=golden_filename,
+                golden_test_code=golden_code,
+                execution_trace=execution_trace,
+                gcp_sync_status="pending",
+                status=status,
+            )
+            if policy is not None:
+                report = report.model_copy(
+                    update={"policy_evaluation": evaluate_policy(report, policy)}
+                )
+            return report
+        except ModernizerServiceError as exc:
+            raise ModernizerServiceError(
+                exc.status_code,
+                scrub_text_of_secrets(exc.detail, secret_map, normalized_path),
+            ) from exc
+    finally:
+        secret_map.clear()

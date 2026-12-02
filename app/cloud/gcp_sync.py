@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from app.services.security_gate import scrub_text_of_secrets
+
 DEFAULT_AUDIT_DB = ".baselinex-artifacts/audit.db"
 GCP_SYNC_TIMEOUT_SEC = 5.0
 _MAX_INLINE_FIRESTORE_DIFF_CHARS = 200_000
@@ -259,19 +261,21 @@ def _run_gcp_with_timeout(fn: Any) -> Any:
 def sync_modernization_audit_to_gcp(
     run_id: str, report_payload: dict[str, Any], diff_text: str
 ) -> dict[str, str]:
-    """Uploads unified diff to Cloud Storage, logs metadata to Cloud Firestore, and mirrors to local SQLite."""
+    """Uploads scrubbed unified diff to Cloud Storage, logs metadata to Cloud Firestore, and mirrors to local SQLite."""
     project_id = os.getenv("GCP_PROJECT_ID", "").strip()
     bucket_name = os.getenv("BASELINEX_GCS_BUCKET", "").strip()
     collection_name = (
         os.getenv("BASELINEX_FIRESTORE_COLLECTION", "").strip() or "modernization_runs"
     )
     created_at = str(report_payload.get("created_at") or datetime.now(timezone.utc).isoformat())
+    target_file = str(report_payload.get("file_path") or "module.py")
+    safe_diff_text = scrub_text_of_secrets(diff_text, file_path=target_file)
 
     if not project_id:
         record = _normalize_audit_record(
             run_id=run_id,
             report_payload=report_payload,
-            diff_text=diff_text,
+            diff_text=safe_diff_text,
             gcs_uri="",
             gcp_sync_status="skipped",
             created_at=created_at,
@@ -286,20 +290,20 @@ def sync_modernization_audit_to_gcp(
         if bucket_name:
             storage_client = _get_storage_client(storage, project_id)
             blob = storage_client.bucket(bucket_name).blob(f"modernization-diffs/{run_id}.diff")
-            blob.upload_from_string(diff_text, content_type="text/plain")
+            blob.upload_from_string(safe_diff_text, content_type="text/plain")
             gcs_uri = f"gs://{bucket_name}/modernization-diffs/{run_id}.diff"
 
         record = _normalize_audit_record(
             run_id=run_id,
             report_payload=report_payload,
-            diff_text=diff_text,
+            diff_text=safe_diff_text,
             gcs_uri=gcs_uri,
             gcp_sync_status="synced",
             created_at=created_at,
         )
 
         # Avoid Firestore 1 MiB document size risk when diff is already archived in GCS
-        firestore_diff = "" if gcs_uri else diff_text[:_MAX_INLINE_FIRESTORE_DIFF_CHARS]
+        firestore_diff = "" if gcs_uri else safe_diff_text[:_MAX_INLINE_FIRESTORE_DIFF_CHARS]
 
         db = _get_firestore_client(firestore, project_id)
         db.collection(collection_name).document(run_id).set(
@@ -331,11 +335,11 @@ def sync_modernization_audit_to_gcp(
         _save_to_sqlite(record)
         return {"backend": "gcp_firestore_gcs", "status": "synced", "gcs_uri": gcs_uri}
     except Exception as exc:
-        degraded_status = f"degraded: {exc}"
+        degraded_status = scrub_text_of_secrets(f"degraded: {exc}", file_path=target_file)
         record = _normalize_audit_record(
             run_id=run_id,
             report_payload=report_payload,
-            diff_text=diff_text,
+            diff_text=safe_diff_text,
             gcs_uri="",
             gcp_sync_status=degraded_status,
             created_at=created_at,
@@ -518,17 +522,18 @@ def _save_shadow_to_sqlite(record: dict[str, Any]) -> None:
 
 
 def record_shadow_mismatch(payload: dict[str, Any]) -> dict[str, Any]:
-    """Persist a Strangler-Fig shadow mismatch to Firestore (if configured) and local SQLite."""
+    """Persist a scrubbed Strangler-Fig shadow mismatch to Firestore (if configured) and local SQLite."""
     mismatch_id = str(payload.get("mismatch_id") or uuid.uuid4().hex[:12])
+    file_path = str(payload.get("file_path") or "module.py")
     created_at = datetime.now(timezone.utc).isoformat()
     record = {
         "mismatch_id": mismatch_id,
-        "file_path": str(payload.get("file_path") or "module.py"),
+        "file_path": file_path,
         "function_name": str(payload.get("function_name") or "handler"),
-        "inputs_repr": str(payload.get("inputs_repr") or ""),
-        "legacy_output": str(payload.get("legacy_output") or ""),
-        "modernized_output": str(payload.get("modernized_output") or ""),
-        "error": str(payload.get("error") or ""),
+        "inputs_repr": scrub_text_of_secrets(str(payload.get("inputs_repr") or ""), file_path=file_path),
+        "legacy_output": scrub_text_of_secrets(str(payload.get("legacy_output") or ""), file_path=file_path),
+        "modernized_output": scrub_text_of_secrets(str(payload.get("modernized_output") or ""), file_path=file_path),
+        "error": scrub_text_of_secrets(str(payload.get("error") or ""), file_path=file_path),
         "gcp_sync_status": "skipped",
         "created_at": created_at,
     }

@@ -19,6 +19,13 @@ _JS_EXPORT_FN_RE = re.compile(
 _JS_CONST_FN_RE = re.compile(
     r"\b(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?\("
 )
+_JS_IDENT_RE = re.compile(r"^[A-Za-z_$][\w$]*$")
+
+
+def _sanitize_banner_text(value: str) -> str:
+    """Prevent newlines or quotes from breaking out of generated Python/JS banner comments."""
+    cleaned = re.sub(r"[\r\n\x00-\x1f]+", " ", value).replace('"""', "'''").strip()
+    return cleaned or "module"
 
 
 def _extract_python_functions(code: str) -> list[str]:
@@ -28,9 +35,13 @@ def _extract_python_functions(code: str) -> list[str]:
     except SyntaxError:
         return names
     for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
-            if node.name not in names:
-                names.append(node.name)
+        if (
+            isinstance(node, ast.FunctionDef)
+            and not node.name.startswith("_")
+            and node.name.isidentifier()
+            and node.name not in names
+        ):
+            names.append(node.name)
     return names
 
 
@@ -39,7 +50,7 @@ def _extract_js_functions(code: str) -> list[str]:
     for pattern in (_JS_EXPORT_FN_RE, _JS_CONST_FN_RE):
         for match in pattern.finditer(code):
             fn = match.group(1)
-            if fn and not fn.startswith("_") and fn not in names:
+            if fn and not fn.startswith("_") and _JS_IDENT_RE.match(fn) and fn not in names:
                 names.append(fn)
     return names
 
@@ -49,16 +60,18 @@ def _build_python_shadow_wrapper(
     safe_stem: str,
     fn_names: list[str],
 ) -> str:
+    banner_path = _sanitize_banner_text(file_path)
     bindings = "\n".join(
         f"        {fn!r}: shadow_proxy(getattr(legacy_mod, {fn!r}), getattr(modern_mod, {fn!r}), function_name={fn!r}, file_path={file_path!r}, audit_url=audit_url),"
         for fn in fn_names
     )
-    return f'''"""Auto-generated BaseLineX Strangler-Fig shadow-traffic proxy for {file_path}."""
+    return f'''"""Auto-generated BaseLineX Strangler-Fig shadow-traffic proxy for {banner_path}."""
 from __future__ import annotations
 
 import copy
 import functools
 import json
+import re
 import threading
 import urllib.request
 from typing import Any, Callable, TypeVar
@@ -66,6 +79,13 @@ from typing import Any, Callable, TypeVar
 T = TypeVar("T")
 
 DEFAULT_AUDIT_URL = "http://127.0.0.1:8000/api/audit/shadow-mismatch"
+_SECRET_TELEMETRY_RE = re.compile(
+    r"\\b(?:AKIA[0-9A-Z]{{16}}|AIza[0-9A-Za-z\\-_]{{20,}}|AQ\\.[A-Za-z0-9\\-_]{{20,}}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{{20,}}|sk[-_][A-Za-z0-9\\-_]{{16,}})\\b"
+)
+
+
+def _scrub_telemetry(text: str, limit: int) -> str:
+    return _SECRET_TELEMETRY_RE.sub("[REDACTED_SECRET]", text)[:limit]
 
 
 def _post_shadow_mismatch_async(audit_url: str, payload: dict[str, Any]) -> None:
@@ -112,9 +132,9 @@ def shadow_proxy(
                     {{
                         "file_path": file_path,
                         "function_name": function_name,
-                        "inputs_repr": f"args={{args!r}}, kwargs={{kwargs!r}}"[:500],
-                        "legacy_output": repr(authoritative_result)[:1000],
-                        "modernized_output": repr(candidate_result)[:1000],
+                        "inputs_repr": _scrub_telemetry(f"args={{args!r}}, kwargs={{kwargs!r}}", 500),
+                        "legacy_output": _scrub_telemetry(repr(authoritative_result), 1000),
+                        "modernized_output": _scrub_telemetry(repr(candidate_result), 1000),
                         "error": "",
                     }},
                 )
@@ -124,10 +144,10 @@ def shadow_proxy(
                 {{
                     "file_path": file_path,
                     "function_name": function_name,
-                    "inputs_repr": f"args={{args!r}}, kwargs={{kwargs!r}}"[:500],
-                    "legacy_output": repr(authoritative_result)[:1000],
+                    "inputs_repr": _scrub_telemetry(f"args={{args!r}}, kwargs={{kwargs!r}}", 500),
+                    "legacy_output": _scrub_telemetry(repr(authoritative_result), 1000),
                     "modernized_output": "",
-                    "error": f"{{type(exc).__name__}}: {{exc}}"[:500],
+                    "error": _scrub_telemetry(f"{{type(exc).__name__}}: {{exc}}", 500),
                 }},
             )
 
@@ -154,11 +174,12 @@ def _build_js_shadow_wrapper(
     safe_stem: str,
     fn_names: list[str],
 ) -> str:
+    banner_path = _sanitize_banner_text(file_path)
     bindings = "\n".join(
         f"    {fn}: createShadowProxy(legacyMod.{fn}, modernMod.{fn}, {{ functionName: {json.dumps(fn)}, filePath: {json.dumps(file_path)}, auditUrl }}),"
         for fn in fn_names
     )
-    return f'''// Auto-generated BaseLineX Strangler-Fig shadow-traffic proxy for {file_path}
+    return f'''// Auto-generated BaseLineX Strangler-Fig shadow-traffic proxy for {banner_path}
 export interface ShadowMismatchEvent {{
   file_path: string;
   function_name: string;
@@ -175,6 +196,11 @@ export interface ShadowProxyOptions {{
 }}
 
 const DEFAULT_AUDIT_URL = "http://127.0.0.1:8000/api/audit/shadow-mismatch";
+const SECRET_TELEMETRY_RE = /\\b(?:AKIA[0-9A-Z]{{16}}|AIza[0-9A-Za-z\\-_]{{20,}}|AQ\\.[A-Za-z0-9\\-_]{{20,}}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{{20,}}|sk[-_][A-Za-z0-9\\-_]{{16,}})\\b/g;
+
+function scrubTelemetry(value: string, limit: number): string {{
+  return value.replace(SECRET_TELEMETRY_RE, "[REDACTED_SECRET]").slice(0, limit);
+}}
 
 function dispatchMismatch(auditUrl: string, payload: ShadowMismatchEvent): void {{
   queueMicrotask(() => {{
@@ -182,6 +208,7 @@ function dispatchMismatch(auditUrl: string, payload: ShadowMismatchEvent): void 
       method: "POST",
       headers: {{ "Content-Type": "application/json" }},
       body: JSON.stringify(payload),
+      signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(2000) : undefined,
     }}).catch(() => undefined);
   }});
 }}
@@ -212,20 +239,21 @@ export function createShadowProxy<TArgs extends unknown[], TResult>(
         dispatchMismatch(auditUrl, {{
           file_path: filePath,
           function_name: options.functionName,
-          inputs_repr: serializeSafe(args).slice(0, 500),
-          legacy_output: legacyJson.slice(0, 1000),
-          modernized_output: modernJson.slice(0, 1000),
+          inputs_repr: scrubTelemetry(serializeSafe(args), 500),
+          legacy_output: scrubTelemetry(legacyJson, 1000),
+          modernized_output: scrubTelemetry(modernJson, 1000),
           error: "",
         }});
       }}
     }} catch (err) {{
+      const errText = err instanceof Error ? `${{err.name}}: ${{err.message}}` : String(err);
       dispatchMismatch(auditUrl, {{
         file_path: filePath,
         function_name: options.functionName,
-        inputs_repr: serializeSafe(args).slice(0, 500),
-        legacy_output: serializeSafe(authoritative).slice(0, 1000),
+        inputs_repr: scrubTelemetry(serializeSafe(args), 500),
+        legacy_output: scrubTelemetry(serializeSafe(authoritative), 1000),
         modernized_output: "",
-        error: err instanceof Error ? `${{err.name}}: ${{err.message}}` : String(err),
+        error: scrubTelemetry(errText, 500),
       }});
     }}
     return authoritative;

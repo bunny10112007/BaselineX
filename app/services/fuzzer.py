@@ -6,8 +6,19 @@ import sys
 from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.security_gate import (
+    build_safe_sandbox_env,
+    redact_secrets,
+    scrub_text_of_secrets,
+    truncate_output,
+)
+
 MAX_FUZZ_MISMATCHES = 5
 DEFAULT_CASES_PER_FUNCTION = 50
+FUZZ_TIMEOUT_SECONDS = 15.0
+MAX_FUZZ_TIMEOUT_SECONDS = 30.0
+MAX_FUZZ_OUT_BYTES = 1_048_576
+MAX_FUZZ_FIELD_CHARS = 512
 
 _UNSAFE_IO_CALLS = {
     "open",
@@ -51,9 +62,9 @@ class FuzzSummary(BaseModel):
 _FUZZ_RUNNER_SCRIPT = """import contextlib
 import copy
 import importlib.util
-import io
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -68,16 +79,16 @@ def _load(name: str, path: Path):
         raise ImportError(f"Cannot load {path}")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
-    sink = io.StringIO()
-    with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-        spec.loader.exec_module(mod)
+    with open(os.devnull, "w", encoding="utf-8") as sink:
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            spec.loader.exec_module(mod)
     return mod
 
 def _invoke(fn, args):
-    sink = io.StringIO()
     try:
-        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-            val = fn(*copy.deepcopy(args))
+        with open(os.devnull, "w", encoding="utf-8") as sink:
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                val = fn(*copy.deepcopy(args))
         return ("VAL", val, repr(val)[:200])
     except Exception as exc:
         return ("EXC", type(exc).__name__, type(exc).__name__)
@@ -329,13 +340,22 @@ def run_python_boundary_fuzz_sync(
     env: dict[str, str],
     seed: int = 42,
     cases_per_function: int = DEFAULT_CASES_PER_FUNCTION,
+    timeout: float = FUZZ_TIMEOUT_SECONDS,
 ) -> FuzzSummary:
-    """Execute deterministic boundary vectors across legacy_mod and modern_mod inside sandbox."""
+    """Execute deterministic boundary vectors across legacy_mod and modern_mod inside an isolated sandbox."""
     vectors = build_fuzz_vectors(
         legacy_code, seed=seed, cases_per_function=cases_per_function
     )
     if not vectors:
         return FuzzSummary(fuzz_cases_run=0, fuzz_cases_passed=0, fuzz_mismatches=[])
+
+    safe_timeout = max(1.0, min(float(timeout), MAX_FUZZ_TIMEOUT_SECONDS))
+    safe_extra = {
+        key: env[key]
+        for key in ("PYTHONPATH", "PYTHONUTF8", "PYTHONIOENCODING")
+        if env.get(key)
+    }
+    safe_env = build_safe_sandbox_env(base_env=env, extra=safe_extra)
 
     runner_file = sandbox_root / "_bx_fuzz_runner.py"
     vectors_file = sandbox_root / "_bx_fuzz_vectors.json"
@@ -344,7 +364,9 @@ def run_python_boundary_fuzz_sync(
     runner_file.write_text(_FUZZ_RUNNER_SCRIPT, encoding="utf-8")
     vectors_file.write_text(json.dumps(vectors), encoding="utf-8")
 
+    local_secret_map: dict[str, str] = {}
     try:
+        _, local_secret_map, _ = redact_secrets(legacy_code, legacy_file.name)
         proc = subprocess.run(
             [
                 sys.executable,
@@ -359,13 +381,40 @@ def run_python_boundary_fuzz_sync(
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=env,
-            timeout=15.0,
+            env=safe_env,
+            timeout=safe_timeout,
             shell=False,
         )
-        if proc.returncode != 0 or not out_file.is_file():
+        if (
+            proc.returncode != 0
+            or not out_file.is_file()
+            or out_file.stat().st_size > MAX_FUZZ_OUT_BYTES
+        ):
             return FuzzSummary(fuzz_cases_run=0, fuzz_cases_passed=0, fuzz_mismatches=[])
         raw = json.loads(out_file.read_text(encoding="utf-8"))
-        return FuzzSummary.model_validate(raw)
+        summary = FuzzSummary.model_validate(raw)
+        if not summary.fuzz_mismatches:
+            return summary
+        clean_mismatches = [
+            FuzzMismatch(
+                function_name=m.function_name,
+                inputs_repr=truncate_output(
+                    scrub_text_of_secrets(m.inputs_repr, local_secret_map, legacy_file.name),
+                    MAX_FUZZ_FIELD_CHARS,
+                ),
+                legacy_output=truncate_output(
+                    scrub_text_of_secrets(m.legacy_output, local_secret_map, legacy_file.name),
+                    MAX_FUZZ_FIELD_CHARS,
+                ),
+                modernized_output=truncate_output(
+                    scrub_text_of_secrets(m.modernized_output, local_secret_map, legacy_file.name),
+                    MAX_FUZZ_FIELD_CHARS,
+                ),
+            )
+            for m in summary.fuzz_mismatches[:MAX_FUZZ_MISMATCHES]
+        ]
+        return summary.model_copy(update={"fuzz_mismatches": clean_mismatches})
     except (subprocess.TimeoutExpired, OSError, ValueError):
         return FuzzSummary(fuzz_cases_run=0, fuzz_cases_passed=0, fuzz_mismatches=[])
+    finally:
+        local_secret_map.clear()

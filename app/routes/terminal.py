@@ -9,9 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core import is_cloud_mode
 from app.core.safety_filter import check_command_safety
+from app.services.security_gate import (
+    build_safe_sandbox_env,
+    scrub_text_of_secrets,
+    truncate_output,
+)
 
 router = APIRouter(prefix="/api/terminal", tags=["terminal"])
 
+TERMINAL_TIMEOUT_SECONDS = 30.0
 MAX_SESSIONS = 100
 _session_cwds: OrderedDict[str, str] = OrderedDict()
 
@@ -145,11 +151,11 @@ async def execute_terminal_command(req: TerminalExecRequest) -> TerminalExecResp
     else:
         argv = ["/bin/sh", "-c", cmd_trimmed]
 
-    env = {
-        **os.environ,
-        "PYTHONUTF8": "1",
-        "PYTHONIOENCODING": "utf-8",
-    }
+    # Strictly strip API keys, cloud credentials, and secret env vars from child terminal shells
+    env = build_safe_sandbox_env(
+        extra={"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+        terminal_mode=True,
+    )
 
     try:
         proc = await asyncio.to_thread(
@@ -161,15 +167,17 @@ async def execute_terminal_command(req: TerminalExecRequest) -> TerminalExecResp
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=30.0,
+            timeout=TERMINAL_TIMEOUT_SECONDS,
             shell=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
+        safe_stdout = truncate_output(scrub_text_of_secrets((proc.stdout or "").strip()))
+        safe_stderr = truncate_output(scrub_text_of_secrets((proc.stderr or "").strip()))
         return TerminalExecResponse(
             command=cmd_trimmed,
             cwd=active_cwd,
-            stdout=(proc.stdout or "").strip(),
-            stderr=(proc.stderr or "").strip(),
+            stdout=safe_stdout,
+            stderr=safe_stderr,
             exit_code=proc.returncode,
         )
     except subprocess.TimeoutExpired:
@@ -177,7 +185,7 @@ async def execute_terminal_command(req: TerminalExecRequest) -> TerminalExecResp
             command=cmd_trimmed,
             cwd=active_cwd,
             stdout="",
-            stderr="Command timed out after 30 seconds.",
+            stderr=f"Command timed out after {int(TERMINAL_TIMEOUT_SECONDS)} seconds.",
             exit_code=124,
         )
     except OSError as exc:
@@ -185,6 +193,6 @@ async def execute_terminal_command(req: TerminalExecRequest) -> TerminalExecResp
             command=cmd_trimmed,
             cwd=active_cwd,
             stdout="",
-            stderr=f"Failed to start shell process: {exc}",
+            stderr=truncate_output(scrub_text_of_secrets(f"Failed to start shell process: {exc}")),
             exit_code=127,
         )
