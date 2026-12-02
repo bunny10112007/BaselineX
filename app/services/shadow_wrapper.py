@@ -1,0 +1,283 @@
+import ast
+import json
+import re
+from pathlib import Path, PurePosixPath
+from typing import Literal
+from pydantic import BaseModel, ConfigDict
+
+
+class ShadowWrapperBundle(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    filename: str
+    wrapper_code: str
+    language: Literal["python", "javascript"]
+
+
+_JS_EXPORT_FN_RE = re.compile(
+    r"\b(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\("
+)
+_JS_CONST_FN_RE = re.compile(
+    r"\b(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?\("
+)
+
+
+def _extract_python_functions(code: str) -> list[str]:
+    names: list[str] = []
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return names
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+            if node.name not in names:
+                names.append(node.name)
+    return names
+
+
+def _extract_js_functions(code: str) -> list[str]:
+    names: list[str] = []
+    for pattern in (_JS_EXPORT_FN_RE, _JS_CONST_FN_RE):
+        for match in pattern.finditer(code):
+            fn = match.group(1)
+            if fn and not fn.startswith("_") and fn not in names:
+                names.append(fn)
+    return names
+
+
+def _build_python_shadow_wrapper(
+    file_path: str,
+    safe_stem: str,
+    fn_names: list[str],
+) -> str:
+    bindings = "\n".join(
+        f"        {fn!r}: shadow_proxy(getattr(legacy_mod, {fn!r}), getattr(modern_mod, {fn!r}), function_name={fn!r}, file_path={file_path!r}, audit_url=audit_url),"
+        for fn in fn_names
+    )
+    return f'''"""Auto-generated BaseLineX Strangler-Fig shadow-traffic proxy for {file_path}."""
+from __future__ import annotations
+
+import copy
+import functools
+import json
+import threading
+import urllib.request
+from typing import Any, Callable, TypeVar
+
+T = TypeVar("T")
+
+DEFAULT_AUDIT_URL = "http://127.0.0.1:8000/api/audit/shadow-mismatch"
+
+
+def _post_shadow_mismatch_async(audit_url: str, payload: dict[str, Any]) -> None:
+    """Dispatch mismatch telemetry on a daemon thread without blocking production responses."""
+    body = json.dumps(payload).encode("utf-8")
+
+    def _send() -> None:
+        req = urllib.request.Request(
+            audit_url,
+            data=body,
+            headers={{"Content-Type": "application/json"}},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=2.0):
+                pass
+        except Exception:
+            return
+
+    threading.Thread(target=_send, name="baselinex-shadow-report", daemon=True).start()
+
+
+def shadow_proxy(
+    legacy_fn: Callable[..., T],
+    modern_fn: Callable[..., T],
+    *,
+    function_name: str,
+    file_path: str = {file_path!r},
+    audit_url: str = DEFAULT_AUDIT_URL,
+) -> Callable[..., T]:
+    """Return authoritative legacy_fn output while executing modern_fn in a non-blocking shadow path."""
+
+    @functools.wraps(legacy_fn)
+    def _wrapped(*args: Any, **kwargs: Any) -> T:
+        shadow_args = copy.deepcopy(args)
+        shadow_kwargs = copy.deepcopy(kwargs)
+        authoritative_result = legacy_fn(*args, **kwargs)
+
+        try:
+            candidate_result = modern_fn(*shadow_args, **shadow_kwargs)
+            if candidate_result != authoritative_result:
+                _post_shadow_mismatch_async(
+                    audit_url,
+                    {{
+                        "file_path": file_path,
+                        "function_name": function_name,
+                        "inputs_repr": f"args={{args!r}}, kwargs={{kwargs!r}}"[:500],
+                        "legacy_output": repr(authoritative_result)[:1000],
+                        "modernized_output": repr(candidate_result)[:1000],
+                        "error": "",
+                    }},
+                )
+        except Exception as exc:
+            _post_shadow_mismatch_async(
+                audit_url,
+                {{
+                    "file_path": file_path,
+                    "function_name": function_name,
+                    "inputs_repr": f"args={{args!r}}, kwargs={{kwargs!r}}"[:500],
+                    "legacy_output": repr(authoritative_result)[:1000],
+                    "modernized_output": "",
+                    "error": f"{{type(exc).__name__}}: {{exc}}"[:500],
+                }},
+            )
+
+        return authoritative_result
+
+    return _wrapped
+
+
+def wire_{safe_stem}_shadow(
+    legacy_mod: Any,
+    modern_mod: Any,
+    *,
+    audit_url: str = DEFAULT_AUDIT_URL,
+) -> dict[str, Callable[..., Any]]:
+    """Bind Strangler-Fig shadow proxies for all discovered public module functions."""
+    return {{
+{bindings}
+    }}
+'''
+
+
+def _build_js_shadow_wrapper(
+    file_path: str,
+    safe_stem: str,
+    fn_names: list[str],
+) -> str:
+    bindings = "\n".join(
+        f"    {fn}: createShadowProxy(legacyMod.{fn}, modernMod.{fn}, {{ functionName: {json.dumps(fn)}, filePath: {json.dumps(file_path)}, auditUrl }}),"
+        for fn in fn_names
+    )
+    return f'''// Auto-generated BaseLineX Strangler-Fig shadow-traffic proxy for {file_path}
+export interface ShadowMismatchEvent {{
+  file_path: string;
+  function_name: string;
+  inputs_repr: string;
+  legacy_output: string;
+  modernized_output: string;
+  error: string;
+}}
+
+export interface ShadowProxyOptions {{
+  functionName: string;
+  filePath?: string;
+  auditUrl?: string;
+}}
+
+const DEFAULT_AUDIT_URL = "http://127.0.0.1:8000/api/audit/shadow-mismatch";
+
+function dispatchMismatch(auditUrl: string, payload: ShadowMismatchEvent): void {{
+  queueMicrotask(() => {{
+    void fetch(auditUrl, {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify(payload),
+    }}).catch(() => undefined);
+  }});
+}}
+
+function serializeSafe(value: unknown): string {{
+  try {{
+    return JSON.stringify(value) ?? String(value);
+  }} catch {{
+    return String(value);
+  }}
+}}
+
+export function createShadowProxy<TArgs extends unknown[], TResult>(
+  legacyFn: (...args: TArgs) => TResult,
+  modernFn: (...args: TArgs) => TResult,
+  options: ShadowProxyOptions,
+): (...args: TArgs) => TResult {{
+  const filePath = options.filePath ?? {json.dumps(file_path)};
+  const auditUrl = options.auditUrl ?? DEFAULT_AUDIT_URL;
+
+  return (...args: TArgs): TResult => {{
+    const authoritative = legacyFn(...args);
+    try {{
+      const candidate = modernFn(...structuredClone(args));
+      const legacyJson = serializeSafe(authoritative);
+      const modernJson = serializeSafe(candidate);
+      if (legacyJson !== modernJson) {{
+        dispatchMismatch(auditUrl, {{
+          file_path: filePath,
+          function_name: options.functionName,
+          inputs_repr: serializeSafe(args).slice(0, 500),
+          legacy_output: legacyJson.slice(0, 1000),
+          modernized_output: modernJson.slice(0, 1000),
+          error: "",
+        }});
+      }}
+    }} catch (err) {{
+      dispatchMismatch(auditUrl, {{
+        file_path: filePath,
+        function_name: options.functionName,
+        inputs_repr: serializeSafe(args).slice(0, 500),
+        legacy_output: serializeSafe(authoritative).slice(0, 1000),
+        modernized_output: "",
+        error: err instanceof Error ? `${{err.name}}: ${{err.message}}` : String(err),
+      }});
+    }}
+    return authoritative;
+  }};
+}}
+
+export function createShadowExpressMiddleware(
+  legacyHandler: (req: unknown, res: unknown, next?: unknown) => unknown,
+  modernHandler: (req: unknown, res: unknown, next?: unknown) => unknown,
+  options: Omit<ShadowProxyOptions, "functionName"> & {{ functionName?: string }} = {{}},
+) {{
+  return createShadowProxy(legacyHandler, modernHandler, {{
+    functionName: options.functionName ?? "expressMiddleware",
+    filePath: options.filePath ?? {json.dumps(file_path)},
+    auditUrl: options.auditUrl,
+  }});
+}}
+
+export function wire{safe_stem.title().replace("_", "")}Shadow(
+  legacyMod: Record<string, (...args: never[]) => unknown>,
+  modernMod: Record<string, (...args: never[]) => unknown>,
+  auditUrl = DEFAULT_AUDIT_URL,
+): Record<string, (...args: never[]) => unknown> {{
+  return {{
+{bindings}
+  }};
+}}
+'''
+
+
+def generate_shadow_wrapper(
+    file_path: str,
+    legacy_code: str,
+    modernized_code: str,
+    is_js: bool,
+) -> ShadowWrapperBundle:
+    """Generate a Strangler-Fig shadow-traffic proxy module returning authoritative legacy output."""
+    normalized = file_path.strip().replace("\\", "/") or "module.py"
+    raw_stem = PurePosixPath(normalized).stem
+    safe_stem = re.sub(r"[^A-Za-z0-9_]+", "_", raw_stem).strip("_") or "module"
+
+    if is_js:
+        fn_names = _extract_js_functions(modernized_code) or _extract_js_functions(legacy_code) or ["handler"]
+        return ShadowWrapperBundle(
+            filename=f"shadow_{safe_stem}.mts",
+            wrapper_code=_build_js_shadow_wrapper(normalized, safe_stem, fn_names),
+            language="javascript",
+        )
+
+    fn_names = _extract_python_functions(modernized_code) or _extract_python_functions(legacy_code) or ["handler"]
+    return ShadowWrapperBundle(
+        filename=f"shadow_{safe_stem}.py",
+        wrapper_code=_build_python_shadow_wrapper(normalized, safe_stem, fn_names),
+        language="python",
+    )
