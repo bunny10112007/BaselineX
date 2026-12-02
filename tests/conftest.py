@@ -4,6 +4,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep pytest runs isolated from live audit DB and ambient API key config."""
+    """Keep pytest runs isolated from live audit DB and ambient auth secrets."""
     monkeypatch.setenv("BASELINEX_AUDIT_DB", str(tmp_path / "audit.db"))
     monkeypatch.delenv("BASELINEX_API_KEYS", raising=False)
+    monkeypatch.delenv("BASELINEX_GITHUB_WEBHOOK_SECRET", raising=False)

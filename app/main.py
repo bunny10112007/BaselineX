@@ -10,6 +10,7 @@ load_dotenv()
 from app.core import is_cloud_mode
 from app.core.auth import is_api_key_auth_enabled, require_api_key
 from app.routes.audit import router as audit_router
+from app.routes.github import router as github_router
 from app.routes.modernize import router as modernize_router
 from app.routes.terminal import router as terminal_router
 
@@ -28,6 +29,7 @@ _API_AUTH_DEPENDENCIES = [Depends(require_api_key)]
 app.include_router(modernize_router, dependencies=_API_AUTH_DEPENDENCIES)
 app.include_router(terminal_router, dependencies=_API_AUTH_DEPENDENCIES)
 app.include_router(audit_router, dependencies=_API_AUTH_DEPENDENCIES)
+app.include_router(github_router)
 
 
 def _configured_model() -> str:
