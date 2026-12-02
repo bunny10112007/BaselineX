@@ -156,7 +156,7 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
       {/* Header Toolbar */}
       <section className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-sm font-semibold text-[var(--bx-ink)]">
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--bx-ink)]">
             Audit ledger and baseline parity metrics
           </h1>
           <p className="text-xs text-[var(--bx-muted)]">
@@ -180,7 +180,7 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
             type="button"
             disabled={runs.length === 0}
             onClick={handleDownloadComplianceReport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[#0B0D10] transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Download Compliance Report (JSON)</span>
@@ -201,7 +201,7 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
       {/* 4 KPI Cards */}
       <section
         aria-label="Key parity metrics"
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"
+        className="bx-audit-metrics gap-3"
       >
         <div className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] p-3.5 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-[var(--bx-muted)]">
@@ -328,9 +328,9 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
       </section>
 
       {/* Filter Bar + Table + Diff/JSON Inspector */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1 min-h-[340px]">
+      <div className="bx-audit-detail gap-3 flex-1 min-h-[340px]">
         {/* Left: Filterable Runs Table */}
-        <section className="xl:col-span-7 rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden min-h-[320px]">
+        <section className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden min-h-[320px]">
           <div className="p-3 border-b border-[var(--bx-border)] flex flex-wrap items-center gap-2.5 shrink-0">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="w-3.5 h-3.5 text-[var(--bx-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -439,7 +439,7 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
         </section>
 
         {/* Right: Selected Run Diff & JSON Inspector */}
-        <section className="xl:col-span-5 rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden min-h-[320px]">
+        <section className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden min-h-[320px]">
           <div className="h-10 px-3 border-b border-[var(--bx-border)] flex items-center justify-between gap-2 shrink-0">
             <span className="font-mono text-xs font-semibold text-[var(--bx-ink)] truncate">
               {selectedRun ? `Run ${selectedRun.run_id}` : "Run inspector"}

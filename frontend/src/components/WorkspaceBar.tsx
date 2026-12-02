@@ -46,7 +46,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
   return (
     <section
       aria-label="Workspace scope and API key bar"
-      className="shrink-0 px-4 py-1.5 border-b border-[var(--bx-border)] bg-[var(--bx-well)] flex flex-wrap items-center justify-between gap-2 text-xs"
+      className="bx-workspace-settings shrink-0 px-4 py-2 border-b border-[var(--bx-border)] bg-[var(--bx-well)] flex flex-wrap items-center justify-between gap-2 text-xs"
     >
       <div className="flex flex-wrap items-center gap-2.5 min-w-0">
         <div className="inline-flex items-center gap-1.5">
@@ -135,7 +135,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
         </span>
 
         {authEnabled === true && !hasApiKey ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bx-panel)] border border-[var(--bx-signal)]/40 text-[var(--bx-signal)]">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bx-panel)] border border-amber-500/40 text-[var(--bx-warning)]">
             <KeyRound className="w-3 h-3" />
             <span>Key required</span>
           </span>

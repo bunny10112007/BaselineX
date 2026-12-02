@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
-import { BarChart3, Code2, PanelRightClose, PanelRightOpen, ShieldCheck } from "lucide-react";
+import { BarChart3, Code2, Command, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, X } from "lucide-react";
 import { AuditDashboard } from "./components/AuditDashboard";
 import { ModernizerWorkspace } from "./components/ModernizerWorkspace";
 import { TerminalPane } from "./components/TerminalPane";
@@ -20,6 +20,10 @@ export function App() {
   const [sessionId] = useState(() => `bx_${Math.random().toString(36).slice(2, 10)}`);
   const [activeView, setActiveView] = useState<AppView>("workbench");
   const [terminalOpen, setTerminalOpen] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [commandQuery, setCommandQuery] = useState("");
+  const commandDialogRef = useRef<HTMLDialogElement>(null);
+  const commandInputRef = useRef<HTMLInputElement>(null);
   const [terminalWidth, setTerminalWidth] = useState(440);
   const [terminalCwd, setTerminalCwd] = useState("workspace");
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
@@ -82,6 +86,27 @@ export function App() {
       controller.abort();
     };
   }, []);
+
+  const openCommands = useCallback(() => {
+    const dialog = commandDialogRef.current;
+    if (!dialog || dialog.open) return;
+    setCommandQuery("");
+    dialog.showModal();
+    commandInputRef.current?.focus();
+  }, []);
+
+  const closeCommands = () => commandDialogRef.current?.close();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        openCommands();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openCommands]);
 
   // Keyboard shortcut: Ctrl+` toggles the PowerShell drawer
   useEffect(() => {
@@ -214,56 +239,38 @@ export function App() {
     [sessionId, terminalCwd, workspaceConfig]
   );
 
+  const commands = [
+    { label: "Open modernization workbench", detail: "Workspace", icon: Code2, run: () => setActiveView("workbench") },
+    { label: "Open audit ledger & metrics", detail: "Workspace", icon: BarChart3, run: () => setActiveView("audit") },
+    { label: terminalOpen ? "Hide terminal" : "Open terminal", detail: "Ctrl + `", icon: Terminal, run: () => setTerminalOpen(v => !v) },
+    { label: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", detail: "Layout", icon: sidebarCollapsed ? PanelLeftOpen : PanelLeftClose, run: () => setSidebarCollapsed(v => !v) },
+  ].filter(item => (item.label + " " + item.detail).toLowerCase().includes(commandQuery.trim().toLowerCase()));
+
+  const runCommand = (run: () => void) => {
+    closeCommands();
+    run();
+  };
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--bx-canvas)] text-[var(--bx-ink)]">
-        {/* Top Workbench Bar */}
-        <header className="h-12 shrink-0 px-4 border-b border-[var(--bx-border)] bg-[var(--bx-panel)] flex items-center justify-between gap-4">
+        <header className="bx-topbar shrink-0 border-b border-[var(--bx-border)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-7 h-7 rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-[var(--bx-signal)]" />
+            <div className="bx-brand-mark shrink-0">
+              <ShieldCheck className="w-4 h-4" />
             </div>
-            <span className="font-semibold tracking-tight text-sm text-[var(--bx-ink)]">
-              BaseLineX
+            <span className="font-semibold tracking-tight text-sm text-[var(--bx-ink)]">BaseLineX</span>
+            <span className="hidden sm:inline text-[var(--bx-muted)]">/</span>
+            <span className="hidden sm:inline text-xs text-[var(--bx-muted)] truncate">
+              {activeView === "workbench" ? "Modernization" : "Audit ledger"}
             </span>
-
-            <nav
-              role="tablist"
-              aria-label="Workspace sections"
-              className="ml-2 inline-flex items-center rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] p-0.5"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeView === "workbench"}
-                onClick={() => setActiveView("workbench")}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  activeView === "workbench"
-                    ? "bg-[var(--bx-panel)] text-[var(--bx-ink)]"
-                    : "text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
-                }`}
-              >
-                <Code2 className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
-                <span>Workbench</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeView === "audit"}
-                onClick={() => setActiveView("audit")}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  activeView === "audit"
-                    ? "bg-[var(--bx-panel)] text-[var(--bx-ink)]"
-                    : "text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5 text-[var(--bx-pass)]" />
-                <span>Audit Ledger &amp; Metrics</span>
-              </button>
-            </nav>
           </div>
-
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button type="button" onClick={openCommands} className="bx-command-trigger" aria-label="Open command palette (Ctrl or Command K)" title="Command palette (Ctrl / Cmd + K)">
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Search commands</span>
+              <kbd className="hidden md:inline">⌘ / Ctrl K</kbd>
+            </button>
             <div
               className="hidden md:flex items-center gap-2 text-xs text-[var(--bx-muted)] px-2.5 py-1 rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)]"
               title="FastAPI backend status"
@@ -290,18 +297,19 @@ export function App() {
               type="button"
               onClick={() => setTerminalOpen((v) => !v)}
               aria-expanded={terminalOpen}
+              aria-label={terminalOpen ? "Hide terminal" : "Open terminal"}
               title="Toggle PowerShell drawer (Ctrl+`)"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] text-xs font-medium text-[var(--bx-ink)] transition-colors"
             >
               {terminalOpen ? (
                 <>
                   <PanelRightClose className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
-                  <span>Hide terminal</span>
+                  <span className="hidden sm:inline">Hide terminal</span>
                 </>
               ) : (
                 <>
                   <PanelRightOpen className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
-                  <span>Open terminal</span>
+                  <span className="hidden sm:inline">Open terminal</span>
                 </>
               )}
             </button>
@@ -318,7 +326,31 @@ export function App() {
 
         {/* Main Split Workbench + Resizable Terminal Drawer */}
         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-          <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          <aside className={`bx-sidebar ${sidebarCollapsed ? "bx-sidebar-collapsed" : ""}`}>
+            <div className="bx-sidebar-heading">
+              <span className="bx-sidebar-copy">Workspace</span>
+              <button type="button" className="bx-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed(v => !v)}>
+                {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+              </button>
+            </div>
+            <nav aria-label="Workspace sections" className="bx-nav">
+              <button type="button" className="bx-nav-item" aria-current={activeView === "workbench" ? "page" : undefined} aria-label="Workbench" title="Workbench" onClick={() => setActiveView("workbench")}>
+                <Code2 className="w-4 h-4 shrink-0" />
+                <span className="bx-sidebar-copy">Workbench</span>
+              </button>
+              <button type="button" className="bx-nav-item" aria-current={activeView === "audit" ? "page" : undefined} aria-label="Audit Ledger & Metrics" title="Audit Ledger & Metrics" onClick={() => setActiveView("audit")}>
+                <BarChart3 className="w-4 h-4 shrink-0" />
+                <span className="bx-sidebar-copy">Audit &amp; metrics</span>
+              </button>
+            </nav>
+            <div className="bx-sidebar-footer">
+              <button type="button" onClick={openCommands} className="bx-nav-item" aria-label="Command palette" title="Command palette">
+                <Command className="w-4 h-4 shrink-0" /><span className="bx-sidebar-copy">Commands</span>
+              </button>
+              <div className="bx-sidebar-copy bx-sidebar-meta">MODERNIZE · VERIFY</div>
+            </div>
+          </aside>
+          <main className="bx-main flex-1 min-w-0 flex flex-col overflow-hidden">
             {activeView === "workbench" ? (
               <ModernizerWorkspace
                 onRunInTerminal={(cmd) => void handleRunTerminalCommand(cmd)}
@@ -350,6 +382,24 @@ export function App() {
             </>
           )}
         </div>
+        <dialog ref={commandDialogRef} className="bx-command-dialog" aria-label="Command palette" onClose={() => setCommandQuery("")} onClick={event => { if (event.target === event.currentTarget) closeCommands(); }}>
+          <div className="bx-command-search">
+            <Search className="w-4 h-4 shrink-0 text-[var(--bx-muted)]" />
+            <input ref={commandInputRef} value={commandQuery} onChange={event => setCommandQuery(event.target.value)} placeholder="Type a command..." aria-label="Search commands" onKeyDown={event => { if (event.key === "Enter" && commands[0]) { event.preventDefault(); runCommand(commands[0].run); } }} />
+            <button type="button" onClick={closeCommands} aria-label="Close command palette"><X className="w-4 h-4" /></button>
+          </div>
+          <div className="bx-command-results">
+            <p className="bx-eyebrow">Quick actions</p>
+            {commands.map(item => (
+              <button type="button" key={item.label} className="bx-command-option" onClick={() => runCommand(item.run)}>
+                <item.icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span><span className="bx-command-detail">{item.detail}</span>
+              </button>
+            ))}
+            {!commands.length && <p className="p-3 text-xs text-[var(--bx-muted)]">No matching commands.</p>}
+          </div>
+          <div className="bx-command-hint"><span>Enter to run · Tab to navigate</span><span>Esc to close</span></div>
+        </dialog>
       </div>
     </MotionConfig>
   );

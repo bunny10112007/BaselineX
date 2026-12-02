@@ -72,7 +72,7 @@ function renderBatchStatusBadge(status: BatchNodeStatus) {
   switch (status) {
     case "verifying":
       return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] border bg-[var(--bx-signal)]/15 border-[var(--bx-signal)]/40 text-amber-200 animate-pulse">
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] border bg-[var(--bx-signal)]/15 border-[var(--bx-signal)]/40 text-[var(--bx-signal)] animate-pulse">
           <Loader2 className="w-2.5 h-2.5 animate-spin" />
           <span>Verifying</span>
         </span>
@@ -167,8 +167,8 @@ export const RepoExplorer: React.FC<RepoExplorerProps> = ({
   return (
     <aside
       aria-label="Repository explorer"
-      className={`w-full shrink-0 rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden transition-[width] ${
-        repoScan && viewMode === "graph" ? "xl:w-[440px]" : "xl:w-72"
+      className={`bx-repository w-full shrink-0 rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden transition-[width] ${
+        repoScan && viewMode === "graph" ? "bx-repository-graph" : ""
       }`}
     >
       <div className="h-10 px-3 border-b border-[var(--bx-border)] flex items-center justify-between gap-2 shrink-0">
@@ -355,7 +355,7 @@ export const RepoExplorer: React.FC<RepoExplorerProps> = ({
                   <button
                     type="button"
                     onClick={onStartBatch}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 text-xs font-semibold text-[#0B0D10] transition"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     <span>Modernize Entire Repo</span>
