@@ -45,7 +45,7 @@ class ManualPrCheckRequest(BaseModel):
 
     repo_full_name: str = Field(min_length=3, max_length=200)
     pr_number: int = Field(ge=1)
-    head_sha: str = Field(min_length=4, max_length=120)
+    head_sha: str | None = Field(default=None, max_length=120)
     base_ref: str = Field(default="main", min_length=1, max_length=120)
     head_ref: str = Field(default="feature", min_length=1, max_length=120)
     installation_id: int | None = Field(default=None, ge=1)
@@ -61,12 +61,24 @@ class ManualPrCheckRequest(BaseModel):
             raise ValueError("repo_full_name must be a valid 'owner/repo' slug.")
         return cleaned
 
-    @field_validator("head_sha", "base_ref", "head_ref")
+    @field_validator("head_sha")
+    @classmethod
+    def _validate_optional_sha(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        if any(ch.isspace() for ch in cleaned) or ".." in cleaned or len(cleaned) < 4:
+            raise ValueError("head_sha must be at least 4 non-space characters without '..'.")
+        return cleaned
+
+    @field_validator("base_ref", "head_ref")
     @classmethod
     def _validate_non_blank_ref(cls, value: str) -> str:
         cleaned = value.strip()
         if not cleaned or any(ch.isspace() for ch in cleaned) or ".." in cleaned:
-            raise ValueError("Git ref/SHA must not be blank, contain spaces, or contain '..'.")
+            raise ValueError("Git ref must not be blank, contain spaces, or contain '..'.")
         return cleaned
 
 
@@ -167,7 +179,7 @@ async def trigger_manual_pr_check(
         installation_id=req.installation_id,
         repo_full_name=req.repo_full_name,
         pr_number=req.pr_number,
-        head_sha=req.head_sha,
+        head_sha=(req.head_sha or "").strip(),
         base_ref=req.base_ref,
         head_ref=req.head_ref,
     )

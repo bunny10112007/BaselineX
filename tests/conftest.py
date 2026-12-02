@@ -8,3 +8,5 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BASELINEX_AUDIT_DB", str(tmp_path / "audit.db"))
     monkeypatch.delenv("BASELINEX_API_KEYS", raising=False)
     monkeypatch.delenv("BASELINEX_GITHUB_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("BASELINEX_GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)

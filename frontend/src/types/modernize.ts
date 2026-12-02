@@ -260,3 +260,72 @@ export interface RoiEstimateResponse {
   telemetry_runs_sampled: number;
   source: "repo_scan" | "audit_history" | "combined";
 }
+
+export interface GitHubPrCheckFileInput {
+  filename: string;
+  source_code: string;
+  target_runtime?: string | null;
+}
+
+export interface GitHubPrCheckRequest {
+  repo_full_name: string;
+  pr_number: number;
+  head_sha?: string;
+  base_ref?: string;
+  head_ref?: string;
+  policy_yaml?: string;
+  files?: GitHubPrCheckFileInput[];
+}
+
+export interface PrPolicyViolationSummary {
+  file_path: string;
+  rule: string;
+  severity: "BLOCKING" | "WARNING";
+  message: string;
+  actual: string;
+  threshold: string;
+}
+
+export interface PrFileCheckResult {
+  file_path: string;
+  target_runtime: string;
+  run_id: string;
+  status: "VERIFIED_PARITY" | "PARITY_FAILED" | "CITATION_ERROR" | "ERROR";
+  parity_verified: boolean;
+  policy_passed: boolean;
+  passed: boolean;
+  violations: PolicyViolation[];
+  gcp_sync_status: string;
+  detail: string;
+}
+
+export type CheckRunPublishStatus =
+  | "published"
+  | "skipped_no_token"
+  | "skipped_missing_sha"
+  | "failed";
+
+export interface GitHubPrCheckSummary {
+  repo: string;
+  pr_number: number;
+  head_sha: string;
+  base_ref: string;
+  head_ref: string;
+  installation_id?: number | null;
+  org_id: string;
+  workspace_id: string;
+  actor: string;
+  checked_files: number;
+  passed_count: number;
+  failed_count: number;
+  policy_violations: PrPolicyViolationSummary[];
+  results: PrFileCheckResult[];
+  skipped_files: string[];
+  truncated: boolean;
+  status: "PASSED" | "FAILED" | "NO_SUPPORTED_FILES";
+  check_run_status: CheckRunPublishStatus;
+  check_run_conclusion?: "success" | "failure" | null;
+  check_run_url: string;
+  check_run_id?: number | null;
+  check_run_detail: string;
+}

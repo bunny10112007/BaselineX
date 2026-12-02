@@ -42,6 +42,7 @@ import type {
   SecurityFinding,
 } from "../types/modernize";
 import { apiFetch } from "../types/workspace";
+import { PrCheckPanel } from "./PrCheckPanel";
 import { PrExportModal } from "./PrExportModal";
 import { RepoExplorer } from "./RepoExplorer";
 
@@ -1689,6 +1690,12 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
           </div>
         </section>
       )}
+
+      <PrCheckPanel
+        activeFilePath={filePath}
+        activeSourceCode={legacyCode}
+        activeTargetRuntime={targetRuntime}
+      />
 
       <PrExportModal
         isOpen={isPrModalOpen}

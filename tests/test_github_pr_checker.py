@@ -11,6 +11,7 @@ from app.main import app
 from app.services import github_pr_checker
 from app.services.github_pr_checker import (
     MAX_PR_CHANGED_FILES,
+    CheckRunPublishResult,
     FetchedPrFilesBundle,
     GitHubPrCheckError,
     ParsedPullRequestEvent,
@@ -18,6 +19,7 @@ from app.services.github_pr_checker import (
     evaluate_pull_request_files,
     fetch_pr_changed_files_from_github,
     parse_pull_request_webhook,
+    publish_github_check_run,
     verify_github_webhook_signature,
 )
 
@@ -436,3 +438,220 @@ async def test_manual_pr_check_enforces_api_key_auth_and_works_in_cloud_mode(cli
     )
     assert wh_res.status_code == 200
     assert wh_res.json()["ignored"] is True
+
+
+async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
+    monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
+    monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("BASELINEX_GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+    event_with_sha = ParsedPullRequestEvent(
+        action="manual",
+        repo_full_name="acme/svc",
+        pr_number=11,
+        head_sha="abcdef1234",
+        base_ref="main",
+        head_ref="feat/check",
+    )
+    res_no_tok = await evaluate_pull_request_files(
+        event_with_sha,
+        prefetched_files=[
+            PrChangedFile(
+                filename="ok.py",
+                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
+            )
+        ],
+        record_audit=False,
+    )
+    assert res_no_tok.status == "PASSED"
+    assert res_no_tok.check_run_status == "skipped_no_token"
+    assert res_no_tok.check_run_conclusion == "success"
+
+    # Missing head_sha skips even if token is configured
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_present_token")
+    event_no_sha = ParsedPullRequestEvent(
+        action="manual",
+        repo_full_name="acme/svc",
+        pr_number=12,
+        head_sha="",
+    )
+    res_no_sha = await evaluate_pull_request_files(
+        event_no_sha,
+        prefetched_files=[
+            PrChangedFile(
+                filename="ok.py",
+                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
+            )
+        ],
+        record_audit=False,
+    )
+    assert res_no_sha.status == "PASSED"
+    assert res_no_sha.check_run_status == "skipped_missing_sha"
+    assert res_no_sha.check_run_conclusion == "success"
+
+
+async def test_check_run_publishes_success_and_failure_with_annotations_via_mock_transport(
+    monkeypatch,
+):
+    monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
+    monkeypatch.setenv("BASELINEX_GITHUB_TOKEN", "ghp_check_publisher_secret")
+    monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    posted_requests: list[tuple[str, str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/repos/acme/app/check-runs":
+            payload = json.loads(request.content.decode("utf-8"))
+            posted_requests.append(
+                (request.url.path, request.headers.get("authorization", ""), payload)
+            )
+            return httpx.Response(
+                201,
+                json={
+                    "id": 778899,
+                    "html_url": "https://github.com/acme/app/runs/778899",
+                },
+            )
+        return httpx.Response(404, json={"message": "Not found"})
+
+    transport = httpx.MockTransport(handler)
+    event = parse_pull_request_webhook(
+        _sample_pr_payload(repo="acme/app", pr_number=21, head_sha="deadbeef1234")
+    )
+
+    # 1) Passing run -> conclusion: success, empty annotations
+    pass_summary = await evaluate_pull_request_files(
+        event,
+        policy_yaml=(
+            "max_complexity_increase_pct: 50.0\n"
+            "min_maintainability_score: 0.0\n"
+            "min_type_coverage_pct: 0.0\n"
+            "block_high_severity_sinks: true\n"
+            "require_zero_leaked_secrets: true\n"
+        ),
+        prefetched_files=[
+            PrChangedFile(
+                filename="clean.py",
+                source_code="def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n",
+            )
+        ],
+        transport=transport,
+        record_audit=False,
+    )
+    assert pass_summary.check_run_status == "published"
+    assert pass_summary.check_run_conclusion == "success"
+    assert pass_summary.check_run_id == 778899
+    assert pass_summary.check_run_url == "https://github.com/acme/app/runs/778899"
+    assert len(posted_requests) == 1
+    _, auth_hdr, pass_payload = posted_requests[0]
+    assert auth_hdr == "Bearer ghp_check_publisher_secret"
+    assert pass_payload["head_sha"] == "deadbeef1234"
+    assert pass_payload["status"] == "completed"
+    assert pass_payload["conclusion"] == "success"
+    assert pass_payload["output"]["annotations"] == []
+    assert "clean.py" in pass_payload["output"]["summary"]
+
+    # 2) Failing policy violation -> conclusion: failure + file/policy annotations
+    fail_summary = await evaluate_pull_request_files(
+        event,
+        policy_yaml=(
+            "max_complexity_increase_pct: 50.0\n"
+            "min_maintainability_score: 0.0\n"
+            "min_type_coverage_pct: 0.0\n"
+            "block_high_severity_sinks: true\n"
+            "require_zero_leaked_secrets: true\n"
+        ),
+        prefetched_files=[
+            PrChangedFile(
+                filename="danger.py",
+                source_code="def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n",
+            )
+        ],
+        transport=transport,
+        record_audit=False,
+    )
+    assert fail_summary.status == "FAILED"
+    assert fail_summary.check_run_status == "published"
+    assert fail_summary.check_run_conclusion == "failure"
+    assert len(posted_requests) == 2
+    _, _, fail_payload = posted_requests[1]
+    assert fail_payload["conclusion"] == "failure"
+    anns = fail_payload["output"]["annotations"]
+    assert len(anns) >= 1
+    assert anns[0]["path"] == "danger.py"
+    assert anns[0]["annotation_level"] == "failure"
+    assert "block_high_severity_sinks" in anns[0]["title"]
+
+
+async def test_check_run_publisher_hook_and_error_redacts_token():
+    # Injectable publisher hook receives payload directly
+    captured: list[dict[str, Any]] = []
+
+    async def fake_hook(_summary, payload: dict[str, Any]) -> CheckRunPublishResult:
+        captured.append(payload)
+        return CheckRunPublishResult(
+            status="published",
+            conclusion=payload["conclusion"],
+            check_run_id=555,
+            html_url="https://github.com/acme/repo/runs/555",
+            annotations_count=len(payload["output"]["annotations"]),
+            detail="Published via hook.",
+        )
+
+    event = parse_pull_request_webhook(
+        _sample_pr_payload(repo="acme/hook", pr_number=3, head_sha="cafe1234")
+    )
+    summary = await evaluate_pull_request_files(
+        event,
+        prefetched_files=[],
+        github_token="ghp_hook_token",
+        check_run_publisher=fake_hook,
+        record_audit=False,
+    )
+    assert summary.check_run_status == "published"
+    assert summary.check_run_id == 555
+    assert len(captured) == 1
+
+    # Raw token is never leaked if Check Run endpoint returns error mentioning token
+    def fail_transport(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"message": "Forbidden with ghp_secret_leak_check"})
+
+    failed_res = await publish_github_check_run(
+        summary,
+        token="ghp_secret_leak_check",
+        transport=httpx.MockTransport(fail_transport),
+    )
+    assert failed_res.status == "failed"
+    assert "ghp_secret_leak_check" not in failed_res.detail
+    assert "[REDACTED]" in failed_res.detail
+
+
+async def test_manual_pr_check_omitting_head_sha_skips_check_run_gracefully(client, monkeypatch):
+    monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_present_but_no_sha")
+    monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    res = await client.post(
+        "/api/github/pr-check",
+        json={
+            "repo_full_name": "acme/panel-test",
+            "pr_number": 55,
+            "files": [
+                {
+                    "filename": "app.py",
+                    "source_code": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n",
+                }
+            ],
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["head_sha"] == ""
+    assert data["status"] == "PASSED"
+    assert data["check_run_status"] == "skipped_missing_sha"
+    assert data["check_run_conclusion"] == "success"
+

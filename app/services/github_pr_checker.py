@@ -43,7 +43,9 @@ WEBHOOK_SECRET_ENV = "BASELINEX_GITHUB_WEBHOOK_SECRET"
 MAX_PR_CHANGED_FILES = 20
 MAX_PR_FILE_CHARS = MAX_FILE_CHARS
 MAX_WEBHOOK_BODY_BYTES = 1 * 1024 * 1024
+MAX_CHECK_RUN_ANNOTATIONS = 50
 PR_CHECKABLE_ACTIONS = frozenset({"opened", "synchronize", "reopened"})
+CheckRunStatus = Literal["published", "skipped_no_token", "skipped_missing_sha", "failed"]
 
 SUPPORTED_EXTENSION_RUNTIMES: dict[str, str] = {
     ".py": "Python 3.12",
@@ -69,9 +71,9 @@ class ParsedPullRequestEvent(BaseModel):
     installation_id: int | None = None
     repo_full_name: str
     pr_number: int = Field(ge=1)
-    head_sha: str
-    base_ref: str
-    head_ref: str
+    head_sha: str = ""
+    base_ref: str = ""
+    head_ref: str = ""
     html_url: str = ""
 
 
@@ -89,6 +91,7 @@ class FetchedPrFilesBundle(BaseModel):
 
     files: list[PrChangedFile] = Field(default_factory=list)
     policy_yaml: str | None = None
+    head_sha: str = ""
     skipped_files: list[str] = Field(default_factory=list)
     truncated: bool = False
 
@@ -119,12 +122,34 @@ class PrFileCheckResult(BaseModel):
     detail: str = ""
 
 
+class GitHubCheckRunAnnotation(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    path: str
+    start_line: int = Field(default=1, ge=1)
+    end_line: int = Field(default=1, ge=1)
+    annotation_level: Literal["notice", "warning", "failure"] = "failure"
+    title: str
+    message: str
+
+
+class CheckRunPublishResult(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    status: CheckRunStatus
+    conclusion: Literal["success", "failure"] | None = None
+    check_run_id: int | None = None
+    html_url: str = ""
+    annotations_count: int = Field(default=0, ge=0)
+    detail: str = ""
+
+
 class GitHubPrCheckSummary(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     repo: str
     pr_number: int = Field(ge=1)
-    head_sha: str
+    head_sha: str = ""
     base_ref: str = ""
     head_ref: str = ""
     installation_id: int | None = None
@@ -139,6 +164,11 @@ class GitHubPrCheckSummary(BaseModel):
     skipped_files: list[str] = Field(default_factory=list)
     truncated: bool = False
     status: Literal["PASSED", "FAILED", "NO_SUPPORTED_FILES"] = "PASSED"
+    check_run_status: CheckRunStatus = "skipped_no_token"
+    check_run_conclusion: Literal["success", "failure"] | None = None
+    check_run_url: str = ""
+    check_run_id: int | None = None
+    check_run_detail: str = ""
 
 
 PrFileFetcher = Callable[
@@ -146,6 +176,10 @@ PrFileFetcher = Callable[
     Awaitable[list[PrChangedFile] | FetchedPrFilesBundle]
     | list[PrChangedFile]
     | FetchedPrFilesBundle,
+]
+CheckRunPublisher = Callable[
+    ["GitHubPrCheckSummary", dict[str, Any]],
+    Awaitable[CheckRunPublishResult] | CheckRunPublishResult,
 ]
 
 
@@ -265,6 +299,26 @@ def _normalize_pr_file_path(raw_path: str) -> str | None:
     return cleaned or None
 
 
+def _resolve_github_token(explicit_token: str | None = None) -> str:
+    if explicit_token is not None:
+        return explicit_token.strip()
+    return (
+        os.getenv("BASELINEX_GITHUB_TOKEN", "").strip()
+        or os.getenv("GITHUB_TOKEN", "").strip()
+    )
+
+
+def _build_github_headers(token: str) -> dict[str, str]:
+    headers: dict[str, str] = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "BaseLineX-PR-Checker/1.0",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
 def _extract_github_api_error(resp: httpx.Response, token: str) -> str:
     try:
         data = resp.json()
@@ -300,7 +354,7 @@ async def _fetch_repo_file_at_ref(
     quoted_path = quote(file_path, safe="/")
     resp = await client.get(
         f"/repos/{repo_full_name}/contents/{quoted_path}",
-        params={"ref": ref},
+        params={"ref": ref} if ref else None,
     )
     if allow_404 and resp.status_code == 404:
         return None
@@ -339,18 +393,8 @@ async def fetch_pr_changed_files_from_github(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FetchedPrFilesBundle:
     """Fetch changed supported source files and optional .baselinex.yml from GitHub REST API."""
-    resolved_token = (
-        token
-        if token is not None
-        else (os.getenv("BASELINEX_GITHUB_TOKEN", "").strip() or os.getenv("GITHUB_TOKEN", "").strip())
-    )
-    headers: dict[str, str] = {
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "BaseLineX-PR-Checker/1.0",
-    }
-    if resolved_token:
-        headers["Authorization"] = f"Bearer {resolved_token}"
+    resolved_token = _resolve_github_token(token)
+    headers = _build_github_headers(resolved_token)
 
     try:
         async with httpx.AsyncClient(
@@ -359,6 +403,20 @@ async def fetch_pr_changed_files_from_github(
             timeout=GITHUB_TIMEOUT_SECONDS,
             transport=transport,
         ) as client:
+            resolved_head_sha = event.head_sha.strip()
+            if not resolved_head_sha:
+                pr_meta_resp = await client.get(
+                    f"/repos/{event.repo_full_name}/pulls/{event.pr_number}"
+                )
+                if pr_meta_resp.status_code == 200:
+                    pr_meta = pr_meta_resp.json()
+                    if isinstance(pr_meta, dict):
+                        head_obj = pr_meta.get("head")
+                        if isinstance(head_obj, dict) and head_obj.get("sha"):
+                            resolved_head_sha = str(head_obj["sha"]).strip()
+                elif pr_meta_resp.status_code in {401, 403, 404}:
+                    _raise_for_pr_api_status(pr_meta_resp, event.repo_full_name, resolved_token)
+
             files_resp = await client.get(
                 f"/repos/{event.repo_full_name}/pulls/{event.pr_number}/files",
                 params={"per_page": 100},
@@ -400,7 +458,7 @@ async def fetch_pr_changed_files_from_github(
                         client,
                         repo_full_name=event.repo_full_name,
                         file_path=norm_name,
-                        ref=event.head_sha,
+                        ref=resolved_head_sha,
                         token=resolved_token,
                         allow_404=False,
                     )
@@ -426,7 +484,7 @@ async def fetch_pr_changed_files_from_github(
                     client,
                     repo_full_name=event.repo_full_name,
                     file_path=".baselinex.yml",
-                    ref=event.head_sha,
+                    ref=resolved_head_sha,
                     token=resolved_token,
                     allow_404=True,
                 )
@@ -436,6 +494,7 @@ async def fetch_pr_changed_files_from_github(
             return FetchedPrFilesBundle(
                 files=fetched_files,
                 policy_yaml=policy_yaml_text,
+                head_sha=resolved_head_sha,
                 skipped_files=skipped_files,
                 truncated=truncated,
             )
@@ -486,6 +545,8 @@ async def evaluate_pull_request_files(
     prefetched_files: list[PrChangedFile] | None = None,
     github_token: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    check_run_publisher: CheckRunPublisher | None = None,
+    publish_check_run: bool = True,
     record_audit: bool = True,
 ) -> GitHubPrCheckSummary:
     """Evaluate supported PR files via BaseLineX modernization, parity, and Policy-as-Code gates."""
@@ -498,6 +559,7 @@ async def evaluate_pull_request_files(
         github_token=github_token,
         transport=transport,
     )
+    effective_head_sha = event.head_sha.strip() or bundle.head_sha.strip()
 
     effective_policy_yaml = policy_yaml if policy_yaml is not None else bundle.policy_yaml
     if effective_policy_yaml is not None:
@@ -622,10 +684,10 @@ async def evaluate_pull_request_files(
         else "FAILED"
     )
 
-    return GitHubPrCheckSummary(
+    summary = GitHubPrCheckSummary(
         repo=event.repo_full_name,
         pr_number=event.pr_number,
-        head_sha=event.head_sha,
+        head_sha=effective_head_sha,
         base_ref=event.base_ref,
         head_ref=event.head_ref,
         installation_id=event.installation_id,
@@ -641,3 +703,212 @@ async def evaluate_pull_request_files(
         truncated=truncated,
         status=overall_status,
     )
+
+    if publish_check_run:
+        pub_kwargs: dict[str, Any] = {}
+        if github_token is not None:
+            pub_kwargs["token"] = github_token
+        if transport is not None:
+            pub_kwargs["transport"] = transport
+        if check_run_publisher is not None:
+            pub_kwargs["check_run_publisher"] = check_run_publisher
+
+        pub_res = await publish_github_check_run(summary, **pub_kwargs)
+        summary = summary.model_copy(
+            update={
+                "check_run_status": pub_res.status,
+                "check_run_conclusion": pub_res.conclusion,
+                "check_run_url": pub_res.html_url,
+                "check_run_id": pub_res.check_run_id,
+                "check_run_detail": pub_res.detail,
+            }
+        )
+
+    return summary
+
+
+def build_check_run_annotations(summary: GitHubPrCheckSummary) -> list[GitHubCheckRunAnnotation]:
+    """Build capped GitHub Check Run file and policy annotations."""
+    annotations: list[GitHubCheckRunAnnotation] = []
+    annotated_paths: set[str] = set()
+
+    for violation in summary.policy_violations:
+        if len(annotations) >= MAX_CHECK_RUN_ANNOTATIONS:
+            break
+        annotated_paths.add(violation.file_path)
+        threshold_info = ""
+        if violation.actual or violation.threshold:
+            threshold_info = f" (actual={violation.actual}, threshold={violation.threshold})"
+        annotations.append(
+            GitHubCheckRunAnnotation(
+                path=violation.file_path,
+                start_line=1,
+                end_line=1,
+                annotation_level="warning" if violation.severity == "WARNING" else "failure",
+                title=f"Policy violation: {violation.rule}",
+                message=f"{violation.message}{threshold_info}",
+            )
+        )
+
+    for res in summary.results:
+        if len(annotations) >= MAX_CHECK_RUN_ANNOTATIONS:
+            break
+        if res.passed or res.file_path in annotated_paths:
+            continue
+        annotations.append(
+            GitHubCheckRunAnnotation(
+                path=res.file_path,
+                start_line=1,
+                end_line=1,
+                annotation_level="failure",
+                title=f"Parity check failed ({res.status})",
+                message=(
+                    res.detail
+                    or f"{res.file_path} failed baseline parity verification on {res.target_runtime}."
+                ),
+            )
+        )
+
+    return annotations
+
+
+def build_check_run_markdown(summary: GitHubPrCheckSummary) -> str:
+    """Render concise Markdown summary for GitHub Check Runs."""
+    lines: list[str] = [
+        f"### BaseLineX PR Parity & Policy Gate (`{summary.status}`)",
+        "",
+        f"- **Repository:** `{summary.repo}` (PR `#{summary.pr_number}`)",
+        f"- **Tenant Scope:** `{summary.org_id}/{summary.workspace_id}`",
+        f"- **Checked Files:** `{summary.checked_files}` | **Passed:** `{summary.passed_count}` | **Failed:** `{summary.failed_count}` | **Policy Violations:** `{len(summary.policy_violations)}`",
+    ]
+    if summary.results:
+        lines.extend(
+            [
+                "",
+                "| File | Runtime | Status | Parity | Policy | Run ID |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for item in summary.results:
+            parity_label = "PASS" if item.parity_verified else "FAIL"
+            policy_label = "PASS" if item.policy_passed else f"FAIL ({len(item.violations)})"
+            lines.append(
+                f"| `{item.file_path}` | `{item.target_runtime}` | `{item.status}` | {parity_label} | {policy_label} | `{item.run_id}` |"
+            )
+
+    if summary.policy_violations:
+        lines.extend(["", "#### Policy Violations"])
+        for v in summary.policy_violations:
+            lines.append(f"- `{v.file_path}` (`{v.severity}` / `{v.rule}`): {v.message}")
+
+    return "\n".join(lines).strip() + "\n"
+
+
+async def publish_github_check_run(
+    summary: GitHubPrCheckSummary,
+    *,
+    token: str | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+    check_run_publisher: CheckRunPublisher | None = None,
+) -> CheckRunPublishResult:
+    """Publish a completed GitHub Check Run when token and head_sha are available."""
+    conclusion: Literal["success", "failure"] = (
+        "success"
+        if summary.failed_count == 0 and len(summary.policy_violations) == 0
+        else "failure"
+    )
+    effective_sha = summary.head_sha.strip()
+    if not effective_sha:
+        return CheckRunPublishResult(
+            status="skipped_missing_sha",
+            conclusion=conclusion,
+            detail="Skipped Check Run publishing: head_sha is not available.",
+        )
+
+    resolved_token = _resolve_github_token(token)
+    if not resolved_token:
+        return CheckRunPublishResult(
+            status="skipped_no_token",
+            conclusion=conclusion,
+            detail="Skipped Check Run publishing: no GitHub token configured.",
+        )
+
+    annotations = build_check_run_annotations(summary)
+    title = (
+        f"Parity & Policy passed ({summary.passed_count}/{summary.checked_files})"
+        if conclusion == "success"
+        else f"Gate failed: {summary.failed_count} failed, {len(summary.policy_violations)} policy violation(s)"
+    )
+    payload: dict[str, Any] = {
+        "name": "BaseLineX Parity & Policy Gate",
+        "head_sha": effective_sha,
+        "status": "completed",
+        "conclusion": conclusion,
+        "output": {
+            "title": title,
+            "summary": build_check_run_markdown(summary),
+            "annotations": [ann.model_dump() for ann in annotations],
+        },
+    }
+
+    if check_run_publisher is not None:
+        try:
+            hook_res = check_run_publisher(summary, payload)
+            if inspect.isawaitable(hook_res):
+                hook_res = await hook_res
+            return hook_res
+        except Exception as exc:
+            safe_detail = _sanitize_error_text(str(exc), resolved_token)
+            return CheckRunPublishResult(
+                status="failed",
+                conclusion=conclusion,
+                annotations_count=len(annotations),
+                detail=f"Check Run publisher hook failed: {safe_detail}",
+            )
+
+    headers = _build_github_headers(resolved_token)
+    try:
+        async with httpx.AsyncClient(
+            base_url=GITHUB_API_BASE,
+            headers=headers,
+            timeout=GITHUB_TIMEOUT_SECONDS,
+            transport=transport,
+        ) as client:
+            resp = await client.post(
+                f"/repos/{summary.repo}/check-runs",
+                json=payload,
+            )
+            if resp.status_code >= 400:
+                msg = _extract_github_api_error(resp, resolved_token)
+                return CheckRunPublishResult(
+                    status="failed",
+                    conclusion=conclusion,
+                    annotations_count=len(annotations),
+                    detail=f"GitHub Check Run API returned HTTP {resp.status_code}: {msg}",
+                )
+            data = resp.json()
+            check_run_id = int(data["id"]) if isinstance(data, dict) and data.get("id") else None
+            html_url = str(data.get("html_url") or "") if isinstance(data, dict) else ""
+            return CheckRunPublishResult(
+                status="published",
+                conclusion=conclusion,
+                check_run_id=check_run_id,
+                html_url=html_url,
+                annotations_count=len(annotations),
+                detail="Published GitHub Check Run.",
+            )
+    except httpx.TimeoutException:
+        return CheckRunPublishResult(
+            status="failed",
+            conclusion=conclusion,
+            annotations_count=len(annotations),
+            detail="GitHub Check Run API request timed out after 15s.",
+        )
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        safe_detail = _sanitize_error_text(str(exc), resolved_token)
+        return CheckRunPublishResult(
+            status="failed",
+            conclusion=conclusion,
+            annotations_count=len(annotations),
+            detail=f"GitHub Check Run request failed: {safe_detail}",
+        )
