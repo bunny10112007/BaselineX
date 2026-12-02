@@ -116,9 +116,9 @@ async def test_api_key_gate_rejects_missing_or_invalid_keys_with_401(
 
 
 async def test_api_key_gate_accepts_x_api_key_and_bearer_with_tenant_headers(
-    client, monkeypatch, mock_isolated_runner
+    client, monkeypatch, mock_isolated_runner, configure_scoped_keys
 ):
-    monkeypatch.setenv("BASELINEX_API_KEYS", " primary-key , secondary-key ")
+    configure_scoped_keys(["primary-key", "secondary-key"], "org_sec", "ws_prod", "secops")
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")

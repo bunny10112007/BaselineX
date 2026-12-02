@@ -28,11 +28,11 @@ async def test_root_health_endpoint_reports_model_and_cloud_mode(client, monkeyp
     assert res_cloud.json()["cloud_mode"] is True
 
 
-async def test_cloud_mode_blocks_terminal_exec_and_fails_closed_without_runner(client, monkeypatch):
+async def test_cloud_mode_blocks_terminal_exec_and_fails_closed_without_runner(client, monkeypatch, configure_scoped_keys):
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
-    monkeypatch.setenv("BASELINEX_API_KEYS", "cloud-test-key")
+    configure_scoped_keys(["cloud-test-key"])
     client.headers["X-API-Key"] = "cloud-test-key"
 
     term_res = await client.post(
@@ -55,9 +55,9 @@ async def test_cloud_mode_blocks_terminal_exec_and_fails_closed_without_runner(c
 
 
 @pytest.mark.parametrize("flag", ["TRUE", "1", "Yes"])
-async def test_cloud_mode_case_insensitive_blocks_terminal(client, monkeypatch, flag: str):
+async def test_cloud_mode_case_insensitive_blocks_terminal(client, monkeypatch, flag: str, configure_scoped_keys):
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", flag)
-    monkeypatch.setenv("BASELINEX_API_KEYS", "cloud-test-key")
+    configure_scoped_keys(["cloud-test-key"])
     client.headers["X-API-Key"] = "cloud-test-key"
     res = await client.post(
         "/api/terminal/exec",
@@ -78,10 +78,10 @@ def test_terminal_session_cwds_is_bounded(monkeypatch):
     assert f"sess_{terminal.MAX_SESSIONS + 24}" in terminal._session_cwds
 
 
-async def test_cloud_mode_blocks_apply_endpoint_with_403(client, tmp_path, monkeypatch):
+async def test_cloud_mode_blocks_apply_endpoint_with_403(client, tmp_path, monkeypatch, configure_scoped_keys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
-    monkeypatch.setenv("BASELINEX_API_KEYS", "cloud-test-key")
+    configure_scoped_keys(["cloud-test-key"])
     client.headers["X-API-Key"] = "cloud-test-key"
 
     target = tmp_path / "module.py"

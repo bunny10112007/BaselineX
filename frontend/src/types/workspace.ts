@@ -69,8 +69,11 @@ export function getDefaultWorkspaceConfig(): WorkspaceConfig {
   };
 }
 
+// Secrets live only in this tab's JavaScript memory. Login uses the HttpOnly cookie.
+let volatileSecrets = { api_key: "", llm_api_key: "", session_token: "" };
+
 export function loadWorkspaceConfig(): WorkspaceConfig {
-  const fallback = getDefaultWorkspaceConfig();
+  const fallback = { ...getDefaultWorkspaceConfig(), ...volatileSecrets };
   if (typeof window === "undefined") {
     return fallback;
   }
@@ -79,6 +82,11 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<WorkspaceConfig> | null;
     if (!parsed || typeof parsed !== "object") return fallback;
+    // Remove old persisted credentials without copying them into memory.
+    if ("api_key" in parsed || "session_token" in parsed || "llm_api_key" in parsed) {
+      const { api_key: _api, session_token: _session, llm_api_key: _llm, ...preferences } = parsed;
+      window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(preferences));
+    }
     return {
       org_id:
         typeof parsed.org_id === "string" && parsed.org_id.trim()
@@ -88,13 +96,13 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
         typeof parsed.workspace_id === "string" && parsed.workspace_id.trim()
           ? parsed.workspace_id.trim()
           : DEFAULT_WORKSPACE_ID,
-      api_key: typeof parsed.api_key === "string" ? parsed.api_key : "",
-      session_token: typeof parsed.session_token === "string" ? parsed.session_token : "",
+      api_key: volatileSecrets.api_key,
+      session_token: "",
       llm_provider:
         parsed.llm_provider === "openai_compatible" ? "openai_compatible" : "gemini",
       llm_model: typeof parsed.llm_model === "string" ? parsed.llm_model : "",
       llm_base_url: typeof parsed.llm_base_url === "string" ? parsed.llm_base_url : "",
-      llm_api_key: typeof parsed.llm_api_key === "string" ? parsed.llm_api_key : "",
+      llm_api_key: volatileSecrets.llm_api_key,
     };
   } catch {
     return fallback;
@@ -103,12 +111,14 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
 
 export function saveWorkspaceConfig(config: WorkspaceConfig): void {
   if (typeof window === "undefined") return;
+  const { api_key, session_token: _session, llm_api_key, ...preferences } = config;
+  volatileSecrets = { api_key: api_key || "", llm_api_key: llm_api_key || "", session_token: "" };
   try {
-    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(config));
-    window.dispatchEvent(new Event(WORKSPACE_CHANGE_EVENT));
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(preferences));
   } catch {
-    // Ignore private browsing or storage quota errors
+    // Preferences may be unavailable; in-memory credentials still work.
   }
+  window.dispatchEvent(new Event(WORKSPACE_CHANGE_EVENT));
 }
 
 export function buildWorkspaceHeaders(
@@ -123,10 +133,7 @@ export function buildWorkspaceHeaders(
   if (trimmedKey) {
     headers.set("X-API-Key", trimmedKey);
   }
-  const sessionToken = (active.session_token ?? "").trim();
-  if (sessionToken) {
-    headers.set("X-BaseLineX-Session", sessionToken);
-  }
+  // Browser sessions use the HttpOnly cookie, never a JS-persisted bearer token.
 
   const provider = active.llm_provider ?? "gemini";
   const llmModel = (active.llm_model ?? "").trim();

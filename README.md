@@ -68,3 +68,7 @@ BaseLineX ships with a zero-config Render Blueprint ([`render.yaml`](render.yaml
 ### Isolated cloud execution (Phase 7B)
 
 Public cloud mode now refuses verification with HTTP 503 if an isolated runner is not configured or fails. Local mode is for trusted code only. See [runner deployment guide](docs/isolated-runner.md) before deploying this release. The public API must never have access to a Docker socket.
+
+### Tenant credential hardening (Phase 7C)
+
+Cloud machine callers must use `BASELINEX_SCOPED_API_KEYS`, a JSON mapping from SHA-256 API key digests to `org_id`, `workspace_id`, and `actor`. Legacy unscoped keys work only in local mode. New registrations receive unique organization IDs even when display names match. Existing accounts are not automatically migrated; audit duplicate tenant assignments before exposing existing data. Browser credentials are kept in memory and login relies on the existing HttpOnly session cookie; refresh requires re-entering API/LLM keys. See [migration guide](docs/tenant-credentials.md).
