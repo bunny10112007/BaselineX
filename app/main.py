@@ -1,13 +1,14 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 load_dotenv()
 
 from app.core import is_cloud_mode
+from app.core.auth import is_api_key_auth_enabled, require_api_key
 from app.routes.audit import router as audit_router
 from app.routes.modernize import router as modernize_router
 from app.routes.terminal import router as terminal_router
@@ -22,9 +23,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(modernize_router)
-app.include_router(terminal_router)
-app.include_router(audit_router)
+_API_AUTH_DEPENDENCIES = [Depends(require_api_key)]
+
+app.include_router(modernize_router, dependencies=_API_AUTH_DEPENDENCIES)
+app.include_router(terminal_router, dependencies=_API_AUTH_DEPENDENCIES)
+app.include_router(audit_router, dependencies=_API_AUTH_DEPENDENCIES)
 
 
 def _configured_model() -> str:
@@ -37,6 +40,7 @@ async def root_health() -> dict[str, object]:
         "status": "ok",
         "model": _configured_model(),
         "cloud_mode": is_cloud_mode(),
+        "auth_enabled": is_api_key_auth_enabled(),
     }
 
 
@@ -48,10 +52,15 @@ async def health() -> dict[str, object]:
         "cwd": os.getcwd(),
         "model": _configured_model(),
         "cloud_mode": is_cloud_mode(),
+        "auth_enabled": is_api_key_auth_enabled(),
     }
 
 
-@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+@app.api_route(
+    "/api/{path:path}",
+    methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
+    dependencies=_API_AUTH_DEPENDENCIES,
+)
 async def api_not_found(path: str) -> None:
     raise HTTPException(status_code=404, detail=f"API endpoint '/api/{path}' not found")
 

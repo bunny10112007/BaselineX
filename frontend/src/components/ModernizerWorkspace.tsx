@@ -41,6 +41,7 @@ import type {
   RoiEstimateResponse,
   SecurityFinding,
 } from "../types/modernize";
+import { apiFetch } from "../types/workspace";
 import { PrExportModal } from "./PrExportModal";
 import { RepoExplorer } from "./RepoExplorer";
 
@@ -193,7 +194,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     setSampleLang(lang);
     setIsLoadingSample(true);
     try {
-      const res = await fetch(`/api/modernize/sample?lang=${lang}`, {
+      const res = await apiFetch(`/api/modernize/sample?lang=${lang}`, {
         signal: controller.signal,
       });
       if (!res.ok) {
@@ -233,7 +234,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     setIsLoadingRoi(true);
     setRoiEstimate(null);
     try {
-      const res = await fetch("/api/audit/roi-estimate", {
+      const res = await apiFetch("/api/audit/roi-estimate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -297,7 +298,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/modernize/upload-zip", {
+      const res = await apiFetch("/api/modernize/upload-zip", {
         method: "POST",
         body: formData,
         signal: controller.signal,
@@ -337,7 +338,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     );
     setRepoOpen(true);
     try {
-      const res = await fetch("/api/modernize/import-github", {
+      const res = await apiFetch("/api/modernize/import-github", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -519,7 +520,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     };
 
     try {
-      const res = await fetch("/api/modernize/batch-stream", {
+      const res = await apiFetch("/api/modernize/batch-stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -599,7 +600,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     setIsRunning(true);
     try {
       const targetPath = filePath.trim() || "module.py";
-      const res = await fetch("/api/modernize/run", {
+      const res = await apiFetch("/api/modernize/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -658,7 +659,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     setErrorMsg(null);
     setIsApplying(true);
     try {
-      const res = await fetch("/api/modernize/apply", {
+      const res = await apiFetch("/api/modernize/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

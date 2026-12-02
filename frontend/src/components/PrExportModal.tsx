@@ -20,6 +20,7 @@ import type {
   PrMarkdownExport,
   ShadowWrapperBundle,
 } from "../types/modernize";
+import { apiFetch } from "../types/workspace";
 
 interface PrExportModalProps {
   isOpen: boolean;
@@ -94,7 +95,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
 
     void (async () => {
       try {
-        const res = await fetch("/api/modernize/export-pr-markdown", {
+        const res = await apiFetch("/api/modernize/export-pr-markdown", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
@@ -154,7 +155,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
 
     void (async () => {
       try {
-        const res = await fetch("/api/modernize/shadow-wrapper", {
+        const res = await apiFetch("/api/modernize/shadow-wrapper", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
@@ -282,7 +283,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
     setIsCreatingPr(true);
 
     try {
-      const res = await fetch("/api/modernize/create-github-pr", {
+      const res = await apiFetch("/api/modernize/create-github-pr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

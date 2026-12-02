@@ -21,11 +21,16 @@ import type {
   AuditRunsResponse,
   RoiEstimateResponse,
 } from "../types/modernize";
+import { apiFetch } from "../types/workspace";
 
 type StatusFilter = "ALL" | "VERIFIED_PARITY" | "PARITY_FAILED" | "CITATION_ERROR";
 type InspectMode = "diff" | "json";
 
-export const AuditDashboard: React.FC = () => {
+interface AuditDashboardProps {
+  workspaceScopeKey?: string;
+}
+
+export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKey }) => {
   const [runs, setRuns] = useState<AuditRunEntry[]>([]);
   const [metrics, setMetrics] = useState<AuditMetricsResponse | null>(null);
   const [roiEstimate, setRoiEstimate] = useState<RoiEstimateResponse | null>(null);
@@ -49,9 +54,9 @@ export const AuditDashboard: React.FC = () => {
     setErrorMsg(null);
     try {
       const [runsRes, metricsRes, roiRes] = await Promise.all([
-        fetch("/api/audit/runs?limit=100", { signal: controller.signal }),
-        fetch("/api/audit/metrics", { signal: controller.signal }),
-        fetch("/api/audit/roi-estimate", {
+        apiFetch("/api/audit/runs?limit=100", { signal: controller.signal }),
+        apiFetch("/api/audit/metrics", { signal: controller.signal }),
+        apiFetch("/api/audit/roi-estimate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
@@ -59,10 +64,16 @@ export const AuditDashboard: React.FC = () => {
         }),
       ]);
       if (!runsRes.ok) {
-        throw new Error(`Failed to fetch /api/audit/runs (HTTP ${runsRes.status}).`);
+        const errBody = (await runsRes.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(
+          errBody?.detail || `Failed to fetch /api/audit/runs (HTTP ${runsRes.status}).`
+        );
       }
       if (!metricsRes.ok) {
-        throw new Error(`Failed to fetch /api/audit/metrics (HTTP ${metricsRes.status}).`);
+        const errBody = (await metricsRes.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(
+          errBody?.detail || `Failed to fetch /api/audit/metrics (HTTP ${metricsRes.status}).`
+        );
       }
       const runsData = (await runsRes.json()) as AuditRunsResponse;
       const metricsData = (await metricsRes.json()) as AuditMetricsResponse;
@@ -96,7 +107,7 @@ export const AuditDashboard: React.FC = () => {
     return () => {
       abortRef.current?.abort();
     };
-  }, [loadAuditData]);
+  }, [loadAuditData, workspaceScopeKey]);
 
   const filteredRuns = useMemo(() => {
     const q = query.trim().toLowerCase();

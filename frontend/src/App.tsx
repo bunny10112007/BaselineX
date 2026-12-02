@@ -4,7 +4,15 @@ import { BarChart3, Code2, PanelRightClose, PanelRightOpen, ShieldCheck } from "
 import { AuditDashboard } from "./components/AuditDashboard";
 import { ModernizerWorkspace } from "./components/ModernizerWorkspace";
 import { TerminalPane } from "./components/TerminalPane";
-import type { TerminalEntry } from "./types/workspace";
+import { WorkspaceBar } from "./components/WorkspaceBar";
+import {
+  apiFetch,
+  getDefaultWorkspaceConfig,
+  loadWorkspaceConfig,
+  saveWorkspaceConfig,
+  type TerminalEntry,
+  type WorkspaceConfig,
+} from "./types/workspace";
 
 type AppView = "workbench" | "audit";
 
@@ -15,23 +23,56 @@ export function App() {
   const [terminalWidth, setTerminalWidth] = useState(440);
   const [terminalCwd, setTerminalCwd] = useState("workspace");
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+  const [authEnabled, setAuthEnabled] = useState<boolean | null>(null);
+  const [workspaceConfig, setWorkspaceConfig] = useState<WorkspaceConfig>(() =>
+    loadWorkspaceConfig()
+  );
+  const [workspaceScopeKey, setWorkspaceScopeKey] = useState(() => {
+    const initial = loadWorkspaceConfig();
+    return `${initial.org_id}|${initial.workspace_id}|${initial.api_key}`;
+  });
   const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>([]);
   const [terminalDraft, setTerminalDraft] = useState("");
   const [isRunningCmd, setIsRunningCmd] = useState(false);
 
   const isResizingRef = useRef(false);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setWorkspaceScopeKey(
+        `${workspaceConfig.org_id.trim() || "org_default"}|${workspaceConfig.workspace_id.trim() || "ws_default"}|${workspaceConfig.api_key.trim()}`
+      );
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [workspaceConfig]);
+
+  const handleWorkspaceChange = useCallback((next: WorkspaceConfig) => {
+    setWorkspaceConfig(next);
+    saveWorkspaceConfig(next);
+  }, []);
+
+  const handleWorkspaceReset = useCallback(() => {
+    const defaults = getDefaultWorkspaceConfig();
+    setWorkspaceConfig(defaults);
+    saveWorkspaceConfig(defaults);
+  }, []);
+
   // Sync real backend CWD and health status on initial load
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/health", { signal: controller.signal })
+    apiFetch("/api/health", { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as { status?: string; cwd?: string };
+        return (await res.json()) as {
+          status?: string;
+          cwd?: string;
+          auth_enabled?: boolean;
+        };
       })
       .then((data) => {
         setBackendOnline(true);
         if (data.cwd) setTerminalCwd(data.cwd);
+        if (typeof data.auth_enabled === "boolean") setAuthEnabled(data.auth_enabled);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -90,15 +131,19 @@ export function App() {
       setTerminalOpen(true);
       setIsRunningCmd(true);
       try {
-        const res = await fetch("/api/terminal/exec", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            session_id: sessionId,
-            command: trimmed,
-            cwd: terminalCwd === "workspace" ? null : terminalCwd,
-          }),
-        });
+        const res = await apiFetch(
+          "/api/terminal/exec",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              session_id: sessionId,
+              command: trimmed,
+              cwd: terminalCwd === "workspace" ? null : terminalCwd,
+            }),
+          },
+          workspaceConfig
+        );
 
         if (!res.ok) {
           const errBody = (await res.json().catch(() => null)) as { detail?: string } | null;
@@ -166,7 +211,7 @@ export function App() {
         setIsRunningCmd(false);
       }
     },
-    [sessionId, terminalCwd]
+    [sessionId, terminalCwd, workspaceConfig]
   );
 
   return (
@@ -263,6 +308,14 @@ export function App() {
           </div>
         </header>
 
+        {/* Minimalist Workspace & API Key Bar */}
+        <WorkspaceBar
+          config={workspaceConfig}
+          authEnabled={authEnabled}
+          onChange={handleWorkspaceChange}
+          onReset={handleWorkspaceReset}
+        />
+
         {/* Main Split Workbench + Resizable Terminal Drawer */}
         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
           <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
@@ -271,7 +324,7 @@ export function App() {
                 onRunInTerminal={(cmd) => void handleRunTerminalCommand(cmd)}
               />
             ) : (
-              <AuditDashboard />
+              <AuditDashboard workspaceScopeKey={workspaceScopeKey} />
             )}
           </main>
 
