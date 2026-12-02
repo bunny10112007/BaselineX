@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: baselinex
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: BASELINEX_CLOUD_MODE
+        value: "true"
+      - key: BASELINEX_OFFLINE_MODE
+        value: "false"
+      - key: GEMINI_MODEL
+        value: "gemini-4-hydrogen"
+      - key: GEMINI_THINKING_LEVEL
+        value: "MEDIUM"
+      - key: GEMINI_API_KEY
+        sync: false

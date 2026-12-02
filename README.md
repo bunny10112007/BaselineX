@@ -42,5 +42,19 @@ BaseLineX/
 ├── demo-repos/                 # Curated multi-file legacy benchmark .zip repos
 ├── scripts/                    # dev.ps1, verify-demo.ps1, deploy-cloudrun.ps1
 ├── tests/                      # Full pytest regression suite
-├── Dockerfile                  # Multi-stage hardened Cloud Run container
-└── cloudbuild.yaml             # Automated GCP Cloud Build pipeline
+├── Dockerfile                  # Multi-stage hardened container (Cloud Run & Render)
+├── cloudbuild.yaml             # Automated GCP Cloud Build pipeline
+└── render.yaml                 # Zero-config Render Docker Blueprint
+```
+
+---
+
+## Deploy to Render
+
+BaseLineX ships with a zero-config Render Blueprint ([`render.yaml`](render.yaml)) built from the multi-stage [`Dockerfile`](Dockerfile), which binds Uvicorn dynamically to `0.0.0.0:${PORT:-8080}` (compatible with Render's default `PORT=10000`) and stores the SQLite fallback ledger in `/app/.baselinex-artifacts`:
+
+1. Click **New + -> Blueprint** in the [Render Dashboard](https://dashboard.render.com/) (or connect the GitHub repository).
+2. Select `bunny10112007/BaseLineX` (`main` branch) — Render automatically detects `render.yaml`, configures the Docker `web` service (`healthCheckPath: /health`, `BASELINEX_CLOUD_MODE=true`), and provisions the container.
+3. When prompted by `sync: false`, enter your `GEMINI_API_KEY` secret value (never committed to Git).
+4. Once healthy, visit your `https://<service>.onrender.com` URL and verify `/health` returns `200 OK` with `"cloud_mode": true`.
+
