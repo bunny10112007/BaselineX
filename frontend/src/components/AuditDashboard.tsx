@@ -26,12 +26,14 @@ import { LlmUsagePanel } from "./LlmUsagePanel";
 
 type StatusFilter = "ALL" | "VERIFIED_PARITY" | "PARITY_FAILED" | "CITATION_ERROR";
 type InspectMode = "diff" | "json";
+type AuditSubTab = "ledger" | "usage";
 
 interface AuditDashboardProps {
   workspaceScopeKey?: string;
 }
 
 export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKey }) => {
+  const [subTab, setSubTab] = useState<AuditSubTab>("ledger");
   const [runs, setRuns] = useState<AuditRunEntry[]>([]);
   const [metrics, setMetrics] = useState<AuditMetricsResponse | null>(null);
   const [roiEstimate, setRoiEstimate] = useState<RoiEstimateResponse | null>(null);
@@ -153,17 +155,51 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-4 gap-4 bg-[var(--bx-canvas)]">
+    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-4 gap-4 bg-[#0A0A0C]">
       {/* Header Toolbar */}
-      <section className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[var(--bx-ink)]">
-            Audit ledger and baseline parity metrics
-          </h1>
-          <p className="text-xs text-[var(--bx-muted)]">
-            Every modernization run is persisted to Cloud Firestore when configured and mirrored to
-            local SQLite.
-          </p>
+      <section className="rounded-lg bg-[#111114] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-2">
+          <div>
+            <h1 className="text-sm font-semibold tracking-tight text-zinc-100">
+              Audit Ledger, ROI &amp; Usage
+            </h1>
+            <p className="text-xs text-zinc-400">
+              Modernization parity records, monthly quota metering, and BYO-LLM configuration.
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Audit dashboard sections"
+            className="inline-flex items-center gap-1 rounded-md bg-[#070709] border border-white/[0.08] p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === "ledger"}
+              onClick={() => setSubTab("ledger")}
+              className={`h-7 px-3 rounded text-xs font-medium transition-colors ${
+                subTab === "ledger"
+                  ? "bg-white/[0.08] text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Ledger &amp; ROI
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === "usage"}
+              onClick={() => setSubTab("usage")}
+              className={`h-7 px-3 rounded text-xs font-medium transition-colors ${
+                subTab === "usage"
+                  ? "bg-white/[0.08] text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Usage &amp; BYO-LLM
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -171,9 +207,9 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
             type="button"
             disabled={isLoading}
             onClick={() => void loadAuditData()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] text-xs font-medium text-[var(--bx-ink)] transition-colors disabled:opacity-50"
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[var(--bx-signal)] ${isLoading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${isLoading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
           </button>
 
@@ -181,23 +217,27 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
             type="button"
             disabled={runs.length === 0}
             onClick={handleDownloadComplianceReport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
+            className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Download Compliance Report (JSON)</span>
+            <span>Download Report</span>
           </button>
         </div>
       </section>
 
-      {errorMsg && (
-        <div
-          role="alert"
-          className="rounded-lg bg-[var(--bx-fail)]/10 border border-[var(--bx-fail)]/35 px-3.5 py-2.5 text-xs text-rose-200 flex items-center gap-2"
-        >
-          <ShieldAlert className="w-4 h-4 text-[var(--bx-fail)] shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+      {subTab === "usage" ? (
+        <LlmUsagePanel workspaceScopeKey={workspaceScopeKey} />
+      ) : (
+        <>
+          {errorMsg && (
+            <div
+              role="alert"
+              className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300 flex items-center gap-2"
+            >
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
       {/* 4 KPI Cards */}
       <section
@@ -306,10 +346,10 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
             <div
               className={`text-xl font-bold tabular-nums ${
                 roiEstimate && roiEstimate.projected_compute_delta_pct < 0
-                  ? "text-emerald-300"
+                  ? "text-emerald-400"
                   : roiEstimate && roiEstimate.projected_compute_delta_pct > 0
-                  ? "text-amber-300"
-                  : "text-[var(--bx-ink)]"
+                  ? "text-rose-400"
+                  : "text-zinc-100"
               }`}
             >
               {!roiEstimate || roiEstimate.telemetry_runs_sampled === 0
@@ -328,23 +368,20 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
         </div>
       </section>
 
-      {/* Usage Metering & BYO-LLM Provider Controls */}
-      <LlmUsagePanel workspaceScopeKey={workspaceScopeKey} />
-
       {/* Filter Bar + Table + Diff/JSON Inspector */}
       <div className="bx-audit-detail gap-3 flex-1 min-h-[340px]">
         {/* Left: Filterable Runs Table */}
-        <section className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] flex flex-col overflow-hidden min-h-[320px]">
-          <div className="p-3 border-b border-[var(--bx-border)] flex flex-wrap items-center gap-2.5 shrink-0">
+        <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden min-h-[320px]">
+          <div className="p-3 border-b border-white/[0.08] flex flex-wrap items-center gap-2 shrink-0">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-[var(--bx-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Filter by file path, run ID, or runtime..."
                 aria-label="Filter audit runs"
-                className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] pl-8 pr-2.5 py-1.5 text-xs text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)]"
+                className="h-8 w-full rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 pl-8 pr-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
               />
             </div>
 
@@ -352,7 +389,7 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
               aria-label="Filter by parity status"
-              className="rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-1.5 text-xs text-[var(--bx-ink)]"
+              className="h-8 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 text-xs text-zinc-100 transition-colors"
             >
               <option value="ALL">All statuses</option>
               <option value="VERIFIED_PARITY">VERIFIED_PARITY</option>
@@ -503,6 +540,8 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
           </pre>
         </section>
       </div>
+        </>
+      )}
     </div>
   );
 };

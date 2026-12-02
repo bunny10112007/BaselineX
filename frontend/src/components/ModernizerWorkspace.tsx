@@ -726,21 +726,14 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
   const scorecard = report?.quality_scorecard ?? null;
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-4 gap-4 bg-[var(--bx-canvas)]">
-      <div className="bx-page-heading shrink-0">
-        <div>
-          <p className="bx-eyebrow">Workspace / Modernizer</p>
-          <h1>Modernization workbench</h1>
-          <p>Compare legacy and modernized code, verify behavior, and ship with confidence.</p>
-        </div>
-      </div>
+    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3.5 gap-3 bg-[#0A0A0C]">
       {/* Control Strip */}
       <section
         aria-label="Modernization controls"
-        className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3"
+        className="rounded-lg bg-[#111114] border border-white/[0.08] px-3 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0"
       >
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
-          <FileCode2 className="w-4 h-4 text-[var(--bx-signal)] shrink-0" />
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+          <FileCode2 className="w-4 h-4 text-indigo-400 shrink-0" />
           <label htmlFor="bx-file-path" className="sr-only">
             Target file path
           </label>
@@ -750,7 +743,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
             value={filePath}
             onChange={(e) => setFilePath(e.target.value)}
             placeholder="legacy_payroll_calc.py"
-            className="w-52 max-w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-1.5 font-mono text-xs text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)]"
+            className="h-8 w-52 max-w-full rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
           />
           <label htmlFor="bx-runtime" className="sr-only">
             Target runtime
@@ -759,7 +752,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
             id="bx-runtime"
             value={targetRuntime}
             onChange={(e) => setTargetRuntime(e.target.value)}
-            className="rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-1.5 text-xs text-[var(--bx-ink)]"
+            className="h-8 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 text-xs text-zinc-100 transition-colors"
           >
             <option value="Python 3.12">Python 3.12</option>
             <option value="Python 3.13">Python 3.13</option>
@@ -773,36 +766,36 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
             type="button"
             onClick={() => setRepoOpen((v) => !v)}
             aria-expanded={repoOpen}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors ${
+            className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors ${
               repoOpen
-                ? "bg-[var(--bx-well)] border-[var(--bx-signal)]/40 text-[var(--bx-ink)]"
-                : "bg-[var(--bx-well)] border-[var(--bx-border)] text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
+                ? "bg-indigo-500/15 border-indigo-500/40 text-zinc-100"
+                : "bg-[#070709] border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
             }`}
           >
-            <FolderArchive className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
-            <span>Repo zip</span>
+            <FolderArchive className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Repo scanner</span>
           </button>
 
           {/* Sample Selector */}
           <div
             role="group"
             aria-label="Load sample module"
-            className="inline-flex items-center rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] p-0.5"
+            className="h-8 inline-flex items-center rounded-md bg-[#070709] border border-white/[0.08] p-0.5"
           >
             <button
               type="button"
               disabled={isLoadingSample}
               onClick={() => void loadSampleModule("py")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
+              className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
                 sampleLang === "py" && canInspect
-                  ? "bg-[var(--bx-panel)] text-[var(--bx-ink)]"
-                  : "text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
+                  ? "bg-[#111114] text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-100"
               }`}
             >
               {isLoadingSample && sampleLang === "py" ? (
-                <Loader2 className="w-3 h-3 animate-spin text-[var(--bx-signal)]" />
+                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
               ) : (
-                <Code2 className="w-3 h-3 text-[var(--bx-signal)]" />
+                <Code2 className="w-3 h-3 text-indigo-400" />
               )}
               <span>Python Legacy Payroll</span>
             </button>
@@ -810,16 +803,16 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
               type="button"
               disabled={isLoadingSample}
               onClick={() => void loadSampleModule("js")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
+              className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
                 sampleLang === "js" && canInspect
-                  ? "bg-[var(--bx-panel)] text-[var(--bx-ink)]"
-                  : "text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
+                  ? "bg-[#111114] text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-100"
               }`}
             >
               {isLoadingSample && sampleLang === "js" ? (
-                <Loader2 className="w-3 h-3 animate-spin text-[var(--bx-signal)]" />
+                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
               ) : (
-                <Code2 className="w-3 h-3 text-emerald-400" />
+                <Code2 className="w-3 h-3 text-zinc-400" />
               )}
               <span>JS Legacy Invoice</span>
             </button>
@@ -827,16 +820,16 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
               type="button"
               disabled={isLoadingSample || isRunning}
               onClick={() => void loadSampleModule("sql")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
+              className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded text-xs font-medium transition-colors disabled:opacity-50 ${
                 sampleLang === "sql" && canInspect
-                  ? "bg-[var(--bx-panel)] text-[var(--bx-ink)]"
-                  : "text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
+                  ? "bg-[#111114] text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-100"
               }`}
             >
               {isLoadingSample && sampleLang === "sql" ? (
-                <Loader2 className="w-3 h-3 animate-spin text-[var(--bx-signal)]" />
+                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
               ) : (
-                <Database className="w-3 h-3 text-amber-400" />
+                <Database className="w-3 h-3 text-zinc-400" />
               )}
               <span>SQL Legacy Billing</span>
             </button>
@@ -846,7 +839,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
             type="button"
             disabled={isRunning || !canInspect}
             onClick={() => void runModernize()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
+            className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
           >
             {isRunning ? (
               <>
@@ -1035,7 +1028,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                   <button
                     type="button"
                     onClick={() => void loadSampleModule("py")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] text-xs font-medium text-[var(--bx-signal)] transition-colors"
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-indigo-400 transition-colors"
                   >
                     <Code2 className="w-3.5 h-3.5" />
                     <span>Load Python Legacy Payroll</span>
@@ -1043,17 +1036,17 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                   <button
                     type="button"
                     onClick={() => void loadSampleModule("js")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] text-xs font-medium text-emerald-400 transition-colors"
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
                   >
-                    <Code2 className="w-3.5 h-3.5" />
+                    <Code2 className="w-3.5 h-3.5 text-zinc-400" />
                     <span>Load JS Legacy Invoice</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => void loadSampleModule("sql")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] text-xs font-medium text-amber-400 transition-colors"
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
                   >
-                    <Database className="w-3.5 h-3.5" />
+                    <Database className="w-3.5 h-3.5 text-zinc-400" />
                     <span>Load SQL Legacy Billing</span>
                   </button>
                 </div>
@@ -1250,8 +1243,8 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                             <span
                               className={
                                 scorecard.complexity_delta_pct <= 0
-                                  ? "text-emerald-300"
-                                  : "text-amber-300"
+                                  ? "text-emerald-400"
+                                  : "text-rose-400"
                               }
                             >
                               ({scorecard.complexity_delta_pct > 0 ? "+" : ""}
@@ -1285,8 +1278,8 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                                 className={
                                   scorecard.after_maintainability >=
                                   scorecard.before_maintainability
-                                    ? "text-emerald-300"
-                                    : "text-amber-300"
+                                    ? "text-emerald-400"
+                                    : "text-rose-400"
                                 }
                               >
                                 {scorecard.after_maintainability.toFixed(0)}
@@ -1317,12 +1310,12 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
                             sink.severity === "HIGH"
                               ? "bg-rose-500/10 border-rose-500/35 text-rose-300 hover:bg-rose-500/20"
-                              : "bg-amber-500/10 border-amber-500/35 text-amber-300 hover:bg-amber-500/20"
+                              : "bg-indigo-500/10 border-indigo-500/35 text-indigo-300 hover:bg-indigo-500/20"
                           }`}
                         >
                           <ShieldAlert className="w-3 h-3 shrink-0" />
                           <span>
-                            L{sink.line} · {sink.rule_id}
+                            L{sink.line} {sink.rule_id}
                           </span>
                         </button>
                       ))}
@@ -1460,9 +1453,9 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                           </div>
                         </div>
                       ) : report.execution_trace.attempt_1_divergence ? (
-                        <div className="rounded-md bg-amber-500/10 border border-amber-500/35 p-2.5 text-[11px] text-amber-200 space-y-1">
+                        <div className="rounded-md bg-indigo-500/10 border border-indigo-500/35 p-2.5 text-[11px] text-indigo-200 space-y-1">
                           <div className="flex items-center gap-1.5 font-semibold">
-                            <AlertTriangle className="w-3.5 h-3.5 text-[var(--bx-signal)] shrink-0" />
+                            <AlertTriangle className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                             <span>
                               Attempt 1 divergence (self-healed in Attempt 2):{" "}
                               {report.execution_trace.attempt_1_divergence.function_name}
@@ -1559,7 +1552,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                     <code className="text-[var(--bx-ink)]">{report.modernized_code}</code>
                   )}
                   {activeTab === "tests" && (
-                    <code className="text-amber-200/90">{report.characterization_tests}</code>
+                    <code className="text-zinc-200">{report.characterization_tests}</code>
                   )}
                 </pre>
               )}
@@ -1600,9 +1593,9 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                       type="button"
                       disabled={!report}
                       onClick={() => setIsPrModalOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] disabled:opacity-40 text-xs font-medium text-[var(--bx-ink)] transition-colors"
+                      className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] disabled:opacity-40 text-xs font-medium text-zinc-100 transition-colors"
                     >
-                      <GitPullRequest className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
+                      <GitPullRequest className="w-3.5 h-3.5 text-indigo-400" />
                       <span>Export PR</span>
                     </button>
                     <button
@@ -1614,7 +1607,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                           ? "Blocked by Policy-as-Code (.baselinex.yml) compliance violations."
                           : undefined
                       }
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-pass)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
+                      className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-xs font-semibold text-zinc-950 transition-colors"
                     >
                       {isApplying ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />

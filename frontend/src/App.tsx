@@ -262,35 +262,41 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--bx-canvas)] text-[var(--bx-ink)]">
-        <header className="bx-topbar shrink-0 border-b border-[var(--bx-border)] flex items-center justify-between gap-3">
+      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0A0A0C] text-zinc-100">
+        <header className="bx-topbar shrink-0 border-b border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="bx-brand-mark shrink-0">
               <ShieldCheck className="w-4 h-4" />
             </div>
-            <span className="font-semibold tracking-tight text-sm text-[var(--bx-ink)]">BaseLineX</span>
-            <span className="hidden sm:inline text-[var(--bx-muted)]">/</span>
-            <span className="hidden sm:inline text-xs text-[var(--bx-muted)] truncate">
+            <span className="font-semibold tracking-tight text-sm text-zinc-100">BaseLineX</span>
+            <span className="hidden sm:inline text-zinc-600">/</span>
+            <span className="hidden sm:inline text-xs text-zinc-400 truncate">
               {activeView === "workbench" ? "Modernization" : "Audit ledger"}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button type="button" onClick={openCommands} className="bx-command-trigger" aria-label="Open command palette (Ctrl or Command K)" title="Command palette (Ctrl / Cmd + K)">
+            <button
+              type="button"
+              onClick={openCommands}
+              className="bx-command-trigger"
+              aria-label="Open command palette (Ctrl or Command K)"
+              title="Command palette (Ctrl / Cmd + K)"
+            >
               <Search className="w-3.5 h-3.5" />
               <span className="hidden md:inline">Search commands</span>
-              <kbd className="hidden md:inline">⌘ / Ctrl K</kbd>
+              <kbd className="hidden md:inline">Ctrl K</kbd>
             </button>
             <div
-              className="hidden md:flex items-center gap-2 text-xs text-[var(--bx-muted)] px-2.5 py-1 rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)]"
+              className="hidden md:flex h-8 items-center gap-2 text-xs text-zinc-400 px-2.5 rounded-md bg-[#070709] border border-white/[0.08]"
               title="FastAPI backend status"
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
                   backendOnline === true
-                    ? "bg-[var(--bx-pass)]"
+                    ? "bg-emerald-500"
                     : backendOnline === false
-                    ? "bg-[var(--bx-fail)]"
-                    : "bg-[var(--bx-signal)]"
+                    ? "bg-rose-500"
+                    : "bg-indigo-500"
                 }`}
               />
               <span>
@@ -308,16 +314,16 @@ export function App() {
               aria-expanded={terminalOpen}
               aria-label={terminalOpen ? "Hide terminal" : "Open terminal"}
               title="Toggle PowerShell drawer (Ctrl+`)"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] text-xs font-medium text-[var(--bx-ink)] transition-colors"
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-100 transition-colors"
             >
               {terminalOpen ? (
                 <>
-                  <PanelRightClose className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
+                  <PanelRightClose className="w-3.5 h-3.5 text-indigo-400" />
                   <span className="hidden sm:inline">Hide terminal</span>
                 </>
               ) : (
                 <>
-                  <PanelRightOpen className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
+                  <PanelRightOpen className="w-3.5 h-3.5 text-indigo-400" />
                   <span className="hidden sm:inline">Open terminal</span>
                 </>
               )}
@@ -356,7 +362,7 @@ export function App() {
               <button type="button" onClick={openCommands} className="bx-nav-item" aria-label="Command palette" title="Command palette">
                 <Command className="w-4 h-4 shrink-0" /><span className="bx-sidebar-copy">Commands</span>
               </button>
-              <div className="bx-sidebar-copy bx-sidebar-meta">MODERNIZE · VERIFY</div>
+              <div className="bx-sidebar-copy bx-sidebar-meta">MODERNIZE AND VERIFY</div>
             </div>
           </aside>
           <main className="bx-main flex-1 min-w-0 flex flex-col overflow-hidden">
@@ -407,7 +413,7 @@ export function App() {
             ))}
             {!commands.length && <p className="p-3 text-xs text-[var(--bx-muted)]">No matching commands.</p>}
           </div>
-          <div className="bx-command-hint"><span>Enter to run · Tab to navigate</span><span>Esc to close</span></div>
+          <div className="bx-command-hint"><span>Enter to run, Tab to navigate</span><span>Esc to close</span></div>
         </dialog>
       </div>
     </MotionConfig>

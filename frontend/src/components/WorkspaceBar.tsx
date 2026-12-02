@@ -46,12 +46,12 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
   return (
     <section
       aria-label="Workspace scope and API key bar"
-      className="bx-workspace-settings shrink-0 px-4 py-2 border-b border-[var(--bx-border)] bg-[var(--bx-well)] flex flex-wrap items-center justify-between gap-2 text-xs"
+      className="shrink-0 px-4 py-1.5 border-b border-white/[0.08] bg-[#0A0A0C] flex flex-wrap items-center justify-between gap-2 text-xs"
     >
-      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
         <div className="inline-flex items-center gap-1.5">
-          <Building2 className="w-3.5 h-3.5 text-[var(--bx-muted)] shrink-0" />
-          <label htmlFor="bx-org-id" className="text-[11px] text-[var(--bx-muted)] font-medium">
+          <Building2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+          <label htmlFor="bx-org-id" className="text-[11px] text-zinc-400 font-medium">
             Org
           </label>
           <input
@@ -63,16 +63,13 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
             placeholder={DEFAULT_ORG_ID}
             spellCheck={false}
             autoComplete="off"
-            className="w-28 rounded bg-[var(--bx-panel)] border border-[var(--bx-border)] px-2 py-0.5 font-mono text-[11px] text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)]"
+            className="h-7 w-28 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
           />
         </div>
 
         <div className="inline-flex items-center gap-1.5">
-          <Layers className="w-3.5 h-3.5 text-[var(--bx-muted)] shrink-0" />
-          <label
-            htmlFor="bx-workspace-id"
-            className="text-[11px] text-[var(--bx-muted)] font-medium"
-          >
+          <Layers className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+          <label htmlFor="bx-workspace-id" className="text-[11px] text-zinc-400 font-medium">
             Workspace
           </label>
           <input
@@ -84,13 +81,13 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
             placeholder={DEFAULT_WORKSPACE_ID}
             spellCheck={false}
             autoComplete="off"
-            className="w-28 rounded bg-[var(--bx-panel)] border border-[var(--bx-border)] px-2 py-0.5 font-mono text-[11px] text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)]"
+            className="h-7 w-28 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
           />
         </div>
 
         <div className="inline-flex items-center gap-1.5">
-          <KeyRound className="w-3.5 h-3.5 text-[var(--bx-signal)] shrink-0" />
-          <label htmlFor="bx-api-key" className="text-[11px] text-[var(--bx-muted)] font-medium">
+          <KeyRound className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+          <label htmlFor="bx-api-key" className="text-[11px] text-zinc-400 font-medium">
             API Key
           </label>
           <div className="relative inline-flex items-center">
@@ -102,16 +99,16 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
               placeholder={authEnabled ? "Required (X-API-Key)" : "Optional"}
               spellCheck={false}
               autoComplete="off"
-              className="w-40 rounded bg-[var(--bx-panel)] border border-[var(--bx-border)] pl-2 pr-7 py-0.5 font-mono text-[11px] text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)]"
+              className="h-7 w-36 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 pl-2 pr-7 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
             />
             <button
               type="button"
               onClick={() => setShowKey((prev) => !prev)}
               aria-label={showKey ? "Hide API key" : "Show API key"}
               title={showKey ? "Hide API key" : "Show API key"}
-              className="absolute right-1.5 text-[var(--bx-muted)] hover:text-[var(--bx-ink)] transition-colors"
+              className="absolute right-1.5 text-zinc-500 hover:text-zinc-200 transition-colors"
             >
-              {showKey ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+              {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>
@@ -121,7 +118,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
             type="button"
             onClick={onReset}
             title="Reset workspace scope and clear API key"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bx-panel)] hover:bg-white/5 border border-[var(--bx-border)] text-[11px] text-[var(--bx-muted)] hover:text-[var(--bx-ink)] transition-colors"
+            className="h-7 inline-flex items-center gap-1 px-2 rounded-md bg-[#111114] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-[11px] text-zinc-400 hover:text-zinc-100 transition-colors"
           >
             <RotateCcw className="w-3 h-3" />
             <span>Reset</span>
@@ -130,22 +127,22 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
       </div>
 
       <div className="hidden sm:flex items-center gap-2 text-[11px]">
-        <span className="font-mono text-[var(--bx-muted)] px-2 py-0.5 rounded bg-[var(--bx-panel)] border border-[var(--bx-border)]">
+        <span className="h-6 inline-flex items-center font-mono text-zinc-400 px-2 rounded-md bg-[#111114] border border-white/[0.08]">
           {effectiveOrg}/{effectiveWs}
         </span>
 
         {authEnabled === true && !hasApiKey ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bx-panel)] border border-amber-500/40 text-[var(--bx-warning)]">
+          <span className="h-6 inline-flex items-center gap-1 px-2 rounded-md bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 font-medium">
             <KeyRound className="w-3 h-3" />
             <span>Key required</span>
           </span>
         ) : hasApiKey ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bx-panel)] border border-[var(--bx-pass)]/40 text-[var(--bx-pass)]">
+          <span className="h-6 inline-flex items-center gap-1 px-2 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-medium">
             <ShieldCheck className="w-3 h-3" />
             <span>Key attached</span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bx-panel)] border border-[var(--bx-border)] text-[var(--bx-muted)]">
+          <span className="h-6 inline-flex items-center gap-1 px-2 rounded-md bg-[#111114] border border-white/[0.08] text-zinc-400">
             <LockOpen className="w-3 h-3" />
             <span>Open mode</span>
           </span>

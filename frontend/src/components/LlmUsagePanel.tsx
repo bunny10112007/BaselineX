@@ -118,16 +118,16 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
       className="grid grid-cols-1 lg:grid-cols-2 gap-3"
     >
       {/* Left Card: Usage Metering & Monthly Quota */}
-      <div className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] p-3.5 space-y-3">
+      <div className="rounded-lg bg-[#111114] border border-white/[0.08] p-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Activity className="w-4 h-4 text-[var(--bx-signal)] shrink-0" />
-            <h2 className="text-xs font-semibold text-[var(--bx-ink)] truncate">
+            <Activity className="w-4 h-4 text-indigo-400 shrink-0" />
+            <h2 className="text-xs font-semibold text-zinc-100 truncate">
               Usage Metering &amp; Quota
             </h2>
             {usage && (
-              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bx-well)] border border-[var(--bx-border)] text-[var(--bx-muted)]">
-                {usage.org_id}/{usage.workspace_id || "all"} | {usage.period}
+              <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-[#070709] border border-white/[0.08] text-zinc-400">
+                {usage.org_id}/{usage.workspace_id || "all"} ({usage.period})
               </span>
             )}
           </div>
@@ -137,10 +137,10 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
             disabled={isLoadingUsage}
             onClick={() => void loadUsage()}
             aria-label="Refresh usage counters"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] text-[11px] text-[var(--bx-ink)] transition-colors disabled:opacity-50"
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-100 transition-colors disabled:opacity-50"
           >
             <RefreshCw
-              className={`w-3 h-3 text-[var(--bx-signal)] ${isLoadingUsage ? "animate-spin" : ""}`}
+              className={`w-3.5 h-3.5 text-indigo-400 ${isLoadingUsage ? "animate-spin" : ""}`}
             />
             <span>Refresh</span>
           </button>
@@ -149,38 +149,38 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
         {usageError ? (
           <div
             role="alert"
-            className="rounded bg-[var(--bx-fail)]/10 border border-[var(--bx-fail)]/30 px-2.5 py-2 text-xs text-rose-200 flex items-center gap-2"
+            className="rounded-md bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-200 flex items-center gap-2"
           >
-            <ShieldAlert className="w-3.5 h-3.5 text-[var(--bx-fail)] shrink-0" />
+            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
             <span className="truncate">{usageError}</span>
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="rounded bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-2">
-                <div className="text-[10px] text-[var(--bx-muted)]">Verified Modules</div>
-                <div className="text-lg font-bold text-[var(--bx-ink)] tabular-nums">
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2.5">
+                <div className="text-[11px] text-zinc-400">Verified Modules</div>
+                <div className="text-xl font-semibold text-zinc-100 tabular-nums mt-0.5">
                   {usage?.verified_modules ?? 0}
                 </div>
               </div>
-              <div className="rounded bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-2">
-                <div className="text-[10px] text-[var(--bx-muted)]">Parity Runs</div>
-                <div className="text-lg font-bold text-[var(--bx-ink)] tabular-nums">
+              <div className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2.5">
+                <div className="text-[11px] text-zinc-400">Parity Runs</div>
+                <div className="text-xl font-semibold text-zinc-100 tabular-nums mt-0.5">
                   {usage?.parity_runs ?? 0}
                 </div>
               </div>
-              <div className="rounded bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-2">
-                <div className="text-[10px] text-[var(--bx-muted)]">PR Checks</div>
-                <div className="text-lg font-bold text-[var(--bx-ink)] tabular-nums">
+              <div className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2.5">
+                <div className="text-[11px] text-zinc-400">PR Checks</div>
+                <div className="text-xl font-semibold text-zinc-100 tabular-nums mt-0.5">
                   {usage?.pr_checks ?? 0}
                 </div>
               </div>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between text-[11px] font-mono">
-                <span className="inline-flex items-center gap-1.5 text-[var(--bx-muted)]">
-                  <Gauge className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
+                <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                  <Gauge className="w-3.5 h-3.5 text-indigo-400" />
                   <span>
                     {usage && !usage.unlimited && usage.monthly_module_quota !== null
                       ? `Quota: ${usage.verified_modules} / ${usage.monthly_module_quota} modules`
@@ -191,8 +191,8 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                   <span
                     className={
                       usage.quota_exceeded
-                        ? "text-[var(--bx-fail)] font-semibold"
-                        : "text-[var(--bx-pass)]"
+                        ? "text-rose-400 font-semibold"
+                        : "text-emerald-400"
                     }
                   >
                     {usage.quota_exceeded
@@ -203,14 +203,14 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
               </div>
 
               {usage && !usage.unlimited && usage.monthly_module_quota !== null && (
-                <div className="h-1.5 w-full rounded-full bg-[var(--bx-well)] border border-[var(--bx-border)] overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-[#070709] border border-white/[0.08] overflow-hidden">
                   <div
                     className={`h-full transition-all ${
                       usage.quota_exceeded
-                        ? "bg-[var(--bx-fail)]"
+                        ? "bg-rose-500"
                         : quotaPct >= 80
-                        ? "bg-[var(--bx-signal)]"
-                        : "bg-[var(--bx-pass)]"
+                        ? "bg-indigo-500"
+                        : "bg-emerald-500"
                     }`}
                     style={{ width: `${quotaPct}%` }}
                   />
@@ -222,18 +222,18 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
       </div>
 
       {/* Right Card: BYO-LLM Provider Configuration */}
-      <div className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] p-3.5 space-y-2.5">
+      <div className="rounded-lg bg-[#111114] border border-white/[0.08] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Cpu className="w-4 h-4 text-[var(--bx-signal)] shrink-0" />
-            <h2 className="text-xs font-semibold text-[var(--bx-ink)] truncate">
+            <Cpu className="w-4 h-4 text-indigo-400 shrink-0" />
+            <h2 className="text-xs font-semibold text-zinc-100 truncate">
               BYO-LLM Provider Override
             </h2>
             <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] border ${
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] border ${
                 hasLlmCustom
-                  ? "bg-[var(--bx-pass)]/10 border-[var(--bx-pass)]/40 text-[var(--bx-pass)]"
-                  : "bg-[var(--bx-well)] border-[var(--bx-border)] text-[var(--bx-muted)]"
+                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                  : "bg-[#070709] border-white/[0.08] text-zinc-400"
               }`}
             >
               <ShieldCheck className="w-2.5 h-2.5" />
@@ -245,7 +245,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
             <button
               type="button"
               onClick={resetLlmSettings}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--bx-well)] hover:bg-white/5 border border-[var(--bx-border)] text-[11px] text-[var(--bx-muted)] hover:text-[var(--bx-ink)] transition-colors"
+              className="h-8 inline-flex items-center gap-1 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Reset LLM</span>
@@ -253,9 +253,9 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
           <div className="space-y-1">
-            <label htmlFor="bx-llm-provider" className="block text-[11px] text-[var(--bx-muted)]">
+            <label htmlFor="bx-llm-provider" className="block text-[11px] text-zinc-400">
               Provider
             </label>
             <select
@@ -264,7 +264,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
               onChange={(e) =>
                 updateLlmField({ llm_provider: e.target.value as LlmProviderType })
               }
-              className="w-full rounded bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-1 text-xs text-[var(--bx-ink)]"
+              className="h-8 w-full rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 text-xs text-zinc-100 transition-colors"
             >
               <option value="gemini">Gemini (Default)</option>
               <option value="openai_compatible">OpenAI-Compatible (vLLM / Ollama / LiteLLM)</option>
@@ -272,7 +272,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="bx-llm-model" className="block text-[11px] text-[var(--bx-muted)]">
+            <label htmlFor="bx-llm-model" className="block text-[11px] text-zinc-400">
               Model ID (optional)
             </label>
             <input
@@ -283,16 +283,16 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
               placeholder={provider === "gemini" ? "gemini-4-hydrogen" : "gpt-4o-mini"}
               spellCheck={false}
               autoComplete="off"
-              className="w-full rounded bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-1 font-mono text-xs text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)]"
+              className="h-8 w-full rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
             />
           </div>
 
           <div className="space-y-1">
             <label
               htmlFor="bx-llm-base-url"
-              className="inline-flex items-center gap-1 text-[11px] text-[var(--bx-muted)]"
+              className="inline-flex items-center gap-1 text-[11px] text-zinc-400"
             >
-              <Server className="w-3 h-3" />
+              <Server className="w-3 h-3 text-zinc-500" />
               <span>Base URL {provider === "openai_compatible" ? "(required)" : "(optional)"}</span>
             </label>
             <input
@@ -303,8 +303,10 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
               placeholder="http://localhost:11434/v1"
               spellCheck={false}
               autoComplete="off"
-              className={`w-full rounded bg-[var(--bx-well)] border px-2.5 py-1 font-mono text-xs text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)] ${
-                baseUrlInvalid ? "border-[var(--bx-fail)]/60" : "border-[var(--bx-border)]"
+              className={`h-8 w-full rounded-md bg-[#070709] border px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors ${
+                baseUrlInvalid
+                  ? "border-rose-500/60"
+                  : "border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500"
               }`}
             />
           </div>
@@ -312,9 +314,9 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
           <div className="space-y-1">
             <label
               htmlFor="bx-llm-api-key"
-              className="inline-flex items-center gap-1 text-[11px] text-[var(--bx-muted)]"
+              className="inline-flex items-center gap-1 text-[11px] text-zinc-400"
             >
-              <KeyRound className="w-3 h-3 text-[var(--bx-signal)]" />
+              <KeyRound className="w-3 h-3 text-indigo-400" />
               <span>Provider API Key</span>
             </label>
             <div className="relative flex items-center">
@@ -326,22 +328,22 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                 placeholder="Optional BYO token"
                 spellCheck={false}
                 autoComplete="off"
-                className="w-full rounded bg-[var(--bx-well)] border border-[var(--bx-border)] pl-2.5 pr-7 py-1 font-mono text-xs text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)]"
+                className="h-8 w-full rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 pl-2.5 pr-7 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
               />
               <button
                 type="button"
                 onClick={() => setShowLlmKey((prev) => !prev)}
                 aria-label={showLlmKey ? "Hide provider API key" : "Show provider API key"}
-                className="absolute right-2 text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
+                className="absolute right-2 text-zinc-500 hover:text-zinc-200 transition-colors"
               >
-                {showLlmKey ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                {showLlmKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </button>
             </div>
           </div>
         </div>
 
-        <p className="text-[10px] font-mono text-[var(--bx-muted)]">
-          Stored in browser localStorage and forwarded ephemerally via X-BaseLineX-Llm-* headers; never persisted to audit DB.
+        <p className="text-[11px] font-mono text-zinc-500">
+          Stored locally in browser storage and forwarded ephemerally via X-BaseLineX-Llm-* headers.
         </p>
       </div>
     </section>

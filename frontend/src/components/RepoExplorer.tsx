@@ -86,7 +86,7 @@ function renderBatchStatusBadge(status: BatchNodeStatus) {
       );
     case "SELF_HEALED":
       return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] border bg-amber-500/15 border-amber-500/40 text-amber-300">
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] border bg-indigo-500/10 border-indigo-500/30 text-indigo-300">
           <Check className="w-2.5 h-2.5" />
           <span>Self-healed</span>
         </span>
@@ -355,7 +355,7 @@ export const RepoExplorer: React.FC<RepoExplorerProps> = ({
                   <button
                     type="button"
                     onClick={onStartBatch}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
+                    className="h-8 flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-xs font-medium text-white transition-colors"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     <span>Modernize Entire Repo</span>
@@ -375,8 +375,8 @@ export const RepoExplorer: React.FC<RepoExplorerProps> = ({
               {batchSummary.state !== "idle" && (
                 <div className="rounded bg-[var(--bx-well)] border border-[var(--bx-border)] px-2 py-1.5 text-[10px] font-mono tabular-nums flex items-center justify-between gap-2">
                   {batchSummary.state === "running" && (
-                    <span className="inline-flex items-center gap-1.5 text-amber-200 truncate">
-                      <Loader2 className="w-3 h-3 animate-spin text-[var(--bx-signal)] shrink-0" />
+                    <span className="inline-flex items-center gap-1.5 text-zinc-200 truncate">
+                      <Loader2 className="w-3 h-3 animate-spin text-indigo-400 shrink-0" />
                       <span className="truncate">
                         Verifying {batchSummary.activeFile ?? "..."}
                       </span>
@@ -482,7 +482,7 @@ export const RepoExplorer: React.FC<RepoExplorerProps> = ({
                             <span className="truncate text-[var(--bx-ink)]" title={mod.relative_path}>
                               {mod.relative_path}
                             </span>
-                            <span className="shrink-0 text-amber-300 tabular-nums">
+                            <span className="shrink-0 text-indigo-300 tabular-nums">
                               {mod.fan_in}x{mod.risk_score}={mod.blast_radius_score}
                             </span>
                           </button>
@@ -622,7 +622,7 @@ export const RepoExplorer: React.FC<RepoExplorerProps> = ({
                   No deprecated patterns detected.
                 </p>
               ) : (
-                <ul className="space-y-0.5 text-[11px] font-mono text-amber-200/90">
+                <ul className="space-y-0.5 text-[11px] font-mono text-indigo-300">
                   {selectedEntry.risk_findings.slice(0, 4).map((item, idx) => (
                     <li key={idx} className="truncate" title={item}>
                       {item}

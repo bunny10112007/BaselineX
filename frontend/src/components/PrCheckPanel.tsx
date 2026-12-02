@@ -54,7 +54,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
   activeSourceCode = "",
   activeTargetRuntime = "Python 3.12",
 }) => {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [repoFullName, setRepoFullName] = useState("acme/legacy-core");
   const [prNumberRaw, setPrNumberRaw] = useState("1");
   const [showPolicy, setShowPolicy] = useState(false);
@@ -82,6 +82,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
       return;
     }
 
+    setExpanded(true);
     setErrorMsg(null);
     setIsRunning(true);
     try {
@@ -119,74 +120,77 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
   };
 
   const renderCheckRunLabel = (data: GitHubPrCheckSummary) => {
-    if (data.check_run_status === "published") {
-      return "Check Run published";
-    }
-    if (data.check_run_status === "skipped_missing_sha") {
-      return "Check Run skipped (missing SHA)";
-    }
-    if (data.check_run_status === "failed") {
-      return "Check Run publish failed";
-    }
+    if (data.check_run_status === "published") return "Check Run published";
+    if (data.check_run_status === "skipped_missing_sha") return "Check Run skipped (missing SHA)";
+    if (data.check_run_status === "failed") return "Check Run publish failed";
     return "Check Run skipped (no token)";
   };
 
   return (
     <section
       aria-label="GitHub Pull Request Gate"
-      className="rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] shrink-0 overflow-hidden"
+      className="rounded-lg bg-[#111114] border border-white/[0.08] shrink-0 overflow-hidden"
     >
-      <div className="px-3.5 py-2 border-b border-[var(--bx-border)] flex flex-wrap items-center justify-between gap-2">
+      <div
+        className={`h-10 px-3.5 flex items-center justify-between gap-2 ${
+          expanded ? "border-b border-white/[0.08]" : ""
+        }`}
+      >
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--bx-ink)] hover:text-white transition-colors"
+          className="inline-flex items-center gap-2 text-xs font-medium text-zinc-100 hover:text-white transition-colors"
         >
           {expanded ? (
-            <ChevronDown className="w-3.5 h-3.5 text-[var(--bx-muted)]" />
+            <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
           ) : (
-            <ChevronRight className="w-3.5 h-3.5 text-[var(--bx-muted)]" />
+            <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
           )}
-          <GitPullRequest className="w-3.5 h-3.5 text-[var(--bx-signal)]" />
+          <GitPullRequest className="w-3.5 h-3.5 text-indigo-400" />
           <span>PR Parity &amp; Policy Gate</span>
+          <span className="hidden sm:inline text-[11px] font-normal text-zinc-500">
+            Verify changed PR files and publish Check Runs
+          </span>
         </button>
 
-        {summary && (
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
-                summary.status === "PASSED"
-                  ? "bg-[var(--bx-pass)]/10 border-[var(--bx-pass)]/40 text-[var(--bx-pass)]"
-                  : summary.status === "FAILED"
-                  ? "bg-[var(--bx-fail)]/10 border-[var(--bx-fail)]/40 text-[var(--bx-fail)]"
-                  : "bg-[var(--bx-well)] border-[var(--bx-border)] text-[var(--bx-muted)]"
-              }`}
-            >
-              {summary.status === "PASSED" ? (
-                <CheckCircle2 className="w-3 h-3" />
-              ) : summary.status === "FAILED" ? (
-                <XCircle className="w-3 h-3" />
-              ) : (
-                <FileCheck2 className="w-3 h-3" />
-              )}
-              <span>{summary.status}</span>
-            </span>
-            <span className="text-[var(--bx-muted)] tabular-nums">
-              {summary.passed_count}/{summary.checked_files} passed
-            </span>
-          </div>
-        )}
+        <div className="flex items-center gap-2 text-[11px] font-mono">
+          {summary && (
+            <>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${
+                  summary.status === "PASSED"
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                    : summary.status === "FAILED"
+                    ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
+                    : "bg-[#070709] border-white/[0.08] text-zinc-400"
+                }`}
+              >
+                {summary.status === "PASSED" ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : summary.status === "FAILED" ? (
+                  <XCircle className="w-3 h-3" />
+                ) : (
+                  <FileCheck2 className="w-3 h-3" />
+                )}
+                <span>{summary.status}</span>
+              </span>
+              <span className="text-zinc-400 tabular-nums">
+                {summary.passed_count}/{summary.checked_files}
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       {expanded && (
         <div className="p-3.5 space-y-3">
           <form
             onSubmit={(e) => void handleRunPrCheck(e)}
-            className="flex flex-wrap items-center gap-2.5"
+            className="flex flex-wrap items-center gap-2"
           >
             <div className="flex items-center gap-1.5">
-              <label htmlFor="bx-pr-repo" className="text-[11px] text-[var(--bx-muted)]">
+              <label htmlFor="bx-pr-repo" className="text-[11px] text-zinc-400">
                 Repo
               </label>
               <input
@@ -196,12 +200,12 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 onChange={(e) => setRepoFullName(e.target.value)}
                 placeholder="owner/repo"
                 aria-label="GitHub repository"
-                className="w-48 rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-1 font-mono text-xs text-[var(--bx-ink)] placeholder:text-[var(--bx-muted)]"
+                className="h-8 w-48 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
               />
             </div>
 
             <div className="flex items-center gap-1.5">
-              <label htmlFor="bx-pr-number" className="text-[11px] text-[var(--bx-muted)]">
+              <label htmlFor="bx-pr-number" className="text-[11px] text-zinc-400">
                 PR #
               </label>
               <input
@@ -211,13 +215,15 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 value={prNumberRaw}
                 onChange={(e) => setPrNumberRaw(e.target.value)}
                 aria-label="Pull request number"
-                className="w-20 rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-2.5 py-1 font-mono text-xs text-[var(--bx-ink)] tabular-nums"
+                className="h-8 w-20 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 tabular-nums transition-colors"
               />
             </div>
 
             <label
-              className={`inline-flex items-center gap-1.5 text-xs select-none ${
-                canUseActiveBuffer ? "text-[var(--bx-ink)] cursor-pointer" : "text-[var(--bx-muted)] opacity-50"
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] border border-white/[0.08] text-xs select-none ${
+                canUseActiveBuffer
+                  ? "text-zinc-200 cursor-pointer hover:border-white/[0.15]"
+                  : "text-zinc-500 opacity-50"
               }`}
               title="Evaluate current editor source locally without calling GitHub PR files API"
             >
@@ -226,7 +232,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 checked={useActiveBuffer && canUseActiveBuffer}
                 disabled={!canUseActiveBuffer}
                 onChange={(e) => setUseActiveBuffer(e.target.checked)}
-                className="accent-[var(--bx-signal)] rounded"
+                className="accent-indigo-500 rounded"
               />
               <span>Use active editor file</span>
             </label>
@@ -234,10 +240,10 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
             <button
               type="button"
               onClick={() => setShowPolicy((prev) => !prev)}
-              className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
+              className={`h-8 px-2.5 rounded-md border text-xs font-medium transition-colors ${
                 showPolicy
-                  ? "bg-[var(--bx-well)] border-[var(--bx-signal)]/40 text-[var(--bx-ink)]"
-                  : "bg-[var(--bx-well)] border-[var(--bx-border)] text-[var(--bx-muted)] hover:text-[var(--bx-ink)]"
+                  ? "bg-indigo-500/15 border-indigo-500/40 text-zinc-100"
+                  : "bg-[#070709] border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
               }`}
             >
               {showPolicy ? "Hide .baselinex.yml" : "Inline .baselinex.yml"}
@@ -246,7 +252,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
             <button
               type="submit"
               disabled={isRunning}
-              className="ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[#0B0D10] transition"
+              className="ml-auto h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
             >
               {isRunning ? (
                 <>
@@ -264,7 +270,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
 
           {showPolicy && (
             <div className="space-y-1">
-              <label htmlFor="bx-pr-policy" className="block text-[11px] font-mono text-[var(--bx-muted)]">
+              <label htmlFor="bx-pr-policy" className="block text-[11px] font-mono text-zinc-400">
                 Inline Policy-as-Code (.baselinex.yml)
               </label>
               <textarea
@@ -273,7 +279,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 onChange={(e) => setPolicyYaml(e.target.value)}
                 rows={4}
                 spellCheck={false}
-                className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] p-2.5 font-mono text-xs text-[var(--bx-ink)] focus:outline-none"
+                className="w-full rounded-md bg-[#070709] border border-white/[0.08] focus:border-indigo-500 p-2.5 font-mono text-xs text-zinc-100 focus:outline-none"
               />
             </div>
           )}
@@ -281,42 +287,41 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-md bg-[var(--bx-fail)]/10 border border-[var(--bx-fail)]/35 px-3 py-2 text-xs text-rose-200 flex items-center gap-2"
+              className="rounded-md bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-200 flex items-center gap-2"
             >
-              <ShieldAlert className="w-4 h-4 text-[var(--bx-fail)] shrink-0" />
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {summary && (
-            <div className="space-y-2.5 pt-1 border-t border-[var(--bx-border)]">
+            <div className="space-y-2.5 pt-2.5 border-t border-white/[0.08]">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--bx-muted)]">
-                  <span className="text-[var(--bx-ink)] font-semibold">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-400">
+                  <span className="text-zinc-100 font-semibold">
                     {summary.repo} #{summary.pr_number}
                   </span>
                   {summary.head_sha && (
-                    <span className="px-1.5 py-0.5 rounded bg-[var(--bx-well)] border border-[var(--bx-border)]">
+                    <span className="px-1.5 py-0.5 rounded bg-[#070709] border border-white/[0.08]">
                       {summary.head_sha.slice(0, 7)}
                     </span>
                   )}
-                  <span className="px-1.5 py-0.5 rounded bg-[var(--bx-well)] border border-[var(--bx-border)]">
+                  <span className="px-1.5 py-0.5 rounded bg-[#070709] border border-white/[0.08]">
                     {summary.org_id}/{summary.workspace_id}
                   </span>
-                  <span className="tabular-nums">
-                    checked={summary.checked_files} passed={summary.passed_count} failed=
-                    {summary.failed_count}
+                  <span className="tabular-nums text-zinc-500">
+                    checked={summary.checked_files} passed={summary.passed_count} failed={summary.failed_count}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2 text-[11px] font-mono">
                   <span
-                    className={`px-2 py-0.5 rounded border ${
+                    className={`px-2 py-0.5 rounded-md border ${
                       summary.check_run_status === "published"
-                        ? "bg-[var(--bx-pass)]/10 border-[var(--bx-pass)]/40 text-[var(--bx-pass)]"
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                         : summary.check_run_status === "failed"
-                        ? "bg-[var(--bx-fail)]/10 border-[var(--bx-fail)]/40 text-[var(--bx-fail)]"
-                        : "bg-[var(--bx-well)] border-[var(--bx-border)] text-[var(--bx-muted)]"
+                        ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
+                        : "bg-[#070709] border-white/[0.08] text-zinc-400"
                     }`}
                   >
                     {renderCheckRunLabel(summary)}
@@ -326,7 +331,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                       href={summary.check_run_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[var(--bx-signal)] hover:underline"
+                      className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300 hover:underline"
                     >
                       <span>View Check Run</span>
                       <ExternalLink className="w-3 h-3" />
@@ -336,21 +341,21 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
               </div>
 
               {summary.check_run_status === "failed" && summary.check_run_detail && (
-                <div className="rounded bg-[var(--bx-fail)]/10 border border-[var(--bx-fail)]/30 px-2.5 py-1.5 text-[11px] font-mono text-rose-200">
+                <div className="rounded-md bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-[11px] font-mono text-rose-200">
                   {summary.check_run_detail}
                 </div>
               )}
 
               {summary.policy_violations.length > 0 && (
-                <div className="rounded-md bg-[var(--bx-fail)]/10 border border-[var(--bx-fail)]/30 p-2.5 space-y-1">
+                <div className="rounded-md bg-rose-500/10 border border-rose-500/30 p-2.5 space-y-1">
                   <div className="text-[11px] font-semibold text-rose-200 flex items-center gap-1.5">
-                    <ShieldAlert className="w-3.5 h-3.5 text-[var(--bx-fail)]" />
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
                     <span>Policy Violations ({summary.policy_violations.length})</span>
                   </div>
                   <ul className="space-y-1 text-xs font-mono text-zinc-300">
                     {summary.policy_violations.map((v, idx) => (
                       <li key={`${v.file_path}-${v.rule}-${idx}`}>
-                        <span className="text-[var(--bx-signal)]">{v.file_path}</span> [{v.rule}]:{" "}
+                        <span className="text-indigo-300">{v.file_path}</span> [{v.rule}]:{" "}
                         {v.message}
                       </li>
                     ))}
@@ -363,14 +368,14 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                   {summary.results.map((item) => (
                     <div
                       key={`${item.file_path}-${item.run_id}`}
-                      className="rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-2 flex items-start justify-between gap-2"
+                      className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2 flex items-start justify-between gap-2"
                     >
                       <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-1.5 font-mono text-xs text-[var(--bx-ink)] truncate">
-                          <FileCode2 className="w-3.5 h-3.5 text-[var(--bx-signal)] shrink-0" />
+                        <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-100 truncate">
+                          <FileCode2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                           <span className="truncate">{item.file_path}</span>
                         </div>
-                        <div className="font-mono text-[11px] text-[var(--bx-muted)]">
+                        <div className="font-mono text-[11px] text-zinc-500">
                           {item.target_runtime} | run={item.run_id}
                         </div>
                         {item.detail && (
@@ -382,8 +387,8 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                         <span
                           className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
                             item.passed
-                              ? "bg-[var(--bx-pass)]/10 border-[var(--bx-pass)]/40 text-[var(--bx-pass)]"
-                              : "bg-[var(--bx-fail)]/10 border-[var(--bx-fail)]/40 text-[var(--bx-fail)]"
+                              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                              : "bg-rose-500/10 border-rose-500/30 text-rose-400"
                           }`}
                         >
                           {item.passed ? (
@@ -393,7 +398,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                           )}
                           <span>{item.status}</span>
                         </span>
-                        <span className="text-[var(--bx-muted)]">
+                        <span className="text-zinc-500">
                           policy={item.policy_passed ? "PASS" : `FAIL(${item.violations.length})`}
                         </span>
                       </div>
@@ -401,7 +406,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                   ))}
                 </div>
               ) : (
-                <p className="text-xs font-mono text-[var(--bx-muted)]">
+                <p className="text-xs font-mono text-zinc-500">
                   No supported .py, .js, .ts, or .sql files were found on this PR.
                 </p>
               )}

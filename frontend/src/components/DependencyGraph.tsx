@@ -62,11 +62,11 @@ function nodePalette(status: BatchNodeStatus): {
       };
     case "SELF_HEALED":
       return {
-        fill: "rgba(245, 158, 11, 0.14)",
-        stroke: "#f59e0b",
-        badgeText: "#fcd34d",
+        fill: "rgba(99, 102, 241, 0.12)",
+        stroke: "#6366f1",
+        badgeText: "#a5b4fc",
         label: "Self-healed",
-        accent: "#f59e0b",
+        accent: "#6366f1",
       };
     case "PARITY_FAILED":
       return {
@@ -417,7 +417,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                     x={x + NODE_W - 9}
                     y={y + 42}
                     textAnchor="end"
-                    fill={entry.risk_score > 0 ? "#fcd34d" : "#a1a1aa"}
+                    fill={entry.risk_score > 0 ? "#a5b4fc" : "#a1a1aa"}
                     fontSize="10"
                     fontFamily="IBM Plex Mono, monospace"
                   >
@@ -440,11 +440,11 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
           <Loader2 className="w-2.5 h-2.5" />
           <span>Verifying</span>
         </span>
-        <span className="inline-flex items-center gap-1 text-emerald-300">
+        <span className="inline-flex items-center gap-1 text-emerald-400">
           <CheckCircle2 className="w-2.5 h-2.5" />
           <span>Verified</span>
         </span>
-        <span className="inline-flex items-center gap-1 text-amber-300">
+        <span className="inline-flex items-center gap-1 text-indigo-400">
           <Check className="w-2.5 h-2.5" />
           <span>Self-healed</span>
         </span>

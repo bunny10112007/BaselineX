@@ -106,8 +106,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               <div
                 className={`whitespace-pre-wrap break-words pl-2 border-l ${
                   item.blocked
-                    ? "border-[var(--bx-signal)] text-amber-300 flex items-start gap-1.5"
-                    : "border-[var(--bx-fail)] text-rose-300"
+                    ? "border-indigo-500/50 text-indigo-300 flex items-start gap-1.5"
+                    : "border-rose-500/50 text-rose-400"
                 }`}
               >
                 {item.blocked && <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />}

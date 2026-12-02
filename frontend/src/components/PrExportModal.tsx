@@ -322,7 +322,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="w-full max-w-2xl rounded-lg bg-[var(--bx-panel)] border border-[var(--bx-border)] shadow-2xl flex flex-col overflow-hidden max-h-[90vh]">
+      <div className="w-full max-w-2xl rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden max-h-[90vh]">
         {/* Modal Header */}
         <div className="px-4 py-3 border-b border-[var(--bx-border)] flex items-center justify-between gap-3 bg-[var(--bx-canvas)] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -433,7 +433,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                     <button
                       type="button"
                       onClick={handleDownloadPatch}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
+                      className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-xs font-medium text-white transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download .patch</span>
