@@ -22,6 +22,7 @@ import type {
   RoiEstimateResponse,
 } from "../types/modernize";
 import { apiFetch } from "../types/workspace";
+import { LlmUsagePanel } from "./LlmUsagePanel";
 
 type StatusFilter = "ALL" | "VERIFIED_PARITY" | "PARITY_FAILED" | "CITATION_ERROR";
 type InspectMode = "diff" | "json";
@@ -326,6 +327,9 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
           <Gauge className="w-5 h-5 text-[var(--bx-signal)] shrink-0" />
         </div>
       </section>
+
+      {/* Usage Metering & BYO-LLM Provider Controls */}
+      <LlmUsagePanel workspaceScopeKey={workspaceScopeKey} />
 
       {/* Filter Bar + Table + Diff/JSON Inspector */}
       <div className="bx-audit-detail gap-3 flex-1 min-h-[340px]">

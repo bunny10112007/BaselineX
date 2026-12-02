@@ -6,6 +6,7 @@ import { ModernizerWorkspace } from "./components/ModernizerWorkspace";
 import { TerminalPane } from "./components/TerminalPane";
 import { WorkspaceBar } from "./components/WorkspaceBar";
 import {
+  WORKSPACE_CHANGE_EVENT,
   apiFetch,
   getDefaultWorkspaceConfig,
   loadWorkspaceConfig,
@@ -40,6 +41,14 @@ export function App() {
   const [isRunningCmd, setIsRunningCmd] = useState(false);
 
   const isResizingRef = useRef(false);
+
+  useEffect(() => {
+    const syncWorkspace = () => {
+      setWorkspaceConfig(loadWorkspaceConfig());
+    };
+    window.addEventListener(WORKSPACE_CHANGE_EVENT, syncWorkspace);
+    return () => window.removeEventListener(WORKSPACE_CHANGE_EVENT, syncWorkspace);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
