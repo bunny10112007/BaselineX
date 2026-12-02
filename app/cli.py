@@ -104,10 +104,15 @@ async def _verify_scanned_repo(
     failed_count = 0
     reports_payload: list[dict[str, object]] = []
 
+    _lang_runtime_map = {
+        "python": "Python 3.12",
+        "javascript": "Node 22 + TypeScript",
+        "java": "java21",
+        "csharp": "dotnet8",
+    }
+
     for idx, entry in enumerate(scan_result.files, start=1):
-        target_runtime = (
-            "Node 22 + TypeScript" if entry.language == "javascript" else "Python 3.12"
-        )
+        target_runtime = _lang_runtime_map.get(entry.language, "Python 3.12")
         run_id = uuid.uuid4().hex[:12]
         try:
             report = await modernize_and_verify_module(
@@ -253,7 +258,7 @@ def _run_scan(args: argparse.Namespace) -> int:
 
     scan_result = scan_directory_sync(target_dir, max_files=args.max_files)
     if scan_result.total_files == 0:
-        print(f"No .py or .js source files found under {target_dir}")
+        print(f"No .py, .js, .java, or .cs source files found under {target_dir}")
         if args.json_out:
             _write_json_output(
                 args.json_out,

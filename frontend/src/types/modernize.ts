@@ -180,7 +180,7 @@ export interface ApplyPatchResponse {
 
 export interface RepoFileEntry {
   relative_path: string;
-  language: "python" | "javascript";
+  language: "python" | "javascript" | "java" | "csharp";
   line_count: number;
   imports: string[];
   dependencies: string[];
@@ -353,4 +353,89 @@ export interface UsageSummaryResponse {
   unlimited: boolean;
   updated_at: string;
   workspaces: WorkspaceUsageEntry[];
+}
+
+export type SecurityPatchEcosystem = "npm" | "PyPI" | "Packagist" | "Maven";
+export type SecuritySeverity = "CRITICAL" | "HIGH" | "MODERATE" | "LOW";
+
+export interface AdvisoryVulnerability {
+  advisory_id: string;
+  aliases: string[];
+  ecosystem: SecurityPatchEcosystem;
+  package_name: string;
+  current_version: string;
+  fixed_version: string | null;
+  severity: SecuritySeverity;
+  summary: string;
+  cache_hit: boolean;
+  source: "osv_live" | "sqlite_cache" | "offline_catalog";
+}
+
+export interface ManifestPatchResult {
+  manifest_path: string;
+  ecosystem: SecurityPatchEcosystem;
+  dependencies_scanned: number;
+  vulnerabilities: AdvisoryVulnerability[];
+  severity_counts: Record<string, number>;
+  original_content: string;
+  patched_content: string;
+  unified_diff: string;
+  patched_count: number;
+}
+
+export interface CodeSinkFix {
+  file_path: string;
+  rule_id: string;
+  attack_class: string;
+  severity: SecuritySeverity;
+  line: number;
+  description: string;
+}
+
+export interface CodePatchResult {
+  file_path: string;
+  language: string;
+  findings: CodeSinkFix[];
+  original_content: string;
+  patched_content: string;
+  unified_diff: string;
+  parity_verified: boolean | null;
+  parity_status: string;
+  run_id: string | null;
+}
+
+export interface SecurityScanResponse {
+  org_id: string;
+  workspace_id: string;
+  actor: string;
+  scanned_files: number;
+  dependencies_count: number;
+  vulnerabilities_count: number;
+  code_sinks_count: number;
+  severity_counts: Record<string, number>;
+  cache_hits: number;
+  offline_fallback: boolean;
+  manifest_results: ManifestPatchResult[];
+  code_results: CodePatchResult[];
+  combined_diff: string;
+}
+
+export interface SecurityAutoPatchResponse {
+  org_id: string;
+  workspace_id: string;
+  actor: string;
+  scanned_files: number;
+  dependencies_count: number;
+  vulnerabilities_count: number;
+  patched_dependencies_count: number;
+  code_fixes_count: number;
+  verified_code_files: number;
+  failed_code_files: number;
+  severity_counts: Record<string, number>;
+  cache_hits: number;
+  offline_fallback: boolean;
+  manifest_results: ManifestPatchResult[];
+  code_results: CodePatchResult[];
+  patched_files: Record<string, string>;
+  combined_diff: string;
 }

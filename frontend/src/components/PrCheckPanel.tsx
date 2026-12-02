@@ -407,7 +407,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 </div>
               ) : (
                 <p className="text-xs font-mono text-zinc-500">
-                  No supported .py, .js, .ts, or .sql files were found on this PR.
+                  No supported .py, .js, .ts, .sql, .java, or .cs files were found on this PR.
                 </p>
               )}
             </div>

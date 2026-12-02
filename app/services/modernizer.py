@@ -30,6 +30,17 @@ from app.services.security_gate import (
     scrub_text_of_secrets,
     truncate_output,
 )
+from app.services.enterprise_modernizer import (
+    SAMPLE_LEGACY_CSHARP_CODE,
+    SAMPLE_LEGACY_CSHARP_FILE,
+    SAMPLE_LEGACY_JAVA_CODE,
+    SAMPLE_LEGACY_JAVA_FILE,
+    build_offline_enterprise_modernization,
+    execute_enterprise_parity_sync,
+    is_dotnet_target,
+    is_enterprise_target,
+    is_java_target,
+)
 from app.services.sql_modernizer import (
     SAMPLE_LEGACY_SQL_CODE,
     SAMPLE_LEGACY_SQL_FILE,
@@ -241,6 +252,24 @@ def _validate_runtime_extension_match(file_path: str, target_runtime: str) -> No
     wants_js = "node" in rt or "typescript" in rt or "javascript" in rt
     wants_py = "python" in rt
     wants_sql = "postgres" in rt or rt == "sql"
+    wants_java = is_java_target("", target_runtime)
+    wants_dotnet = is_dotnet_target("", target_runtime)
+
+    if wants_java and suffix in {".py", ".js", ".cjs", ".mjs", ".ts", ".mts", ".sql", ".cs"}:
+        raise ModernizerServiceError(
+            422,
+            f"Target runtime '{target_runtime}' is incompatible with '{file_path}'.",
+        )
+    if wants_dotnet and suffix in {".py", ".js", ".cjs", ".mjs", ".ts", ".mts", ".sql", ".java"}:
+        raise ModernizerServiceError(
+            422,
+            f"Target runtime '{target_runtime}' is incompatible with '{file_path}'.",
+        )
+    if (wants_sql or wants_js or wants_py) and suffix in {".java", ".cs"}:
+        raise ModernizerServiceError(
+            422,
+            f"Target runtime '{target_runtime}' is incompatible with '{file_path}'.",
+        )
     if wants_sql and suffix in {".py", ".js", ".cjs", ".mjs", ".ts", ".mts"}:
         raise ModernizerServiceError(
             422,
@@ -497,6 +526,15 @@ def _offline_deterministic_plan(
     self_heal_feedback: str | None = None,
 ) -> ModernizationPlan:
     """Deterministic fallback plan when GEMINI_API_KEY is unset."""
+    if is_enterprise_target(file_path, target_runtime):
+        return ModernizationPlan.model_validate(
+            build_offline_enterprise_modernization(
+                file_path,
+                legacy_code,
+                target_runtime=target_runtime,
+                self_heal_feedback=self_heal_feedback,
+            )
+        )
     if is_sql_target(file_path, target_runtime):
         return ModernizationPlan.model_validate(
             build_offline_sql_modernization(file_path, legacy_code)
@@ -677,10 +715,21 @@ def _build_modernization_prompts(
     target_runtime: str,
     self_heal_feedback: str | None = None,
 ) -> tuple[str, str]:
+    is_java = is_java_target(file_path, target_runtime)
+    is_dotnet = is_dotnet_target(file_path, target_runtime)
     is_sql = is_sql_target(file_path, target_runtime)
     is_js = _is_javascript_target(file_path, target_runtime)
     lang_guidance = (
-        "Target is PostgreSQL 16 ANSI SQL. Convert legacy backtick identifiers, IFNULL, comma joins, DATETIME(), "
+        "Target is Java 21 (LTS). Migrate java.util.Date/SimpleDateFormat to java.time (LocalDate, Instant, "
+        "DateTimeFormatter), raw Vector/Hashtable to typed List/Map generics, verbose POJOs/anonymous comparators/legacy "
+        "switch statements to Java 21 records, lambdas/Comparator.comparing, and switch expressions while preserving "
+        "the primary class entrypoint and exact System.out stdout."
+        if is_java
+        else "Target is .NET 8 (C# 12). Migrate ArrayList/Hashtable to typed List<T>/Dictionary<K, V>, legacy "
+        "WebClient/HttpWebRequest to HttpClient, synchronous .Result/.Wait() calls to async/await, and block-scoped "
+        "namespaces to file-scoped namespaces while preserving exact Console stdout."
+        if is_dotnet
+        else "Target is PostgreSQL 16 ANSI SQL. Convert legacy backtick identifiers, IFNULL, comma joins, DATETIME(), "
         "and correlated subqueries into modern PostgreSQL 16 SQL with CTEs, COALESCE(), explicit INNER/LEFT JOINs, "
         "and CAST(... AS TIMESTAMP) while preserving exact result-set rows and column aliases."
         if is_sql
@@ -1216,6 +1265,46 @@ def _execute_sql_parity_sync(
     )
 
 
+def _execute_java_parity_sync(
+    legacy_code: str,
+    modernized_code: str,
+    test_code: str = "",
+    file_path: str = "LegacyLedgerService.java",
+    repo_files: dict[str, str] | None = None,
+) -> ParityCheckResult:
+    """Execute Java 8 vs Java 21 parity harness with graceful missing-toolchain fallback."""
+    return ParityCheckResult.model_validate(
+        execute_enterprise_parity_sync(
+            legacy_code,
+            modernized_code,
+            test_code,
+            file_path=file_path,
+            repo_files=repo_files,
+            target_runtime="java21",
+        )
+    )
+
+
+def _execute_dotnet_parity_sync(
+    legacy_code: str,
+    modernized_code: str,
+    test_code: str = "",
+    file_path: str = "LegacyTaxService.cs",
+    repo_files: dict[str, str] | None = None,
+) -> ParityCheckResult:
+    """Execute .NET Framework vs .NET 8 parity harness with graceful missing-toolchain fallback."""
+    return ParityCheckResult.model_validate(
+        execute_enterprise_parity_sync(
+            legacy_code,
+            modernized_code,
+            test_code,
+            file_path=file_path,
+            repo_files=repo_files,
+            target_runtime="dotnet8",
+        )
+    )
+
+
 def _format_stdout_diff(baseline_stdout: str, modernized_stdout: str) -> str:
     if baseline_stdout == modernized_stdout:
         return "Exact stdout match."
@@ -1241,11 +1330,21 @@ def _build_self_heal_feedback(parity: ParityCheckResult, prior_code: str) -> str
     )
 
 
-def build_golden_test_filename(file_path: str, is_js: bool) -> str:
+def build_golden_test_filename(
+    file_path: str,
+    is_js: bool,
+    *,
+    is_java: bool = False,
+    is_dotnet: bool = False,
+) -> str:
     """Return canonical standalone golden test path under tests/."""
     normalized = file_path.strip().replace("\\", "/") or "module.py"
     raw_stem = PurePosixPath(normalized).stem
     safe_stem = re.sub(r"[^A-Za-z0-9_]+", "_", raw_stem).strip("_") or "module"
+    if is_java:
+        return f"tests/{safe_stem}ParityTest.java"
+    if is_dotnet:
+        return f"tests/{safe_stem}ParityTests.cs"
     if is_js:
         return f"tests/{safe_stem}.parity.test.mjs"
     return f"tests/test_{safe_stem}_parity.py"
@@ -1257,10 +1356,29 @@ def build_golden_test_code(
     parity: ParityCheckResult,
     is_js: bool,
     is_sql: bool = False,
+    *,
+    is_java: bool = False,
+    is_dotnet: bool = False,
 ) -> str:
-    """Build a standalone runnable pytest or node --test characterization suite."""
+    """Build a standalone runnable characterization/golden test suite for the target runtime."""
     normalized = file_path.strip().replace("\\", "/") or "module.py"
     suite_body = characterization_tests.strip()
+
+    if is_java:
+        body_block = suite_body or "// No custom Java characterization body generated"
+        return (
+            f"// Standalone Java 21 golden parity verification suite for {normalized}\n"
+            f"// Verified stdout contract: {parity.baseline_stdout!r}\n"
+            f"{body_block}\n"
+        )
+
+    if is_dotnet:
+        body_block = suite_body or "// No custom .NET 8 characterization body generated"
+        return (
+            f"// Standalone .NET 8 golden parity verification suite for {normalized}\n"
+            f"// Verified stdout contract: {parity.baseline_stdout!r}\n"
+            f"{body_block}\n"
+        )
 
     if is_sql:
         return (
@@ -1542,9 +1660,15 @@ async def modernize_and_verify_module(
     numbered_source, line_count = number_source_lines(redacted_source)
     is_js = _is_javascript_target(normalized_path, target_runtime)
     is_sql = is_sql_target(normalized_path, target_runtime)
+    is_java = is_java_target(normalized_path, target_runtime)
+    is_dotnet = is_dotnet_target(normalized_path, target_runtime)
     parity_runner = (
         _execute_sql_parity_sync
         if is_sql
+        else _execute_java_parity_sync
+        if is_java
+        else _execute_dotnet_parity_sync
+        if is_dotnet
         else _execute_node_parity_sync
         if is_js
         else _execute_python_parity_sync
@@ -1616,6 +1740,8 @@ async def modernize_and_verify_module(
             if (
                 not is_js
                 and not is_sql
+                and not is_java
+                and not is_dotnet
                 and not parity.parity_verified
                 and parity.baseline_exit_code != 124
                 and parity.modernized_exit_code != 124
@@ -1669,6 +1795,8 @@ async def modernize_and_verify_module(
             if (
                 not is_js
                 and not is_sql
+                and not is_java
+                and not is_dotnet
                 and parity.baseline_exit_code != 124
                 and parity.modernized_exit_code != 124
             ):
@@ -1697,6 +1825,10 @@ async def modernize_and_verify_module(
                 scrub_text_of_secrets(note, response_scrub_map, normalized_path)
                 for note in plan.migration_notes
             ]
+            if (is_java or is_dotnet) and parity.test_output:
+                mode_note = parity.test_output.splitlines()[0].strip()
+                if mode_note and not any(mode_note in existing for existing in safe_notes):
+                    safe_notes.append(mode_note)
             safe_cites = [
                 c.model_copy(update={"finding": scrub_text_of_secrets(c.finding, response_scrub_map, normalized_path)})
                 for c in valid_cites
@@ -1719,11 +1851,27 @@ async def modernize_and_verify_module(
                 else "PARITY_FAILED"
             )
             scorecard = compute_quality_scorecard(
-                redacted_source, safe_modernized, is_js=is_js, is_sql=is_sql
+                redacted_source,
+                safe_modernized,
+                is_js=is_js,
+                is_sql=is_sql,
+                is_java=is_java,
+                is_dotnet=is_dotnet,
             )
-            golden_filename = build_golden_test_filename(normalized_path, is_js=is_js)
+            golden_filename = build_golden_test_filename(
+                normalized_path,
+                is_js=is_js,
+                is_java=is_java,
+                is_dotnet=is_dotnet,
+            )
             golden_code = build_golden_test_code(
-                normalized_path, safe_tests, parity, is_js=is_js, is_sql=is_sql
+                normalized_path,
+                safe_tests,
+                parity,
+                is_js=is_js,
+                is_sql=is_sql,
+                is_java=is_java,
+                is_dotnet=is_dotnet,
             )
 
             report = ModernizationReport(

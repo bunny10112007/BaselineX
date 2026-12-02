@@ -53,6 +53,8 @@ SUPPORTED_EXTENSION_RUNTIMES: dict[str, str] = {
     ".js": "Node 22 + TypeScript",
     ".ts": "Node 22 + TypeScript",
     ".sql": "PostgreSQL 16",
+    ".java": "java21",
+    ".cs": "dotnet8",
 }
 
 

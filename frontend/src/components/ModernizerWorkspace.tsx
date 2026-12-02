@@ -52,7 +52,27 @@ interface ModernizerWorkspaceProps {
 
 type OutputTab = "diff" | "modernized" | "tests" | "trace";
 type SourceMode = "inspect" | "edit";
-type SampleLang = "py" | "js" | "sql";
+type SampleLang = "py" | "js" | "sql" | "java" | "cs";
+
+const SAMPLE_BUTTONS: ReadonlyArray<{
+  lang: SampleLang;
+  label: string;
+  icon: typeof Code2;
+  accent?: boolean;
+}> = [
+  { lang: "py", label: "Python Legacy Payroll", icon: Code2, accent: true },
+  { lang: "js", label: "JS Legacy Invoice", icon: Code2 },
+  { lang: "sql", label: "SQL Legacy Billing", icon: Database },
+  { lang: "java", label: "Java 8 Legacy Ledger", icon: Braces },
+  { lang: "cs", label: ".NET Legacy Tax Service", icon: Cpu },
+];
+
+function runtimeForRepoEntry(entry: RepoFileEntry): string {
+  if (entry.language === "javascript") return "Node 22 + TypeScript";
+  if (entry.language === "java") return "java21";
+  if (entry.language === "csharp") return "dotnet8";
+  return "Python 3.12";
+}
 
 const DEFAULT_POLICY_YAML = `# BaseLineX Policy-as-Code Gate (.baselinex.yml)
 max_complexity_increase_pct: 0.0
@@ -377,7 +397,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     activeRepoPathRef.current = entry.relative_path;
     setFilePath(entry.relative_path);
     setLegacyCode(entry.source_code);
-    setTargetRuntime(entry.language === "javascript" ? "Node 22 + TypeScript" : "Python 3.12");
+    setTargetRuntime(runtimeForRepoEntry(entry));
     setSourceMode("inspect");
 
     const cachedReport = (reportsOverride ?? batchReports)[entry.relative_path] ?? null;
@@ -529,8 +549,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
           files: repoScan.files.map((entry) => ({
             relative_path: entry.relative_path,
             source_code: entry.source_code,
-            target_runtime:
-              entry.language === "javascript" ? "Node 22 + TypeScript" : "Python 3.12",
+            target_runtime: runtimeForRepoEntry(entry),
           })),
           stop_on_failure: true,
           repo_files: repoFilesMap,
@@ -758,6 +777,8 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
             <option value="Python 3.13">Python 3.13</option>
             <option value="Node 22 + TypeScript">Node 22 + TypeScript</option>
             <option value="PostgreSQL 16">PostgreSQL 16</option>
+            <option value="java21">Java 21 (java21)</option>
+            <option value="dotnet8">.NET 8 (dotnet8)</option>
           </select>
         </div>
 
@@ -897,57 +918,35 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                 <span className="text-[11px] font-mono text-zinc-500 whitespace-nowrap mr-0.5">
                   Samples:
                 </span>
-                <button
-                  type="button"
-                  disabled={isLoadingSample || isRunning}
-                  onClick={() => void loadSampleModule("py")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
-                    sampleLang === "py" && canInspect
-                      ? "bg-[#111114] border-white/[0.15] text-zinc-100"
-                      : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
-                  }`}
-                >
-                  {isLoadingSample && sampleLang === "py" ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400 shrink-0" />
-                  ) : (
-                    <Code2 className="w-3 h-3 text-indigo-400 shrink-0" />
-                  )}
-                  <span>Python Legacy Payroll</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isLoadingSample || isRunning}
-                  onClick={() => void loadSampleModule("js")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
-                    sampleLang === "js" && canInspect
-                      ? "bg-[#111114] border-white/[0.15] text-zinc-100"
-                      : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
-                  }`}
-                >
-                  {isLoadingSample && sampleLang === "js" ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400 shrink-0" />
-                  ) : (
-                    <Code2 className="w-3 h-3 text-zinc-400 shrink-0" />
-                  )}
-                  <span>JS Legacy Invoice</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isLoadingSample || isRunning}
-                  onClick={() => void loadSampleModule("sql")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
-                    sampleLang === "sql" && canInspect
-                      ? "bg-[#111114] border-white/[0.15] text-zinc-100"
-                      : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
-                  }`}
-                >
-                  {isLoadingSample && sampleLang === "sql" ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400 shrink-0" />
-                  ) : (
-                    <Database className="w-3 h-3 text-zinc-400 shrink-0" />
-                  )}
-                  <span>SQL Legacy Billing</span>
-                </button>
+                {SAMPLE_BUTTONS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = sampleLang === item.lang && canInspect;
+                  const isSpinning = isLoadingSample && sampleLang === item.lang;
+                  return (
+                    <button
+                      key={item.lang}
+                      type="button"
+                      disabled={isLoadingSample || isRunning}
+                      onClick={() => void loadSampleModule(item.lang)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
+                        isActive
+                          ? "bg-[#111114] border-white/[0.15] text-zinc-100"
+                          : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
+                      }`}
+                    >
+                      {isSpinning ? (
+                        <Loader2 className="w-3 h-3 animate-spin text-indigo-400 shrink-0" />
+                      ) : (
+                        <Icon
+                          className={`w-3 h-3 shrink-0 ${
+                            item.accent || isActive ? "text-indigo-400" : "text-zinc-400"
+                          }`}
+                        />
+                      )}
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -973,7 +972,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                 if (selectedCitation) setSelectedCitation(null);
                 if (applyStatus) setApplyStatus(null);
               }}
-              placeholder="Paste legacy Python, JavaScript, or SQL code here, or load a sample module above."
+              placeholder="Paste legacy Python, JavaScript, SQL, Java, or C#/.NET code here, or load a sample module above."
               className="flex-1 min-h-0 w-full bg-[#070709] p-3.5 font-mono text-xs leading-6 text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none"
               spellCheck={false}
               aria-label="Legacy source editor"

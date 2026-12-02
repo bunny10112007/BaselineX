@@ -23,10 +23,11 @@ import type {
 } from "../types/modernize";
 import { apiFetch } from "../types/workspace";
 import { LlmUsagePanel } from "./LlmUsagePanel";
+import { SecurityPatchPanel } from "./SecurityPatchPanel";
 
 type StatusFilter = "ALL" | "VERIFIED_PARITY" | "PARITY_FAILED" | "CITATION_ERROR";
 type InspectMode = "diff" | "json";
-type AuditSubTab = "ledger" | "usage";
+type AuditSubTab = "ledger" | "usage" | "security";
 
 interface AuditDashboardProps {
   workspaceScopeKey?: string;
@@ -199,6 +200,19 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
             >
               Usage &amp; BYO-LLM
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === "security"}
+              onClick={() => setSubTab("security")}
+              className={`h-7 px-3 rounded text-xs font-medium transition-colors ${
+                subTab === "security"
+                  ? "bg-white/[0.08] text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Security Patch
+            </button>
           </div>
         </div>
 
@@ -227,6 +241,8 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
 
       {subTab === "usage" ? (
         <LlmUsagePanel workspaceScopeKey={workspaceScopeKey} />
+      ) : subTab === "security" ? (
+        <SecurityPatchPanel workspaceScopeKey={workspaceScopeKey} />
       ) : (
         <>
           {errorMsg && (

@@ -159,6 +159,21 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_usage_tenant_period ON tenant_usage_monthly (org_id, workspace_id, period DESC)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS security_advisory_cache (
+                    ecosystem TEXT NOT NULL,
+                    package_name TEXT NOT NULL,
+                    package_version TEXT NOT NULL,
+                    advisories_json TEXT NOT NULL,
+                    fetched_at_epoch REAL NOT NULL,
+                    PRIMARY KEY (ecosystem, package_name, package_version)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sec_cache_fetched ON security_advisory_cache (fetched_at_epoch DESC)"
+            )
         yield conn
 
 
