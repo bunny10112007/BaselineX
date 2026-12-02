@@ -1,0 +1,426 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import sqlite3
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import Request
+
+from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+from app.core.tenant import (
+    DEFAULT_WORKSPACE_ID,
+    validate_tenant_identifier,
+)
+
+SESSION_COOKIE_NAME = "baselinex_session"
+SESSION_HEADER_NAME = "X-BaseLineX-Session"
+
+_AUTH_REQUIRED_ENV = "BASELINEX_AUTH_REQUIRED"
+_ALLOW_SIGNUP_ENV = "BASELINEX_ALLOW_SIGNUP"
+_SESSION_TTL_HOURS_ENV = "BASELINEX_SESSION_TTL_HOURS"
+_DEFAULT_SESSION_TTL_HOURS = 168
+
+_SCRYPT_N = 16384
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SCRYPT_DKLEN = 64
+_SCRYPT_SALT_BYTES = 16
+_SCRYPT_MAXMEM = 32 * 1024 * 1024
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_NON_SLUG_CHARS_RE = re.compile(r"[^a-z0-9._-]+")
+_MULTI_DASH_RE = re.compile(r"-{2,}")
+_USER_PUBLIC_COLUMNS = "id, email, full_name, org_id, workspace_id, role, created_at"
+
+
+class EmailAlreadyExistsError(Exception):
+    """Raised when registering an email address that already exists."""
+
+
+@dataclass(frozen=True)
+class AuthUser:
+    """Public authenticated user representation without credential hashes."""
+
+    id: str
+    email: str
+    full_name: str
+    org_id: str
+    workspace_id: str
+    role: str
+    created_at: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "id": self.id,
+            "email": self.email,
+            "full_name": self.full_name,
+            "org_id": self.org_id,
+            "workspace_id": self.workspace_id,
+            "role": self.role,
+            "created_at": self.created_at,
+        }
+
+
+def _parse_bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    cleaned = raw.strip().lower()
+    if cleaned in {"1", "true", "yes", "on"}:
+        return True
+    if cleaned in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def is_auth_required() -> bool:
+    """Return True when BASELINEX_AUTH_REQUIRED requires login/session or API key."""
+    return _parse_bool_env(_AUTH_REQUIRED_ENV, default=False)
+
+
+def is_signup_allowed() -> bool:
+    """Return True when self-serve workspace registration is enabled."""
+    return _parse_bool_env(_ALLOW_SIGNUP_ENV, default=True)
+
+
+def get_session_ttl_hours() -> int:
+    """Return configured session TTL in hours (defaults to 168 / 7 days)."""
+    raw = (os.getenv(_SESSION_TTL_HOURS_ENV) or "").strip()
+    if not raw:
+        return _DEFAULT_SESSION_TTL_HOURS
+    try:
+        parsed = int(raw)
+    except ValueError:
+        return _DEFAULT_SESSION_TTL_HOURS
+    if parsed <= 0:
+        return _DEFAULT_SESSION_TTL_HOURS
+    return min(parsed, 8760)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _row_to_auth_user(row: sqlite3.Row) -> AuthUser:
+    return AuthUser(
+        id=str(row["id"]),
+        email=str(row["email"]),
+        full_name=str(row["full_name"]),
+        org_id=str(row["org_id"]),
+        workspace_id=str(row["workspace_id"]),
+        role=str(row["role"]),
+        created_at=str(row["created_at"]),
+    )
+
+
+def normalize_email(email: str) -> str:
+    """Normalize and validate an email address."""
+    cleaned = email.strip().lower()
+    if not cleaned or len(cleaned) > 254 or any(ord(ch) < 32 for ch in cleaned):
+        raise ValueError("A valid email address is required.")
+    if not _EMAIL_RE.match(cleaned):
+        raise ValueError("A valid email address is required.")
+    return cleaned
+
+
+def validate_password_strength(password: str) -> str:
+    """Validate minimum password length and avoid empty/oversized inputs."""
+    if not isinstance(password, str) or len(password) < 8:
+        raise ValueError("Password must be at least 8 characters long.")
+    if len(password) > 256:
+        raise ValueError("Password must not exceed 256 characters.")
+    return password
+
+
+def hash_password(password: str) -> str:
+    """Hash a password with stdlib hashlib.scrypt and a 16-byte random salt."""
+    salt = os.urandom(_SCRYPT_SALT_BYTES)
+    digest = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=_SCRYPT_N,
+        r=_SCRYPT_R,
+        p=_SCRYPT_P,
+        maxmem=_SCRYPT_MAXMEM,
+        dklen=_SCRYPT_DKLEN,
+    )
+    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Constant-time verification of a password against a stored scrypt hash."""
+    if not password or not stored_hash:
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 6 or parts[0] != "scrypt":
+        return False
+    try:
+        n = int(parts[1])
+        r = int(parts[2])
+        p = int(parts[3])
+        salt = bytes.fromhex(parts[4])
+        expected_digest = bytes.fromhex(parts[5])
+    except ValueError:
+        return False
+    if n <= 1 or r <= 0 or p <= 0 or not salt or not expected_digest:
+        return False
+    computed = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=n,
+        r=r,
+        p=p,
+        maxmem=_SCRYPT_MAXMEM,
+        dklen=len(expected_digest),
+    )
+    return hmac.compare_digest(computed, expected_digest)
+
+
+def hash_session_token(raw_token: str) -> str:
+    """Hash an opaque session token with SHA-256 before database lookup/storage."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def slugify_tenant_name(raw: str | None, *, fallback: str) -> str:
+    """Convert an arbitrary organization or workspace display name into a valid tenant slug."""
+    text = (raw or "").strip().lower()
+    if text:
+        slug = _NON_SLUG_CHARS_RE.sub("-", text)
+        slug = _MULTI_DASH_RE.sub("-", slug)
+        while ".." in slug:
+            slug = slug.replace("..", ".")
+        slug = slug.strip(".-_")
+        if slug and not slug[0].isalnum():
+            slug = f"t-{slug}".strip(".-_")
+        if len(slug) > 64:
+            slug = slug[:64].strip(".-_")
+        if slug:
+            return validate_tenant_identifier(slug, "tenant_slug")
+    return validate_tenant_identifier(fallback, "tenant_slug")
+
+
+def derive_signup_tenant_ids(
+    *,
+    email: str,
+    org_name: str | None = None,
+    workspace_name: str | None = None,
+) -> tuple[str, str]:
+    """Derive isolated tenant (org_id, workspace_id) slugs for a newly registered user."""
+    if org_name and org_name.strip():
+        org_id = slugify_tenant_name(org_name, fallback=f"org-{secrets.token_hex(4)}")
+    else:
+        local_part = email.split("@", 1)[0]
+        base = slugify_tenant_name(local_part, fallback="org")
+        suffix = secrets.token_hex(3)
+        trimmed = base[:56].strip(".-_") or "org"
+        org_id = validate_tenant_identifier(f"{trimmed}-{suffix}", "org_id")
+
+    if workspace_name and workspace_name.strip():
+        workspace_id = slugify_tenant_name(workspace_name, fallback=DEFAULT_WORKSPACE_ID)
+    else:
+        workspace_id = DEFAULT_WORKSPACE_ID
+    return org_id, workspace_id
+
+
+def create_session(user: AuthUser, ttl_hours: int | None = None) -> tuple[str, str]:
+    """Create a persisted opaque session and return (raw_token, expires_at_iso)."""
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hash_session_token(raw_token)
+    now = _utc_now()
+    effective_ttl = ttl_hours if (ttl_hours is not None and ttl_hours > 0) else get_session_ttl_hours()
+    expires_at = (now + timedelta(hours=effective_ttl)).isoformat()
+    created_at = now.isoformat()
+
+    db_path = _get_audit_db_path()
+    with _sqlite_session(db_path) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO user_sessions (
+                    token_hash, user_id, org_id, workspace_id, expires_at, revoked, created_at
+                ) VALUES (?, ?, ?, ?, ?, 0, ?)
+                """,
+                (token_hash, user.id, user.org_id, user.workspace_id, expires_at, created_at),
+            )
+    return raw_token, expires_at
+
+
+def register_user(
+    *,
+    email: str,
+    password: str,
+    full_name: str,
+    org_name: str | None = None,
+    workspace_name: str | None = None,
+) -> tuple[AuthUser, str, str]:
+    """Create a new user + tenant workspace and issue an initial session."""
+    normalized_email = normalize_email(email)
+    validated_password = validate_password_strength(password)
+    cleaned_name = full_name.strip()
+    if not cleaned_name:
+        raise ValueError("Full name must not be empty.")
+    if len(cleaned_name) > 120 or any(ord(ch) < 32 for ch in cleaned_name):
+        raise ValueError("Full name contains invalid characters or exceeds 120 chars.")
+
+    org_id, workspace_id = derive_signup_tenant_ids(
+        email=normalized_email,
+        org_name=org_name,
+        workspace_name=workspace_name,
+    )
+    user = AuthUser(
+        id=f"usr_{uuid.uuid4().hex[:16]}",
+        email=normalized_email,
+        full_name=cleaned_name,
+        org_id=org_id,
+        workspace_id=workspace_id,
+        role="owner",
+        created_at=_utc_now().isoformat(),
+    )
+    pwd_hash = hash_password(validated_password)
+
+    db_path = _get_audit_db_path()
+    try:
+        with _sqlite_session(db_path) as conn:
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO users (
+                        id, email, password_hash, full_name, org_id, workspace_id, role, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        user.id,
+                        user.email,
+                        pwd_hash,
+                        user.full_name,
+                        user.org_id,
+                        user.workspace_id,
+                        user.role,
+                        user.created_at,
+                    ),
+                )
+    except sqlite3.IntegrityError as exc:
+        raise EmailAlreadyExistsError("An account with this email already exists.") from exc
+
+    raw_token, expires_at = create_session(user)
+    return user, raw_token, expires_at
+
+
+def authenticate_user(*, email: str, password: str) -> tuple[AuthUser, str, str] | None:
+    """Verify credentials and issue a new opaque session when valid."""
+    try:
+        normalized_email = normalize_email(email)
+    except ValueError:
+        return None
+    if not password:
+        return None
+
+    db_path = _get_audit_db_path()
+    with _sqlite_session(db_path) as conn:
+        row = conn.execute(
+            f"SELECT {_USER_PUBLIC_COLUMNS}, password_hash FROM users WHERE email = ?",
+            (normalized_email,),
+        ).fetchone()
+    if row is None:
+        return None
+    if not verify_password(password, str(row["password_hash"])):
+        return None
+
+    user = _row_to_auth_user(row)
+    raw_token, expires_at = create_session(user)
+    return user, raw_token, expires_at
+
+
+def get_user_by_session_token(raw_token: str) -> AuthUser | None:
+    """Resolve an active, unrevoked, non-expired session token to an AuthUser."""
+    cleaned = (raw_token or "").strip()
+    if not cleaned:
+        return None
+    token_hash = hash_session_token(cleaned)
+    db_path = _get_audit_db_path()
+    with _sqlite_session(db_path) as conn:
+        row = conn.execute(
+            f"""
+            SELECT u.{_USER_PUBLIC_COLUMNS.replace(', ', ', u.')}, s.expires_at
+            FROM user_sessions AS s
+            JOIN users AS u ON u.id = s.user_id
+            WHERE s.token_hash = ? AND s.revoked = 0
+            LIMIT 1
+            """,
+            (token_hash,),
+        ).fetchone()
+    if row is None:
+        return None
+    try:
+        expires_at = datetime.fromisoformat(str(row["expires_at"]))
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    if expires_at <= _utc_now():
+        return None
+    return _row_to_auth_user(row)
+
+
+def revoke_session_token(raw_token: str | None) -> bool:
+    """Mark a session token hash revoked in SQLite; returns True if a row was updated."""
+    cleaned = (raw_token or "").strip()
+    if not cleaned:
+        return False
+    token_hash = hash_session_token(cleaned)
+    db_path = _get_audit_db_path()
+    with _sqlite_session(db_path) as conn:
+        with conn:
+            cur = conn.execute(
+                "UPDATE user_sessions SET revoked = 1 WHERE token_hash = ? AND revoked = 0",
+                (token_hash,),
+            )
+        return cur.rowcount > 0
+
+
+def extract_session_token_candidates(request: Request) -> list[str]:
+    """Collect candidate session tokens from header, cookie, and Bearer Authorization."""
+    candidates: list[str] = []
+    header_token = (request.headers.get(SESSION_HEADER_NAME) or "").strip()
+    if header_token:
+        candidates.append(header_token)
+
+    cookie_token = (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+    if cookie_token and cookie_token not in candidates:
+        candidates.append(cookie_token)
+
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    if auth_header:
+        parts = auth_header.split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            bearer_token = parts[1].strip()
+            if bearer_token and bearer_token not in candidates:
+                candidates.append(bearer_token)
+    return candidates
+
+
+def resolve_session_user_from_request(request: Request) -> AuthUser | None:
+    """Find the first active session user from a request's session header/cookie/bearer."""
+    for candidate in extract_session_token_candidates(request):
+        user = get_user_by_session_token(candidate)
+        if user is not None:
+            return user
+    return None
+
+
+def get_request_session_user(request: Request) -> AuthUser | None:
+    """Return cached or freshly resolved session AuthUser for the request."""
+    if getattr(request.state, "_session_checked", False):
+        cached: Any = getattr(request.state, "session_user", None)
+        return cached if isinstance(cached, AuthUser) else None
+    user = resolve_session_user_from_request(request)
+    request.state.session_user = user
+    request.state._session_checked = True
+    return user

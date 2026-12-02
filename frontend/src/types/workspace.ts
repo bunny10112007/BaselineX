@@ -12,13 +12,38 @@ export const DEFAULT_ORG_ID = "org_default";
 export const DEFAULT_WORKSPACE_ID = "ws_default";
 export const WORKSPACE_STORAGE_KEY = "baselinex.workspace.v1";
 export const WORKSPACE_CHANGE_EVENT = "baselinex:workspace-changed";
+export const AUTH_REQUIRED_EVENT = "baselinex:auth-required";
 
 export type LlmProviderType = "gemini" | "openai_compatible";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  org_id: string;
+  workspace_id: string;
+  role: string;
+  created_at: string;
+}
+
+export interface AuthStatusResponse {
+  authenticated: boolean;
+  auth_required: boolean;
+  allow_signup: boolean;
+  user: AuthUser | null;
+}
+
+export interface AuthLoginResponse {
+  user: AuthUser;
+  session_token: string;
+  expires_at: string;
+}
 
 export interface WorkspaceConfig {
   org_id: string;
   workspace_id: string;
   api_key: string;
+  session_token?: string;
   llm_provider?: LlmProviderType;
   llm_model?: string;
   llm_base_url?: string;
@@ -30,6 +55,7 @@ export function getDefaultWorkspaceConfig(): WorkspaceConfig {
     org_id: DEFAULT_ORG_ID,
     workspace_id: DEFAULT_WORKSPACE_ID,
     api_key: "",
+    session_token: "",
     llm_provider: "gemini",
     llm_model: "",
     llm_base_url: "",
@@ -57,6 +83,7 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
           ? parsed.workspace_id.trim()
           : DEFAULT_WORKSPACE_ID,
       api_key: typeof parsed.api_key === "string" ? parsed.api_key : "",
+      session_token: typeof parsed.session_token === "string" ? parsed.session_token : "",
       llm_provider:
         parsed.llm_provider === "openai_compatible" ? "openai_compatible" : "gemini",
       llm_model: typeof parsed.llm_model === "string" ? parsed.llm_model : "",
@@ -90,6 +117,10 @@ export function buildWorkspaceHeaders(
   if (trimmedKey) {
     headers.set("X-API-Key", trimmedKey);
   }
+  const sessionToken = (active.session_token ?? "").trim();
+  if (sessionToken) {
+    headers.set("X-BaseLineX-Session", sessionToken);
+  }
 
   const provider = active.llm_provider ?? "gemini";
   const llmModel = (active.llm_model ?? "").trim();
@@ -110,11 +141,27 @@ export function buildWorkspaceHeaders(
   return headers;
 }
 
-export function apiFetch(
+export async function apiFetch(
   input: RequestInfo | URL,
   init: RequestInit = {},
   config?: WorkspaceConfig
 ): Promise<Response> {
   const headers = buildWorkspaceHeaders(init.headers, config);
-  return fetch(input, { ...init, headers });
+  const response = await fetch(input, {
+    ...init,
+    credentials: init.credentials ?? "include",
+    headers,
+  });
+  if (response.status === 401 && typeof window !== "undefined") {
+    const urlText =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    if (!urlText.includes("/api/auth/")) {
+      window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+    }
+  }
+  return response;
 }

@@ -1,16 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
-import { BarChart3, Code2, Command, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, X } from "lucide-react";
+import { BarChart3, Code2, Command, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
 import { AuditDashboard } from "./components/AuditDashboard";
+import { AuthPage } from "./components/AuthPage";
 import { ModernizerWorkspace } from "./components/ModernizerWorkspace";
 import { TerminalPane } from "./components/TerminalPane";
 import { WorkspaceBar } from "./components/WorkspaceBar";
 import {
+  AUTH_REQUIRED_EVENT,
   WORKSPACE_CHANGE_EVENT,
   apiFetch,
+  buildWorkspaceHeaders,
   getDefaultWorkspaceConfig,
   loadWorkspaceConfig,
   saveWorkspaceConfig,
+  type AuthLoginResponse,
+  type AuthStatusResponse,
+  type AuthUser,
   type TerminalEntry,
   type WorkspaceConfig,
 } from "./types/workspace";
@@ -29,12 +35,17 @@ export function App() {
   const [terminalCwd, setTerminalCwd] = useState("workspace");
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [authEnabled, setAuthEnabled] = useState<boolean | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [allowSignup, setAllowSignup] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [showAuthGate, setShowAuthGate] = useState(false);
   const [workspaceConfig, setWorkspaceConfig] = useState<WorkspaceConfig>(() =>
     loadWorkspaceConfig()
   );
   const [workspaceScopeKey, setWorkspaceScopeKey] = useState(() => {
     const initial = loadWorkspaceConfig();
-    return `${initial.org_id}|${initial.workspace_id}|${initial.api_key}`;
+    return `${initial.org_id}|${initial.workspace_id}|${initial.api_key}|${initial.session_token ?? ""}`;
   });
   const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>([]);
   const [terminalDraft, setTerminalDraft] = useState("");
@@ -51,46 +62,219 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const onAuthRequired = () => {
+      setAuthUser(null);
+      setWorkspaceConfig((prev) => {
+        if (!prev.session_token) return prev;
+        const next = { ...prev, session_token: "" };
+        saveWorkspaceConfig(next);
+        return next;
+      });
+      setShowAuthGate(true);
+    };
+    window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       setWorkspaceScopeKey(
-        `${workspaceConfig.org_id.trim() || "org_default"}|${workspaceConfig.workspace_id.trim() || "ws_default"}|${workspaceConfig.api_key.trim()}`
+        `${workspaceConfig.org_id.trim() || "org_default"}|${workspaceConfig.workspace_id.trim() || "ws_default"}|${workspaceConfig.api_key.trim()}|${(workspaceConfig.session_token ?? "").trim()}`
       );
     }, 300);
     return () => window.clearTimeout(timer);
   }, [workspaceConfig]);
 
-  const handleWorkspaceChange = useCallback((next: WorkspaceConfig) => {
-    setWorkspaceConfig(next);
-    saveWorkspaceConfig(next);
-  }, []);
+  const handleWorkspaceChange = useCallback(
+    (next: WorkspaceConfig) => {
+      const normalized = authUser
+        ? {
+            ...next,
+            org_id: authUser.org_id,
+            workspace_id: authUser.workspace_id,
+          }
+        : next;
+      setWorkspaceConfig(normalized);
+      saveWorkspaceConfig(normalized);
+    },
+    [authUser]
+  );
 
   const handleWorkspaceReset = useCallback(() => {
     const defaults = getDefaultWorkspaceConfig();
-    setWorkspaceConfig(defaults);
-    saveWorkspaceConfig(defaults);
+    const next = authUser
+      ? {
+          ...defaults,
+          org_id: authUser.org_id,
+          workspace_id: authUser.workspace_id,
+          session_token: workspaceConfig.session_token ?? "",
+        }
+      : defaults;
+    setWorkspaceConfig(next);
+    saveWorkspaceConfig(next);
+  }, [authUser, workspaceConfig.session_token]);
+
+  const handleAuthSuccess = useCallback((auth: AuthLoginResponse) => {
+    setAuthUser(auth.user);
+    setShowAuthGate(false);
+    setWorkspaceConfig((prev) => {
+      const next: WorkspaceConfig = {
+        ...prev,
+        org_id: auth.user.org_id,
+        workspace_id: auth.user.workspace_id,
+        session_token: auth.session_token,
+      };
+      saveWorkspaceConfig(next);
+      return next;
+    });
   }, []);
 
-  // Sync real backend CWD and health status on initial load
+  const handleApiKeyAuth = useCallback(
+    (apiKey: string, orgId: string, workspaceId: string) => {
+      setAuthUser(null);
+      setShowAuthGate(false);
+      setWorkspaceConfig((prev) => {
+        const next: WorkspaceConfig = {
+          ...prev,
+          api_key: apiKey,
+          org_id: orgId,
+          workspace_id: workspaceId,
+          session_token: "",
+        };
+        saveWorkspaceConfig(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+        headers: buildWorkspaceHeaders(),
+      });
+    } catch {
+      // Clear local credentials even if network request fails
+    }
+    setAuthUser(null);
+    setWorkspaceConfig((prev) => {
+      const next: WorkspaceConfig = {
+        ...prev,
+        session_token: "",
+        api_key: "",
+      };
+      saveWorkspaceConfig(next);
+      return next;
+    });
+    if (authRequired || authEnabled) {
+      setShowAuthGate(true);
+    }
+  }, [authEnabled, authRequired]);
+
+  // Sync real backend CWD, health status, and session state on initial load
   useEffect(() => {
     const controller = new AbortController();
-    apiFetch("/api/health", { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as {
-          status?: string;
-          cwd?: string;
-          auth_enabled?: boolean;
-        };
+    Promise.allSettled([
+      apiFetch("/api/health", { signal: controller.signal }),
+      apiFetch("/api/auth/me", { signal: controller.signal }),
+    ])
+      .then(async ([healthOutcome, meOutcome]) => {
+        if (controller.signal.aborted) return;
+
+        let gateEnabled = false;
+        let requiredFlag = false;
+
+        if (healthOutcome.status === "fulfilled" && healthOutcome.value.ok) {
+          const healthData = (await healthOutcome.value.json()) as {
+            cwd?: string;
+            auth_enabled?: boolean;
+            auth_required?: boolean;
+            allow_signup?: boolean;
+          };
+          setBackendOnline(true);
+          if (healthData.cwd) setTerminalCwd(healthData.cwd);
+          if (typeof healthData.auth_enabled === "boolean") {
+            setAuthEnabled(healthData.auth_enabled);
+            gateEnabled = healthData.auth_enabled;
+          }
+          if (typeof healthData.auth_required === "boolean") {
+            setAuthRequired(healthData.auth_required);
+            requiredFlag = healthData.auth_required;
+          }
+          if (typeof healthData.allow_signup === "boolean") {
+            setAllowSignup(healthData.allow_signup);
+          }
+        } else {
+          setBackendOnline(false);
+        }
+
+        if (meOutcome.status === "fulfilled" && meOutcome.value.ok) {
+          const meData = (await meOutcome.value.json()) as AuthStatusResponse;
+          setAuthRequired(meData.auth_required);
+          setAllowSignup(meData.allow_signup);
+          requiredFlag = meData.auth_required;
+
+          if (meData.authenticated && meData.user) {
+            setAuthUser(meData.user);
+            setShowAuthGate(false);
+            setWorkspaceConfig((prev) => {
+              if (
+                prev.org_id === meData.user!.org_id &&
+                prev.workspace_id === meData.user!.workspace_id
+              ) {
+                return prev;
+              }
+              const next: WorkspaceConfig = {
+                ...prev,
+                org_id: meData.user!.org_id,
+                workspace_id: meData.user!.workspace_id,
+              };
+              saveWorkspaceConfig(next);
+              return next;
+            });
+            return;
+          }
+        }
+
+        // Not authenticated by user session: check whether API key or gate requires sign-in
+        setAuthUser(null);
+        const currentCfg = loadWorkspaceConfig();
+        if (currentCfg.session_token) {
+          const cleared = { ...currentCfg, session_token: "" };
+          saveWorkspaceConfig(cleared);
+          setWorkspaceConfig(cleared);
+        }
+
+        if (requiredFlag || gateEnabled) {
+          const key = currentCfg.api_key.trim();
+          if (key) {
+            try {
+              const probe = await fetch("/api/usage", {
+                signal: controller.signal,
+                credentials: "include",
+                headers: buildWorkspaceHeaders(undefined, currentCfg),
+              });
+              if (probe.ok) {
+                setShowAuthGate(false);
+                return;
+              }
+            } catch {
+              // Ignore probe error and require sign-in below
+            }
+          }
+          setShowAuthGate(true);
+        } else {
+          setShowAuthGate(false);
+        }
       })
-      .then((data) => {
-        setBackendOnline(true);
-        if (data.cwd) setTerminalCwd(data.cwd);
-        if (typeof data.auth_enabled === "boolean") setAuthEnabled(data.auth_enabled);
-      })
-      .catch((err) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setBackendOnline(false);
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setAuthChecking(false);
+        }
       });
+
     return () => {
       controller.abort();
     };
@@ -260,6 +444,37 @@ export function App() {
     run();
   };
 
+  if (authChecking) {
+    return (
+      <div className="h-screen w-screen bg-[#0A0A0C] text-zinc-400 flex items-center justify-center">
+        <div className="flex items-center gap-2.5 text-xs font-mono">
+          <span className="h-2 w-2 rounded-full bg-indigo-500 animate-pulse" />
+          <span>Initializing workspace session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (showAuthGate) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <AuthPage
+          authRequired={authRequired || Boolean(authEnabled)}
+          allowSignup={allowSignup}
+          defaultOrgId={workspaceConfig.org_id}
+          defaultWorkspaceId={workspaceConfig.workspace_id}
+          onAuthSuccess={handleAuthSuccess}
+          onApiKeyAuth={handleApiKeyAuth}
+          onContinueDemo={
+            !(authRequired || authEnabled)
+              ? () => setShowAuthGate(false)
+              : undefined
+          }
+        />
+      </MotionConfig>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0A0A0C] text-zinc-100">
@@ -308,6 +523,49 @@ export function App() {
               </span>
             </div>
 
+            {authUser ? (
+              <div className="flex items-center gap-1.5">
+                <div
+                  className="hidden sm:flex h-8 items-center gap-1.5 px-2.5 rounded-md bg-[#070709] border border-white/[0.08] text-xs"
+                  title={`${authUser.full_name} (${authUser.email})`}
+                >
+                  <User className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <span className="text-zinc-200 max-w-[140px] truncate font-mono text-[11px]">
+                    {authUser.email}
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-500 px-1.5 py-0.5 rounded bg-[#111114] border border-white/[0.08]">
+                    {authUser.org_id}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-300 hover:text-zinc-100 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-zinc-400" />
+                  <span className="hidden sm:inline">Sign out</span>
+                </button>
+              </div>
+            ) : authEnabled && workspaceConfig.api_key.trim() ? (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-300 hover:text-zinc-100 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5 text-zinc-400" />
+                <span className="hidden sm:inline">Sign out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAuthGate(true)}
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-xs font-medium text-indigo-200 transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Sign in</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setTerminalOpen((v) => !v)}
@@ -335,6 +593,7 @@ export function App() {
         <WorkspaceBar
           config={workspaceConfig}
           authEnabled={authEnabled}
+          authenticatedUser={authUser}
           onChange={handleWorkspaceChange}
           onReset={handleWorkspaceReset}
         />
