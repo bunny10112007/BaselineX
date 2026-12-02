@@ -7,6 +7,7 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep pytest runs isolated from live audit DB and ambient auth secrets."""
     monkeypatch.setenv("BASELINEX_AUDIT_DB", str(tmp_path / "audit.db"))
     monkeypatch.delenv("BASELINEX_API_KEYS", raising=False)
+    monkeypatch.delenv("BASELINEX_SCOPED_API_KEYS", raising=False)
     monkeypatch.delenv("BASELINEX_CLOUD_MODE", raising=False)
     monkeypatch.delenv("BASELINEX_RUNNER_URL", raising=False)
     monkeypatch.delenv("BASELINEX_RUNNER_TOKEN", raising=False)
@@ -56,3 +57,15 @@ def mock_isolated_runner(monkeypatch):
                       job.file_path, job.repo_files).model_dump()
 
     monkeypatch.setattr(runner_client, "run_remote", execute)
+
+
+@pytest.fixture
+def configure_scoped_keys(monkeypatch):
+    import hashlib
+    import json
+    def configure(keys, org_id="org_default", workspace_id="ws_default", actor="ci"):
+        mapping = {hashlib.sha256(key.encode()).hexdigest(): {
+            "org_id": org_id, "workspace_id": workspace_id, "actor": actor,
+        } for key in keys}
+        monkeypatch.setenv("BASELINEX_SCOPED_API_KEYS", json.dumps(mapping))
+    return configure

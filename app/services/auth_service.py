@@ -214,14 +214,11 @@ def derive_signup_tenant_ids(
     workspace_name: str | None = None,
 ) -> tuple[str, str]:
     """Derive isolated tenant (org_id, workspace_id) slugs for a newly registered user."""
-    if org_name and org_name.strip():
-        org_id = slugify_tenant_name(org_name, fallback=f"org-{secrets.token_hex(4)}")
-    else:
-        local_part = email.split("@", 1)[0]
-        base = slugify_tenant_name(local_part, fallback="org")
-        suffix = secrets.token_hex(3)
-        trimmed = base[:56].strip(".-_") or "org"
-        org_id = validate_tenant_identifier(f"{trimmed}-{suffix}", "org_id")
+    # A display name is not authorization to join an existing tenant.
+    base = slugify_tenant_name(org_name or email.split("@", 1)[0], fallback="org")
+    suffix = secrets.token_hex(16)
+    trimmed = base[:31].strip(".-_") or "org"
+    org_id = validate_tenant_identifier(f"{trimmed}-{suffix}", "org_id")
 
     if workspace_name and workspace_name.strip():
         workspace_id = slugify_tenant_name(workspace_name, fallback=DEFAULT_WORKSPACE_ID)

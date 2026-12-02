@@ -292,12 +292,12 @@ def test_github_oauth_links_existing_user_and_picks_primary_verified_email(
         me = gh_client.get("/api/auth/me").json()
         assert me["authenticated"] is True
         assert me["user"]["id"] == existing_user_id
-        assert me["user"]["org_id"] == "acme-robotics"
+        assert me["user"]["org_id"] == reg.json()["user"]["org_id"]
         assert me["user"]["workspace_id"] == "firmware"
 
         usage = gh_client.get("/api/usage")
         assert usage.status_code == 200
-        assert usage.json()["org_id"] == "acme-robotics"
+        assert usage.json()["org_id"] == reg.json()["user"]["org_id"]
     finally:
         app.state.oauth_http_transport = None
 

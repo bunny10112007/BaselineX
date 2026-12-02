@@ -77,8 +77,7 @@ export function App() {
     const onAuthRequired = () => {
       setAuthUser(null);
       setWorkspaceConfig((prev) => {
-        if (!prev.session_token) return prev;
-        const next = { ...prev, session_token: "" };
+        const next = { ...prev, session_token: "", api_key: "", llm_api_key: "" };
         saveWorkspaceConfig(next);
         return next;
       });
@@ -136,7 +135,9 @@ export function App() {
         ...prev,
         org_id: auth.user.org_id,
         workspace_id: auth.user.workspace_id,
-        session_token: auth.session_token,
+        session_token: "",
+        api_key: "",
+        llm_api_key: "",
       };
       saveWorkspaceConfig(next);
       return next;
@@ -155,6 +156,7 @@ export function App() {
           org_id: orgId,
           workspace_id: workspaceId,
           session_token: "",
+          llm_api_key: "",
         };
         saveWorkspaceConfig(next);
         return next;
@@ -180,6 +182,7 @@ export function App() {
         ...prev,
         session_token: "",
         api_key: "",
+        llm_api_key: "",
       };
       saveWorkspaceConfig(next);
       return next;
@@ -239,7 +242,7 @@ export function App() {
             setWorkspaceConfig((prev) => {
               if (
                 prev.org_id === meData.user!.org_id &&
-                prev.workspace_id === meData.user!.workspace_id
+                prev.workspace_id === meData.user!.workspace_id && !prev.api_key && !prev.llm_api_key
               ) {
                 return prev;
               }
@@ -247,6 +250,9 @@ export function App() {
                 ...prev,
                 org_id: meData.user!.org_id,
                 workspace_id: meData.user!.workspace_id,
+                api_key: "",
+                llm_api_key: "",
+                session_token: "",
               };
               saveWorkspaceConfig(next);
               return next;

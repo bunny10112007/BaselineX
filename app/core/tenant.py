@@ -94,6 +94,9 @@ def _get_verified_session_user(request: Request) -> Any:
 
 def get_tenant_context(request: Request) -> TenantContext:
     """FastAPI dependency resolving TenantContext from session user or X-BaseLineX-* headers."""
+    scoped = getattr(request.state, "api_key_tenant", None)
+    if isinstance(scoped, TenantContext):
+        return scoped
     session_user = _get_verified_session_user(request)
     if session_user is not None:
         try:
@@ -120,6 +123,9 @@ def resolve_audit_scope(
     query_workspace_id: str | None = None,
 ) -> tuple[str | None, str | None]:
     """Resolve effective (org_id, workspace_id) audit filters from session or query/headers."""
+    scoped = getattr(request.state, "api_key_tenant", None)
+    if isinstance(scoped, TenantContext):
+        return scoped.org_id, scoped.workspace_id
     session_user = _get_verified_session_user(request)
     if session_user is not None:
         return session_user.org_id, session_user.workspace_id
