@@ -1,0 +1,256 @@
+export interface LineCitation {
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  finding: string;
+}
+
+export interface ParityCheckResult {
+  baseline_exit_code: number;
+  modernized_exit_code: number;
+  baseline_stdout: string;
+  modernized_stdout: string;
+  stdout_exact_match: boolean;
+  tests_passed: boolean;
+  parity_verified: boolean;
+  runner_backend: "local_sandbox" | "gcp_cloud_build" | "local_isolated_subprocess";
+  test_output?: string;
+  baseline_duration_ms?: number;
+  modernized_duration_ms?: number;
+  baseline_peak_kb?: number;
+  modernized_peak_kb?: number;
+  fuzz_summary?: FuzzSummary | null;
+}
+
+export interface FuzzMismatch {
+  function_name: string;
+  inputs_repr: string;
+  legacy_output: string;
+  modernized_output: string;
+}
+
+export interface FuzzSummary {
+  fuzz_cases_run: number;
+  fuzz_cases_passed: number;
+  fuzz_mismatches: FuzzMismatch[];
+}
+
+export interface TraceEvent {
+  line_no: number;
+  function_name: string;
+  event_type: "call" | "line" | "return" | "exception";
+  locals_snapshot: Record<string, string>;
+}
+
+export interface TraceDivergence {
+  step_index: number;
+  function_name: string;
+  baseline_line: number;
+  modernized_line: number;
+  baseline_locals: Record<string, string>;
+  modernized_locals: Record<string, string>;
+  reason: string;
+}
+
+export interface ExecutionTraceSummary {
+  baseline_events: TraceEvent[];
+  modernized_events: TraceEvent[];
+  first_divergence: TraceDivergence | null;
+  attempt_1_divergence?: TraceDivergence | null;
+  truncated: boolean;
+}
+
+export interface SecurityFinding {
+  category: "secret_redacted" | "dangerous_sink";
+  severity: "HIGH" | "MEDIUM";
+  line: number;
+  file_path: string;
+  rule_id: string;
+  message: string;
+}
+
+export interface QualityScorecard {
+  before_complexity: number;
+  after_complexity: number;
+  complexity_delta_pct: number;
+  before_type_coverage_pct: number;
+  after_type_coverage_pct: number;
+  before_maintainability: number;
+  after_maintainability: number;
+}
+
+export interface PolicyConfig {
+  max_complexity_increase_pct: number;
+  min_maintainability_score: number;
+  min_type_coverage_pct: number;
+  block_high_severity_sinks: boolean;
+  require_zero_leaked_secrets: boolean;
+}
+
+export interface PolicyViolation {
+  rule: string;
+  severity: "BLOCKING" | "WARNING";
+  message: string;
+  actual: string;
+  threshold: string;
+}
+
+export interface PolicyEvaluation {
+  passed: boolean;
+  policy: PolicyConfig;
+  violations: PolicyViolation[];
+}
+
+export interface ParityAttempt {
+  attempt_number: number;
+  parity_verified: boolean;
+  stdout_diff: string;
+  pytest_output: string;
+  self_heal_reason: string;
+}
+
+export interface ModernizationReport {
+  run_id: string;
+  file_path: string;
+  target_runtime: string;
+  module_summary: string;
+  valid_citations: LineCitation[];
+  rejected_citations: string[];
+  unified_diff: string;
+  modernized_code: string;
+  characterization_tests: string;
+  migration_notes: string[];
+  parity: ParityCheckResult;
+  attempts: ParityAttempt[];
+  duration_ms?: number;
+  secrets_redacted_count?: number;
+  security_findings?: SecurityFinding[];
+  quality_scorecard?: QualityScorecard | null;
+  golden_test_filename?: string;
+  golden_test_code?: string;
+  execution_trace?: ExecutionTraceSummary | null;
+  policy_evaluation?: PolicyEvaluation | null;
+  gcp_sync_status: string;
+  status: "VERIFIED_PARITY" | "PARITY_FAILED" | "CITATION_ERROR";
+}
+
+export interface AuditRunEntry {
+  run_id: string;
+  file_path: string;
+  target_runtime: string;
+  status: string;
+  parity_verified: boolean;
+  attempts_used: number;
+  valid_citation_count: number;
+  rejected_citation_count: number;
+  duration_ms: number;
+  gcs_diff_uri: string;
+  unified_diff: string;
+  gcp_sync_status: string;
+  created_at: string;
+}
+
+export interface AuditRunsResponse {
+  runs: AuditRunEntry[];
+  storage_backend: string;
+  gcp_configured: boolean;
+}
+
+export interface AuditMetricsResponse {
+  total_runs: number;
+  parity_pass_rate: number;
+  citation_accuracy_rate: number;
+  regressions_caught_and_healed: number;
+  avg_latency_ms: number;
+  storage_backend: string;
+  gcp_configured: boolean;
+}
+
+export interface ApplyPatchResponse {
+  applied_path: string;
+  backup_path: string | null;
+  bytes_written: number;
+}
+
+export interface RepoFileEntry {
+  relative_path: string;
+  language: "python" | "javascript";
+  line_count: number;
+  imports: string[];
+  dependencies: string[];
+  risk_score: number;
+  risk_findings: string[];
+  modernization_order: number;
+  source_code: string;
+}
+
+export interface DependencyEdge {
+  source: string;
+  target: string;
+}
+
+export interface RepoScanResponse {
+  repo_id: string;
+  total_files: number;
+  files: RepoFileEntry[];
+  dependency_edges: DependencyEdge[];
+  truncated?: boolean;
+  skipped_files?: number;
+}
+
+export type BatchNodeStatus =
+  | "queued"
+  | "verifying"
+  | "VERIFIED_PARITY"
+  | "SELF_HEALED"
+  | "PARITY_FAILED";
+
+export interface BatchProgressSummary {
+  state: "idle" | "running" | "paused" | "finished" | "stopped" | "error";
+  verifiedCount: number;
+  failedCount: number;
+  totalFiles: number;
+  activeFile?: string;
+  pausedOn?: string;
+  errorMessage?: string;
+}
+
+export interface PrMarkdownExport {
+  title: string;
+  markdown: string;
+  patch: string;
+  golden_test_filename?: string;
+  golden_test_code?: string;
+}
+
+export interface GitHubPrResult {
+  pr_url: string;
+  branch_name: string;
+  pr_number: number;
+}
+
+export interface ShadowWrapperBundle {
+  filename: string;
+  wrapper_code: string;
+  language: "python" | "javascript";
+}
+
+export interface BlastRadiusModule {
+  relative_path: string;
+  fan_in: number;
+  risk_score: number;
+  blast_radius_score: number;
+  line_count: number;
+}
+
+export interface RoiEstimateResponse {
+  estimated_manual_hours_saved: number;
+  estimated_engineering_cost_saved_usd: number;
+  hourly_rate_usd: number;
+  projected_compute_delta_pct: number;
+  top_blast_radius_modules: BlastRadiusModule[];
+  total_files_analyzed: number;
+  total_loc_analyzed: number;
+  telemetry_runs_sampled: number;
+  source: "repo_scan" | "audit_history" | "combined";
+}

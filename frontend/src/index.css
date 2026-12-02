@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bx-canvas: #0b0d10;
+  --bx-panel: #12151b;
+  --bx-well: #080a0d;
+  --bx-ink: #eceef2;
+  --bx-muted: #8b93a1;
+  --bx-signal: #eab308;
+  --bx-pass: #10b981;
+  --bx-fail: #ef4444;
+  --bx-border: rgba(236, 238, 242, 0.09);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bx-canvas);
+  color: var(--bx-ink);
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+code,
+pre,
+textarea,
+.font-mono {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--bx-signal);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(236, 238, 242, 0.16) transparent;
+}
