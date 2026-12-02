@@ -726,11 +726,11 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
   const scorecard = report?.quality_scorecard ?? null;
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3.5 gap-3 bg-[#0A0A0C]">
+    <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 bg-[#0A0A0C]">
       {/* Control Strip */}
       <section
         aria-label="Modernization controls"
-        className="rounded-lg bg-[#111114] border border-white/[0.08] px-3 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0"
+        className="rounded-lg bg-[#111114] border border-white/[0.08] px-3 py-2 flex flex-wrap items-center justify-between gap-2.5"
       >
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
           <FileCode2 className="w-4 h-4 text-indigo-400 shrink-0" />
@@ -808,7 +808,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
       )}
 
       {/* Main Body: Optional Repo Explorer + Split Source & Parity Workbench */}
-      <div className="bx-editor-layout flex gap-3 flex-1 min-h-[500px]">
+      <div className="bx-editor-layout flex gap-3 w-full">
         {repoOpen && (
           <RepoExplorer
             repoScan={repoScan}
@@ -835,54 +835,54 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
           />
         )}
 
-        <div className="bx-editor-grid gap-3 flex-1 min-w-0">
+        <div className="bx-editor-grid gap-3 flex-auto min-w-0">
           {/* Left Pane: Unified Source Editor / Line-Numbered Citation Inspector */}
-          <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden min-h-[460px]">
+          <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden h-[clamp(500px,64vh,680px)]">
             <div className="border-b border-white/[0.08] shrink-0">
               <div className="min-h-[40px] px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-xs font-semibold text-zinc-100 truncate">
+                  <span className="text-xs font-semibold text-zinc-100 whitespace-nowrap">
                     Legacy source
                   </span>
-                  <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                  <span className="font-mono text-[11px] text-zinc-500 tabular-nums whitespace-nowrap">
                     {canInspect ? `${numberedLines.length} lines` : "empty"}
                   </span>
                   {selectedRepoEntry && (
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/[0.05] text-zinc-200 border border-white/[0.08] tabular-nums">
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/[0.05] text-zinc-200 border border-white/[0.08] tabular-nums whitespace-nowrap">
                       risk {selectedRepoEntry.risk_score}
                     </span>
                   )}
                   {selectedCitation && sourceMode === "inspect" && (
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 tabular-nums">
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 tabular-nums whitespace-nowrap">
                       L{selectedCitation.start_line}-L{selectedCitation.end_line}
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center rounded-md bg-[#070709] border border-white/[0.08] p-0.5">
+                <div className="flex items-center rounded-md bg-[#070709] border border-white/[0.08] p-0.5 shrink-0">
                   <button
                     type="button"
                     disabled={!canInspect}
                     onClick={() => setSourceMode("inspect")}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-40 ${
                       sourceMode === "inspect"
                         ? "bg-[#111114] text-zinc-100"
                         : "text-zinc-400 hover:text-zinc-100"
                     }`}
                   >
-                    <Eye className="w-3 h-3" />
+                    <Eye className="w-3 h-3 shrink-0" />
                     <span>Inspect lines</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setSourceMode("edit")}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
                       sourceMode === "edit"
                         ? "bg-[#111114] text-zinc-100"
                         : "text-zinc-400 hover:text-zinc-100"
                     }`}
                   >
-                    <Pencil className="w-3 h-3" />
+                    <Pencil className="w-3 h-3 shrink-0" />
                     <span>Edit source</span>
                   </button>
                 </div>
@@ -892,25 +892,25 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
               <div
                 role="group"
                 aria-label="Load sample module"
-                className="px-3.5 py-1.5 border-t border-white/[0.08] bg-[#070709] flex flex-wrap items-center gap-1.5"
+                className="px-3 py-1.5 border-t border-white/[0.08] bg-[#070709] flex flex-wrap items-center gap-1.5"
               >
-                <span className="text-[11px] font-mono text-zinc-500 mr-1">
-                  Samples
+                <span className="text-[11px] font-mono text-zinc-500 whitespace-nowrap mr-0.5">
+                  Samples:
                 </span>
                 <button
                   type="button"
                   disabled={isLoadingSample || isRunning}
                   onClick={() => void loadSampleModule("py")}
-                  className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
                     sampleLang === "py" && canInspect
                       ? "bg-[#111114] border-white/[0.15] text-zinc-100"
                       : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
                   }`}
                 >
                   {isLoadingSample && sampleLang === "py" ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400 shrink-0" />
                   ) : (
-                    <Code2 className="w-3 h-3 text-indigo-400" />
+                    <Code2 className="w-3 h-3 text-indigo-400 shrink-0" />
                   )}
                   <span>Python Legacy Payroll</span>
                 </button>
@@ -918,16 +918,16 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                   type="button"
                   disabled={isLoadingSample || isRunning}
                   onClick={() => void loadSampleModule("js")}
-                  className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
                     sampleLang === "js" && canInspect
                       ? "bg-[#111114] border-white/[0.15] text-zinc-100"
                       : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
                   }`}
                 >
                   {isLoadingSample && sampleLang === "js" ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400 shrink-0" />
                   ) : (
-                    <Code2 className="w-3 h-3 text-zinc-400" />
+                    <Code2 className="w-3 h-3 text-zinc-400 shrink-0" />
                   )}
                   <span>JS Legacy Invoice</span>
                 </button>
@@ -935,16 +935,16 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                   type="button"
                   disabled={isLoadingSample || isRunning}
                   onClick={() => void loadSampleModule("sql")}
-                  className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
                     sampleLang === "sql" && canInspect
                       ? "bg-[#111114] border-white/[0.15] text-zinc-100"
                       : "bg-[#111114]/60 border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
                   }`}
                 >
                   {isLoadingSample && sampleLang === "sql" ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400 shrink-0" />
                   ) : (
-                    <Database className="w-3 h-3 text-zinc-400" />
+                    <Database className="w-3 h-3 text-zinc-400 shrink-0" />
                   )}
                   <span>SQL Legacy Billing</span>
                 </button>
@@ -974,12 +974,12 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                 if (applyStatus) setApplyStatus(null);
               }}
               placeholder="Paste legacy Python, JavaScript, or SQL code here, or load a sample module above."
-              className="flex-1 w-full bg-[#070709] p-3.5 font-mono text-xs leading-6 text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none"
+              className="flex-1 min-h-0 w-full bg-[#070709] p-3.5 font-mono text-xs leading-6 text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none"
               spellCheck={false}
               aria-label="Legacy source editor"
             />
           ) : (
-            <div className="flex-1 overflow-y-auto bg-[var(--bx-well)] p-2.5 font-mono text-xs leading-6">
+            <div className="flex-1 min-h-0 overflow-y-auto bg-[#070709] p-2.5 font-mono text-xs leading-6">
               {numberedLines.map((line, i) => {
                 const lineNum = i + 1;
                 const isHighlighted =
@@ -1014,7 +1014,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
         </section>
 
         {/* Right Pane: Parity Gate, Self-Heal Timeline, Diff / Code / Tests & Apply Patch */}
-        <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden min-h-[460px]">
+        <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden min-h-[clamp(500px,64vh,680px)]">
           {!report ? (
             <div className="flex-1 flex flex-col items-start justify-center p-8 max-w-md mx-auto gap-3">
               <div className="w-9 h-9 rounded-md bg-[#070709] border border-white/[0.08] flex items-center justify-center">

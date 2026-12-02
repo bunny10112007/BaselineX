@@ -20,7 +20,7 @@ type AppView = "workbench" | "audit";
 export function App() {
   const [sessionId] = useState(() => `bx_${Math.random().toString(36).slice(2, 10)}`);
   const [activeView, setActiveView] = useState<AppView>("workbench");
-  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const commandDialogRef = useRef<HTMLDialogElement>(null);
