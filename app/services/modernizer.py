@@ -14,7 +14,8 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.services import llm_provider
+from app.core import is_cloud_mode
+from app.services import llm_provider, runner_client
 from app.services.fuzzer import FuzzMismatch, FuzzSummary, run_python_boundary_fuzz_sync
 from app.services.llm_provider import LlmProviderError, LlmRuntimeConfig, resolve_llm_config
 from app.services.policy_engine import PolicyConfig, PolicyEvaluation, evaluate_policy
@@ -176,7 +177,7 @@ class ParityCheckResult(BaseModel):
     stdout_exact_match: bool
     tests_passed: bool
     parity_verified: bool
-    runner_backend: Literal["local_sandbox", "gcp_cloud_build", "local_isolated_subprocess"]
+    runner_backend: Literal["local_sandbox", "gcp_cloud_build", "local_isolated_subprocess", "remote_isolated_runner"]
     test_output: str = ""
     baseline_duration_ms: float = 0.0
     modernized_duration_ms: float = 0.0
@@ -1585,14 +1586,31 @@ async def _run_isolated_parity_step(
     exec_modernized = restore_secrets(plan.modernized_code, secret_map)
     exec_tests = restore_secrets(plan.characterization_tests, secret_map)
     try:
-        raw_parity = await asyncio.to_thread(
-            parity_runner,
-            legacy_code,
-            exec_modernized,
-            exec_tests,
-            normalized_path,
-            repo_files,
-        )
+        if is_cloud_mode():
+            runtime = {
+                "_execute_python_parity_sync": "python",
+                "_execute_node_parity_sync": "node",
+                "_execute_sql_parity_sync": "sql",
+                "_execute_java_parity_sync": "java",
+                "_execute_dotnet_parity_sync": "dotnet",
+            }[parity_runner.__name__]
+            job = runner_client.RunnerRequest(
+                operation="parity", runtime=runtime, legacy_code=legacy_code,
+                modernized_code=exec_modernized, test_code=exec_tests,
+                file_path=normalized_path, repo_files=repo_files,
+            )
+            try:
+                result = await asyncio.to_thread(runner_client.run_remote, job)
+                raw_parity = ParityCheckResult.model_validate(result).model_copy(
+                    update={"runner_backend": "remote_isolated_runner"}
+                )
+            except (runner_client.RunnerError, ValidationError) as exc:
+                raise ModernizerServiceError(503, "Isolated parity runner unavailable or returned an invalid result.") from exc
+        else:
+            raw_parity = await asyncio.to_thread(
+                parity_runner, legacy_code, exec_modernized, exec_tests,
+                normalized_path, repo_files,
+            )
     finally:
         exec_modernized = ""
         exec_tests = ""
@@ -1612,15 +1630,23 @@ async def _run_isolated_trace_step(
     """Restore secrets solely for isolated trace capture and scrub trace step payloads immediately."""
     exec_trace_mod = restore_secrets(plan.modernized_code, secret_map)
     try:
-        raw_trace = await asyncio.to_thread(
-            capture_python_execution_trace_sync,
-            legacy_code,
-            exec_trace_mod,
-            env=trace_env,
-            parity_verified=parity_verified,
-            file_path=normalized_path,
-            repo_files=repo_files,
-        )
+        if is_cloud_mode():
+            job = runner_client.RunnerRequest(
+                operation="trace", runtime="python", legacy_code=legacy_code,
+                modernized_code=exec_trace_mod, file_path=normalized_path,
+                repo_files=repo_files, parity_verified=parity_verified,
+            )
+            try:
+                result = await asyncio.to_thread(runner_client.run_remote, job)
+                raw_trace = ExecutionTraceSummary.model_validate(result)
+            except (runner_client.RunnerError, ValidationError) as exc:
+                raise ModernizerServiceError(503, "Isolated trace runner unavailable or returned an invalid result.") from exc
+        else:
+            raw_trace = await asyncio.to_thread(
+                capture_python_execution_trace_sync, legacy_code, exec_trace_mod,
+                env=trace_env, parity_verified=parity_verified,
+                file_path=normalized_path, repo_files=repo_files,
+            )
     finally:
         exec_trace_mod = ""
     return _scrub_trace_summary(raw_trace, secret_map, normalized_path)
@@ -1638,6 +1664,11 @@ async def modernize_and_verify_module(
 ) -> ModernizationReport:
     if not legacy_code.strip():
         raise ModernizerServiceError(422, "Legacy source code cannot be empty.")
+    if is_cloud_mode():
+        try:
+            runner_client.runner_config()
+        except runner_client.RunnerError as exc:
+            raise ModernizerServiceError(503, str(exc)) from exc
 
     active_tenant = tenant or TenantContext()
     try:

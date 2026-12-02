@@ -28,7 +28,7 @@ async def test_root_health_endpoint_reports_model_and_cloud_mode(client, monkeyp
     assert res_cloud.json()["cloud_mode"] is True
 
 
-async def test_cloud_mode_blocks_terminal_exec_but_keeps_parity_sandbox_active(client, monkeypatch):
+async def test_cloud_mode_blocks_terminal_exec_and_fails_closed_without_runner(client, monkeypatch):
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
@@ -50,10 +50,8 @@ async def test_cloud_mode_blocks_terminal_exec_but_keeps_parity_sandbox_active(c
             "target_runtime": "Python 3.12",
         },
     )
-    assert parity_res.status_code == 200
-    report = parity_res.json()
-    assert report["status"] == "VERIFIED_PARITY"
-    assert report["parity"]["parity_verified"] is True
+    assert parity_res.status_code == 503
+    assert "runner" in parity_res.json()["detail"].lower()
 
 
 @pytest.mark.parametrize("flag", ["TRUE", "1", "Yes"])

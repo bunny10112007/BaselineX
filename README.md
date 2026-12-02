@@ -64,3 +64,7 @@ BaseLineX ships with a zero-config Render Blueprint ([`render.yaml`](render.yaml
 - Cloud mode (`BASELINEX_CLOUD_MODE=true`) always requires a valid session or API key for protected API routes. Public health and sign-in endpoints remain accessible. Local development can remain open.
 - In cloud mode, OpenAI-compatible LLM requests require an operator-configured HTTPS `BASELINEX_LLM_BASE_URL`; request headers cannot override that destination. Configure only a trusted endpoint and enforce network egress restrictions at the infrastructure layer. Local development can still use custom endpoints. Server LLM credentials are not inherited by alternate endpoints.
 - The existing temporary-directory subprocess runner is not a security boundary for untrusted code. Do not expose arbitrary repository execution to untrusted users until isolated workers and network/resource restrictions are deployed.
+
+### Isolated cloud execution (Phase 7B)
+
+Public cloud mode now refuses verification with HTTP 503 if an isolated runner is not configured or fails. Local mode is for trusted code only. See [runner deployment guide](docs/isolated-runner.md) before deploying this release. The public API must never have access to a Docker socket.
