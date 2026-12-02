@@ -58,3 +58,9 @@ BaseLineX ships with a zero-config Render Blueprint ([`render.yaml`](render.yaml
 3. When prompted by `sync: false`, enter your `GEMINI_API_KEY` secret value (never committed to Git).
 4. Once healthy, visit your `https://<service>.onrender.com` URL and verify `/health` returns `200 OK` with `"cloud_mode": true`.
 
+
+### Cloud security configuration
+
+- Cloud mode (`BASELINEX_CLOUD_MODE=true`) always requires a valid session or API key for protected API routes. Public health and sign-in endpoints remain accessible. Local development can remain open.
+- In cloud mode, OpenAI-compatible LLM requests require an operator-configured HTTPS `BASELINEX_LLM_BASE_URL`; request headers cannot override that destination. Configure only a trusted endpoint and enforce network egress restrictions at the infrastructure layer. Local development can still use custom endpoints. Server LLM credentials are not inherited by alternate endpoints.
+- The existing temporary-directory subprocess runner is not a security boundary for untrusted code. Do not expose arbitrary repository execution to untrusted users until isolated workers and network/resource restrictions are deployed.
