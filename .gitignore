@@ -31,3 +31,9 @@ promo-video/node_modules/
 promo-video/build/
 promo-video/public/audio/
 promo-video/scripts/friend_ref.wav
+
+BaseLineX_Demo_Pitch.mp4
+
+promo-video/
+*.wav
+BaseLineX_Demo_Pitch.mp4
