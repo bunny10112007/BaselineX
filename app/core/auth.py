@@ -5,11 +5,15 @@ from fastapi import Depends, HTTPException, Request
 from app.core.tenant import TenantContext, get_tenant_context
 from app.services.auth_service import (
     is_auth_required,
-    resolve_session_user_from_request,
+    is_email_authorized,
+    is_login_gate_enabled,
+    resolve_session_from_request,
 )
 
 API_KEYS_ENV_VAR = "BASELINEX_API_KEYS"
 AUTH_ERROR_DETAIL = "Invalid or missing API key"
+LOGIN_VERIFICATION_REQUIRED_DETAIL = "Login verification required before accessing workspace endpoints."
+ALLOWLIST_DENIED_DETAIL = "Account is not authorized by workspace allowlist policy."
 
 
 def get_configured_api_keys() -> tuple[str, ...]:
@@ -31,8 +35,8 @@ def is_api_key_auth_enabled() -> bool:
 
 
 def is_auth_gate_enabled() -> bool:
-    """Return True when API key auth or mandatory session login is active."""
-    return is_api_key_auth_enabled() or is_auth_required()
+    """Return True when API key auth, mandatory session login, or login gate is active."""
+    return is_api_key_auth_enabled() or is_auth_required() or is_login_gate_enabled()
 
 
 def extract_api_key(request: Request) -> str | None:
@@ -63,21 +67,35 @@ def is_valid_api_key(presented_key: str, allowed_keys: tuple[str, ...]) -> bool:
 
 
 def require_api_key(request: Request) -> str | None:
-    """Enforce API key or active user session when auth is enabled, and bind session user."""
+    """Enforce API key or verified user session when auth/login gate is enabled."""
     allowed_keys = get_configured_api_keys()
     presented_key = extract_api_key(request)
     if allowed_keys and presented_key and is_valid_api_key(presented_key, allowed_keys):
         request.state.session_user = None
+        request.state.session_token = None
+        request.state.session_login_verified = True
         request.state._session_checked = True
         return presented_key
 
-    session_user = resolve_session_user_from_request(request)
-    request.state.session_user = session_user
+    active_session = resolve_session_from_request(request)
+    request.state.session_user = active_session.user if active_session is not None else None
+    request.state.session_token = active_session.token if active_session is not None else None
+    request.state.session_login_verified = (
+        active_session.login_verified if active_session is not None else False
+    )
     request.state._session_checked = True
-    if session_user is not None:
-        return f"session:{session_user.id}"
 
-    if allowed_keys or is_auth_required():
+    if active_session is not None:
+        if not is_email_authorized(active_session.user.email):
+            raise HTTPException(status_code=403, detail=ALLOWLIST_DENIED_DETAIL)
+        if is_login_gate_enabled() and not active_session.login_verified:
+            raise HTTPException(
+                status_code=403,
+                detail=LOGIN_VERIFICATION_REQUIRED_DETAIL,
+            )
+        return f"session:{active_session.user.id}"
+
+    if allowed_keys or is_auth_required() or is_login_gate_enabled():
         raise HTTPException(
             status_code=401,
             detail=AUTH_ERROR_DETAIL,

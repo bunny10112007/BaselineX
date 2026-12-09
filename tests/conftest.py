@@ -23,3 +23,7 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BASELINEX_GITHUB_OAUTH_CLIENT_ID", raising=False)
     monkeypatch.delenv("BASELINEX_GITHUB_OAUTH_CLIENT_SECRET", raising=False)
     monkeypatch.delenv("BASELINEX_PUBLIC_BASE_URL", raising=False)
+    monkeypatch.delenv("BASELINEX_LOGIN_GATE_ENABLED", raising=False)
+    monkeypatch.delenv("BASELINEX_ALLOWED_EMAILS", raising=False)
+    monkeypatch.delenv("BASELINEX_ALLOWED_DOMAINS", raising=False)
+    monkeypatch.delenv("BASELINEX_ALLOWED_GITHUB_LOGINS", raising=False)

@@ -14,6 +14,8 @@ from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
 from app.services.auth_service import (
     AuthUser,
     derive_signup_tenant_ids,
+    is_email_authorized,
+    is_github_login_authorized,
     is_signup_allowed,
     normalize_email,
 )
@@ -56,6 +58,7 @@ class OAuthProfile:
     provider_subject: str
     email: str
     full_name: str
+    github_login: str | None = None
 
 
 def _env_pair(id_var: str, secret_var: str) -> tuple[str, str]:
@@ -382,9 +385,10 @@ def _fetch_github_profile(
     except ValueError as exc:
         raise OAuthCallbackError("profile_fetch_failed", "GitHub returned an invalid email.") from exc
 
+    github_login = str(user_json.get("login") or "").strip() or None
     full_name = (
         str(user_json.get("name") or "").strip()
-        or str(user_json.get("login") or "").strip()
+        or (github_login or "")
         or email.split("@", 1)[0]
     )
     return OAuthProfile(
@@ -392,6 +396,7 @@ def _fetch_github_profile(
         provider_subject=subject,
         email=email,
         full_name=full_name[:120],
+        github_login=github_login,
     )
 
 
@@ -434,8 +439,23 @@ def _row_to_user(row: Any) -> AuthUser:
     )
 
 
+def enforce_oauth_allowlists(profile: OAuthProfile) -> None:
+    """Validate OAuth identity email, domain, and GitHub handle against allowlists."""
+    if not is_email_authorized(profile.email):
+        raise OAuthCallbackError(
+            "not_authorized",
+            "Your email or domain is not authorized to access this workspace.",
+        )
+    if profile.provider == "github" and not is_github_login_authorized(profile.github_login):
+        raise OAuthCallbackError(
+            "not_authorized",
+            "Your GitHub username is not authorized to access this workspace.",
+        )
+
+
 def link_or_provision_oauth_user(profile: OAuthProfile) -> AuthUser:
-    """Resolve an existing linked user, link by verified email, or provision a new workspace user."""
+    """Enforce allowlists, then link an existing user or provision a new workspace user."""
+    enforce_oauth_allowlists(profile)
     now_iso = datetime.now(timezone.utc).isoformat()
     db_path = _get_audit_db_path()
     with _sqlite_session(db_path) as conn:
