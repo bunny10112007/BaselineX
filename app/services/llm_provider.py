@@ -9,6 +9,7 @@ import httpx
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core import is_cloud_mode
 from app.services.security_gate import scrub_text_of_secrets
 
 LLM_PROVIDER_HEADER = "X-BaseLineX-Llm-Provider"
@@ -132,6 +133,14 @@ def resolve_llm_config(
     env_base_url = os.getenv("BASELINEX_LLM_BASE_URL", "").strip()
     raw_base_url = header_base_url.strip() if header_base_url and header_base_url.strip() else env_base_url
     base_url = validate_llm_base_url(raw_base_url)
+    # Only operator-configured endpoints are trusted in cloud mode. Local
+    # development may still use arbitrary URLs (e.g. an Ollama instance).
+    configured_url = validate_llm_base_url(env_base_url)
+    if is_cloud_mode() and provider == "openai_compatible":
+        if not configured_url or base_url != configured_url:
+            raise LlmProviderError(400, "Cloud LLM endpoint must match the administrator-configured BASELINEX_LLM_BASE_URL.")
+        if urlsplit(base_url).scheme.lower() != "https":
+            raise LlmProviderError(400, "Cloud LLM endpoints must use HTTPS.")
 
     header_key_clean = header_api_key.strip() if header_api_key and header_api_key.strip() else ""
     env_llm_key = os.getenv("BASELINEX_LLM_API_KEY", "").strip()
@@ -143,7 +152,8 @@ def resolve_llm_config(
         api_key = env_llm_key or env_gemini_key
         custom_key = bool(env_llm_key)
     else:
-        api_key = env_llm_key
+        # Never forward a server credential to a user-selected destination.
+        api_key = env_llm_key if configured_url and base_url == configured_url else ""
         custom_key = False
 
     env_llm_model = os.getenv("BASELINEX_LLM_MODEL", "").strip()
@@ -216,7 +226,13 @@ def call_openai_compatible_chat_sync(
     transport: httpx.BaseTransport | None = None,
 ) -> Any:
     """Call an OpenAI-compatible /chat/completions endpoint and return validated plan."""
-    endpoint_url = build_openai_chat_completions_url(llm_config.base_url)
+    # Recheck at the outbound boundary even if a config was constructed directly.
+    base_url = validate_llm_base_url(llm_config.base_url)
+    if is_cloud_mode():
+        configured_url = validate_llm_base_url(os.getenv("BASELINEX_LLM_BASE_URL"))
+        if not configured_url or base_url != configured_url or urlsplit(base_url).scheme.lower() != "https":
+            raise LlmProviderError(400, "Cloud LLM endpoint must match the administrator-configured HTTPS endpoint.")
+    endpoint_url = build_openai_chat_completions_url(base_url)
     schema_hint = (
         '\nReturn ONLY valid JSON with exact keys: '
         '"module_summary" (string), '
@@ -247,6 +263,8 @@ def call_openai_compatible_chat_sync(
         with httpx.Client(
             timeout=OPENAI_COMPAT_TIMEOUT_SECONDS,
             transport=transport,
+            follow_redirects=False,
+            trust_env=False,
         ) as client:
             resp = client.post(endpoint_url, headers=headers, json=payload)
     except httpx.TimeoutException as exc:

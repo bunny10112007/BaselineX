@@ -7,6 +7,10 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep pytest runs isolated from live audit DB and ambient auth secrets."""
     monkeypatch.setenv("BASELINEX_AUDIT_DB", str(tmp_path / "audit.db"))
     monkeypatch.delenv("BASELINEX_API_KEYS", raising=False)
+    monkeypatch.delenv("BASELINEX_CLOUD_MODE", raising=False)
+    monkeypatch.delenv("BASELINEX_RUNNER_URL", raising=False)
+    monkeypatch.delenv("BASELINEX_RUNNER_TOKEN", raising=False)
+    monkeypatch.delenv("BASELINEX_RUNNER_IMAGE", raising=False)
     monkeypatch.delenv("BASELINEX_GITHUB_WEBHOOK_SECRET", raising=False)
     monkeypatch.delenv("BASELINEX_GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
@@ -23,7 +27,32 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BASELINEX_GITHUB_OAUTH_CLIENT_ID", raising=False)
     monkeypatch.delenv("BASELINEX_GITHUB_OAUTH_CLIENT_SECRET", raising=False)
     monkeypatch.delenv("BASELINEX_PUBLIC_BASE_URL", raising=False)
-    monkeypatch.delenv("BASELINEX_LOGIN_GATE_ENABLED", raising=False)
-    monkeypatch.delenv("BASELINEX_ALLOWED_EMAILS", raising=False)
-    monkeypatch.delenv("BASELINEX_ALLOWED_DOMAINS", raising=False)
-    monkeypatch.delenv("BASELINEX_ALLOWED_GITHUB_LOGINS", raising=False)
+
+
+@pytest.fixture
+def mock_isolated_runner(monkeypatch):
+    """Simulate remote transport with trusted test fixtures only; not an isolation test."""
+    from app.services import runner_client, modernizer
+    from app.services.tracer import capture_python_execution_trace_sync
+    from app.services.security_gate import build_safe_sandbox_env
+    monkeypatch.setenv("BASELINEX_RUNNER_URL", "https://runner.example")
+    monkeypatch.setenv("BASELINEX_RUNNER_TOKEN", "test-token-" + "x" * 32)
+
+    def execute(job):
+        if job.operation == "trace":
+            return capture_python_execution_trace_sync(
+                job.legacy_code, job.modernized_code, env=build_safe_sandbox_env(),
+                parity_verified=job.parity_verified, file_path=job.file_path,
+                repo_files=job.repo_files,
+            ).model_dump()
+        runner = {
+            "python": modernizer._execute_python_parity_sync,
+            "node": modernizer._execute_node_parity_sync,
+            "sql": modernizer._execute_sql_parity_sync,
+            "java": modernizer._execute_java_parity_sync,
+            "dotnet": modernizer._execute_dotnet_parity_sync,
+        }[job.runtime]
+        return runner(job.legacy_code, job.modernized_code, job.test_code,
+                      job.file_path, job.repo_files).model_dump()
+
+    monkeypatch.setattr(runner_client, "run_remote", execute)
