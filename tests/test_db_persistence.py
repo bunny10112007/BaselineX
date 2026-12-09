@@ -82,7 +82,8 @@ def test_schema_crud_and_tenant_metering(tmp_path, monkeypatch, postgres):
     path = db._get_audit_db_path()
     with db.database_session(path) as conn:
         for table in ("modernization_runs", "shadow_mismatches", "tenant_usage_monthly",
-                      "security_advisory_cache", "users", "user_sessions", "user_oauth_identities"):
+                      "security_advisory_cache", "users", "user_sessions", "user_oauth_identities",
+                      "api_keys"):
             assert conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"] == 0
         conn.execute("INSERT INTO security_advisory_cache VALUES (?, ?, ?, ?, ?)",
                      ("npm", "sample", "1", "[]", 1.0))

@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
-import { BarChart3, Code2, Command, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
+import { BarChart3, Code2, Command, FileCode2, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
 import { AuditDashboard } from "./components/AuditDashboard";
 import { AuthPage } from "./components/AuthPage";
 import { LandingPage } from "./components/LandingPage";
 import { ModernizerWorkspace } from "./components/ModernizerWorkspace";
+import { OnboardingModal } from "./components/OnboardingModal";
 import { TerminalPane } from "./components/TerminalPane";
 import { WorkspaceBar } from "./components/WorkspaceBar";
 import {
@@ -37,6 +38,8 @@ export function App() {
   const [terminalWidth, setTerminalWidth] = useState(440);
   const [terminalCwd, setTerminalCwd] = useState("workspace");
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+  const [cloudMode, setCloudMode] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [authEnabled, setAuthEnabled] = useState<boolean | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const [loginGateEnabled, setLoginGateEnabled] = useState(false);
@@ -229,6 +232,7 @@ export function App() {
         if (healthOutcome.status === "fulfilled" && healthOutcome.value.ok) {
           const healthData = (await healthOutcome.value.json()) as {
             cwd?: string;
+            cloud_mode?: boolean;
             auth_enabled?: boolean;
             auth_required?: boolean;
             login_gate_enabled?: boolean;
@@ -236,6 +240,9 @@ export function App() {
           };
           setBackendOnline(true);
           if (healthData.cwd) setTerminalCwd(healthData.cwd);
+          if (typeof healthData.cloud_mode === "boolean") {
+            setCloudMode(healthData.cloud_mode);
+          }
           if (typeof healthData.auth_enabled === "boolean") {
             setAuthEnabled(healthData.auth_enabled);
             gateEnabled = healthData.auth_enabled;
@@ -496,6 +503,7 @@ export function App() {
   const commands = [
     { label: "Open modernization workbench", detail: "Workspace", icon: Code2, run: () => setActiveView("workbench") },
     { label: "Open audit ledger & metrics", detail: "Workspace", icon: BarChart3, run: () => setActiveView("audit") },
+    { label: "Open CI & policy onboarding", detail: ".baselinex.yml", icon: FileCode2, run: () => setOnboardingOpen(true) },
     { label: terminalOpen ? "Hide terminal" : "Open terminal", detail: "Ctrl + `", icon: Terminal, run: () => setTerminalOpen(v => !v) },
     { label: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", detail: "Layout", icon: sidebarCollapsed ? PanelLeftOpen : PanelLeftClose, run: () => setSidebarCollapsed(v => !v) },
   ].filter(item => (item.label + " " + item.detail).toLowerCase().includes(commandQuery.trim().toLowerCase()));
@@ -677,6 +685,17 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setOnboardingOpen(true)}
+              aria-label="Workspace onboarding and CI setup"
+              title="Download .baselinex.yml & GitHub Actions workflow"
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
+            >
+              <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="hidden sm:inline">CI Setup</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setTerminalOpen((v) => !v)}
               aria-expanded={terminalOpen}
               aria-label={terminalOpen ? "Hide terminal" : "Open terminal"}
@@ -736,6 +755,7 @@ export function App() {
           <main className="bx-main flex-1 min-w-0 flex flex-col overflow-hidden">
             {activeView === "workbench" ? (
               <ModernizerWorkspace
+                cloudMode={cloudMode}
                 onRunInTerminal={(cmd) => void handleRunTerminalCommand(cmd)}
               />
             ) : (
@@ -783,6 +803,12 @@ export function App() {
           </div>
           <div className="bx-command-hint"><span>Enter to run, Tab to navigate</span><span>Esc to close</span></div>
         </dialog>
+        <OnboardingModal
+          isOpen={onboardingOpen}
+          orgId={authUser?.org_id || workspaceConfig.org_id}
+          workspaceId={authUser?.workspace_id || workspaceConfig.workspace_id}
+          onClose={() => setOnboardingOpen(false)}
+        />
       </div>
     </MotionConfig>
   );

@@ -15,3 +15,23 @@ services:
         value: "MEDIUM"
       - key: GEMINI_API_KEY
         sync: false
+      - key: BASELINEX_DATABASE_URL
+        sync: false
+      - key: BASELINEX_PUBLIC_BASE_URL
+        sync: false
+      - key: BASELINEX_LOGIN_GATE_ENABLED
+        sync: false
+      - key: BASELINEX_ALLOWED_EMAILS
+        sync: false
+      - key: BASELINEX_ALLOWED_DOMAINS
+        sync: false
+      - key: BASELINEX_ALLOWED_GITHUB_LOGINS
+        sync: false
+      - key: BASELINEX_GOOGLE_CLIENT_ID
+        sync: false
+      - key: BASELINEX_GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: BASELINEX_GITHUB_OAUTH_CLIENT_ID
+        sync: false
+      - key: BASELINEX_GITHUB_OAUTH_CLIENT_SECRET
+        sync: false

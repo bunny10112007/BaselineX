@@ -48,6 +48,28 @@ export interface AuthLoginResponse {
   login_gate_enabled: boolean;
 }
 
+export interface TenantApiKeyRecord {
+  id: string;
+  key_prefix: string;
+  label: string;
+  org_id: string;
+  workspace_id: string;
+  created_by: string;
+  revoked: boolean;
+  created_at: string;
+}
+
+export interface ListTenantApiKeysResponse {
+  org_id: string;
+  workspace_id: string;
+  api_keys: TenantApiKeyRecord[];
+}
+
+export interface CreateTenantApiKeyResponse {
+  api_key: TenantApiKeyRecord;
+  raw_key: string;
+}
+
 export interface WorkspaceConfig {
   org_id: string;
   workspace_id: string;
