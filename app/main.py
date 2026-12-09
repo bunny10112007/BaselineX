@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -8,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 load_dotenv()
 
+from app.core.db import initialize_database, postgres_url
 from app.core import is_cloud_mode
 from app.core.auth import is_auth_gate_enabled, require_api_key
 from app.routes.audit import router as audit_router
@@ -24,7 +26,14 @@ from app.services.auth_service import (
 )
 from app.services.usage_meter import QuotaExceededError
 
-app = FastAPI(title="BaseLineX API", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if postgres_url():
+        initialize_database()
+    yield
+
+
+app = FastAPI(title="BaseLineX API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

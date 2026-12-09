@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+from app.core.db import _get_audit_db_path, database_session, storage_exists
 from app.core.tenant import (
     DEFAULT_ORG_ID,
     DEFAULT_WORKSPACE_ID,
@@ -122,7 +122,7 @@ def record_usage_event(
     now_iso = datetime.now(timezone.utc).isoformat()
 
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             conn.execute(
                 """
@@ -189,14 +189,14 @@ def fetch_usage_summary(
 
     db_path = _get_audit_db_path()
     rows: list[WorkspaceUsageEntry] = []
-    if db_path.is_file():
+    if storage_exists(db_path):
         clauses = ["org_id = ?", "period = ?"]
         params: list[str] = [resolved_org, active_period]
         if resolved_ws is not None:
             clauses.append("workspace_id = ?")
             params.append(resolved_ws)
         where_sql = "WHERE " + " AND ".join(clauses)
-        with _sqlite_session(db_path) as conn:
+        with database_session(db_path) as conn:
             db_rows = conn.execute(
                 f"""
                 SELECT org_id, workspace_id, period, verified_modules, parity_runs, pr_checks, updated_at

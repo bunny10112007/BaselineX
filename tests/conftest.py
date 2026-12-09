@@ -5,6 +5,10 @@ import pytest
 @pytest.fixture(autouse=True)
 def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep pytest runs isolated from live audit DB and ambient auth secrets."""
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    for name in ("DATABASE_URL", "BASELINEX_DATABASE_URL", "GCP_PROJECT_ID",
+                 "BASELINEX_GCS_BUCKET", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("BASELINEX_AUDIT_DB", str(tmp_path / "audit.db"))
     monkeypatch.delenv("BASELINEX_API_KEYS", raising=False)
     monkeypatch.delenv("BASELINEX_CLOUD_MODE", raising=False)

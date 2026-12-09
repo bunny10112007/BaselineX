@@ -30,7 +30,7 @@ RUN apt-get update \
 COPY --from=frontend-builder /usr/local/bin/node /usr/local/bin/node
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project
+RUN uv sync --frozen --no-install-project --extra postgres
 
 COPY app ./app
 COPY --from=frontend-builder /frontend/dist ./frontend/dist

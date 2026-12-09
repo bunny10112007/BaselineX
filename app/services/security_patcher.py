@@ -21,7 +21,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+from app.core.db import _get_audit_db_path, database_session
 from app.core.tenant import (
     DEFAULT_ACTOR,
     DEFAULT_ORG_ID,
@@ -811,7 +811,7 @@ def _read_cached_advisories(dep: ParsedDependency, ttl_seconds: int) -> list[dic
         return None
     norm_name = _normalize_pkg_name(dep.ecosystem, dep.name)
     now_epoch = time.time()
-    with _sqlite_session(_get_audit_db_path()) as conn:
+    with database_session(_get_audit_db_path()) as conn:
         row = conn.execute(
             """
             SELECT advisories_json, fetched_at_epoch
@@ -836,7 +836,7 @@ def _write_cached_advisories(dep: ParsedDependency, raw_vulns: list[dict[str, An
     norm_name = _normalize_pkg_name(dep.ecosystem, dep.name)
     now_epoch = time.time()
     payload_json = json.dumps(raw_vulns)
-    with _sqlite_session(_get_audit_db_path()) as conn:
+    with database_session(_get_audit_db_path()) as conn:
         with conn:
             conn.execute(
                 """

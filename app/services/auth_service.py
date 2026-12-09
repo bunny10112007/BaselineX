@@ -13,8 +13,8 @@ from typing import Any
 
 from fastapi import Request
 
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
 from app.core import is_cloud_mode
+from app.core.db import _get_audit_db_path, database_session
 from app.core.tenant import (
     DEFAULT_WORKSPACE_ID,
     validate_tenant_identifier,
@@ -325,7 +325,7 @@ def create_session(
     verified_flag = 1 if login_verified else 0
 
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             conn.execute(
                 """
@@ -385,7 +385,7 @@ def register_user(
 
     db_path = _get_audit_db_path()
     try:
-        with _sqlite_session(db_path) as conn:
+        with database_session(db_path) as conn:
             with conn:
                 conn.execute(
                     """
@@ -421,7 +421,7 @@ def authenticate_user(*, email: str, password: str) -> tuple[AuthUser, str, str]
         return None
 
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         row = conn.execute(
             f"SELECT {_USER_PUBLIC_COLUMNS}, password_hash FROM users WHERE email = ?",
             (normalized_email,),
@@ -447,7 +447,7 @@ def get_session_by_token(raw_token: str) -> ActiveSession | None:
         return None
     token_hash = hash_session_token(cleaned)
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         row = conn.execute(
             f"""
             SELECT u.{_USER_PUBLIC_COLUMNS.replace(', ', ', u.')}, s.expires_at, s.login_verified
@@ -506,7 +506,7 @@ def verify_active_session_login(
 
     if password is not None and password != "":
         db_path = _get_audit_db_path()
-        with _sqlite_session(db_path) as conn:
+        with database_session(db_path) as conn:
             row = conn.execute(
                 "SELECT password_hash FROM users WHERE id = ?",
                 (active.user.id,),
@@ -518,7 +518,7 @@ def verify_active_session_login(
 
     token_hash = hash_session_token(active.token)
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             conn.execute(
                 "UPDATE user_sessions SET login_verified = 1 WHERE token_hash = ? AND revoked = 0",
@@ -534,7 +534,7 @@ def revoke_session_token(raw_token: str | None) -> bool:
         return False
     token_hash = hash_session_token(cleaned)
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             cur = conn.execute(
                 "UPDATE user_sessions SET revoked = 1 WHERE token_hash = ? AND revoked = 0",
