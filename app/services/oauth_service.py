@@ -471,6 +471,8 @@ def link_or_provision_oauth_user(profile: OAuthProfile) -> AuthUser:
             (profile.provider, profile.provider_subject),
         ).fetchone()
         if linked_row is not None:
+            if not is_email_authorized(str(linked_row["email"])):
+                raise OAuthCallbackError("not_authorized", "Account is not authorized for this workspace.")
             return _row_to_user(linked_row)
 
         # 2. Existing user account matching verified email -> link identity automatically

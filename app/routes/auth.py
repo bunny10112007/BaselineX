@@ -92,7 +92,7 @@ def _clear_session_cookie(response: Response) -> None:
 
 @router.post("/register", status_code=201)
 def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
-    """Create a user account and tenant workspace, issuing a session cookie & token."""
+    """Create a user account and tenant workspace, issuing an HttpOnly session cookie."""
     if not is_signup_allowed():
         raise HTTPException(
             status_code=403,
@@ -116,9 +116,8 @@ def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
     _set_session_cookie(response, raw_token)
     return {
         "user": user.to_dict(),
-        "session_token": raw_token,
         "expires_at": expires_at,
-        "login_verified": True,
+        "login_verified": False,
         "login_gate_enabled": is_login_gate_enabled(),
     }
 
@@ -136,7 +135,6 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
     _set_session_cookie(response, raw_token)
     return {
         "user": user.to_dict(),
-        "session_token": raw_token,
         "expires_at": expires_at,
         "login_verified": True,
         "login_gate_enabled": is_login_gate_enabled(),
@@ -187,7 +185,6 @@ def verify_login(
             "login_gate_enabled": is_login_gate_enabled(),
             "login_verified": True,
             "user": user.to_dict(),
-            "session_token": raw_token,
             "expires_at": expires_at,
         }
 
@@ -367,7 +364,7 @@ def oauth_callback(
 
     raw_token, _expires_at = create_session(
         user,
-        login_verified=not is_login_gate_enabled(),
+        login_verified=False,
     )
     redirect_resp = RedirectResponse(url="/", status_code=302)
     _clear_oauth_state_cookie(redirect_resp)

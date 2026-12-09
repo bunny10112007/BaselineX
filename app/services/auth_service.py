@@ -354,7 +354,7 @@ def register_user(
     org_name: str | None = None,
     workspace_name: str | None = None,
 ) -> tuple[AuthUser, str, str]:
-    """Create a new user + tenant workspace and issue an initial verified session."""
+    """Create a new user + tenant workspace and issue an initial session."""
     normalized_email = normalize_email(email)
     if not is_email_authorized(normalized_email):
         raise NotAuthorizedError(
@@ -407,7 +407,7 @@ def register_user(
     except sqlite3.IntegrityError as exc:
         raise EmailAlreadyExistsError("An account with this email already exists.") from exc
 
-    raw_token, expires_at = create_session(user, login_verified=True)
+    raw_token, expires_at = create_session(user, login_verified=False)
     return user, raw_token, expires_at
 
 
@@ -520,10 +520,12 @@ def verify_active_session_login(
     db_path = _get_audit_db_path()
     with database_session(db_path) as conn:
         with conn:
-            conn.execute(
-                "UPDATE user_sessions SET login_verified = 1 WHERE token_hash = ? AND revoked = 0",
-                (token_hash,),
+            updated = conn.execute(
+                "UPDATE user_sessions SET login_verified = 1 WHERE token_hash = ? AND revoked = 0 AND expires_at > ?",
+                (token_hash, _utc_now().isoformat()),
             )
+            if updated.rowcount != 1:
+                raise InvalidCredentialsError("Active session not found or expired.")
     return ActiveSession(user=active.user, token=active.token, login_verified=True)
 
 
