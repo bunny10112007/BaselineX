@@ -17,7 +17,11 @@ from app.routes.modernize import router as modernize_router
 from app.routes.security import router as security_router
 from app.routes.terminal import router as terminal_router
 from app.routes.usage import router as usage_router
-from app.services.auth_service import is_auth_required, is_signup_allowed
+from app.services.auth_service import (
+    is_auth_required,
+    is_login_gate_enabled,
+    is_signup_allowed,
+)
 from app.services.usage_meter import QuotaExceededError
 
 app = FastAPI(title="BaseLineX API", version="1.0.0")
@@ -69,6 +73,7 @@ async def root_health() -> dict[str, object]:
         "cloud_mode": is_cloud_mode(),
         "auth_enabled": is_auth_gate_enabled(),
         "auth_required": is_auth_required(),
+        "login_gate_enabled": is_login_gate_enabled(),
         "allow_signup": is_signup_allowed(),
     }
 
@@ -83,6 +88,7 @@ async def health() -> dict[str, object]:
         "cloud_mode": is_cloud_mode(),
         "auth_enabled": is_auth_gate_enabled(),
         "auth_required": is_auth_required(),
+        "login_gate_enabled": is_login_gate_enabled(),
         "allow_signup": is_signup_allowed(),
     }
 

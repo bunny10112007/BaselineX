@@ -34,6 +34,8 @@ export interface OAuthProvidersStatus {
 export interface AuthStatusResponse {
   authenticated: boolean;
   auth_required: boolean;
+  login_gate_enabled?: boolean;
+  login_verified?: boolean;
   allow_signup: boolean;
   oauth_providers?: OAuthProvidersStatus;
   user: AuthUser | null;
@@ -43,6 +45,8 @@ export interface AuthLoginResponse {
   user: AuthUser;
   session_token: string;
   expires_at: string;
+  login_verified?: boolean;
+  login_gate_enabled?: boolean;
 }
 
 export interface WorkspaceConfig {

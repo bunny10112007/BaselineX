@@ -54,6 +54,7 @@ class FuzzMismatch(BaseModel):
 
 class FuzzSummary(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
+    worker_failed: bool = False
     fuzz_cases_run: int = Field(ge=0)
     fuzz_cases_passed: int = Field(ge=0)
     fuzz_mismatches: list[FuzzMismatch] = Field(default_factory=list)
@@ -112,15 +113,8 @@ cases_run = 0
 cases_passed = 0
 mismatches = []
 
-try:
-    legacy_mod = _load("legacy_mod", legacy_path)
-    modern_mod = _load("modern_mod", modern_path)
-except Exception:
-    out_path.write_text(
-        json.dumps({"fuzz_cases_run": 0, "fuzz_cases_passed": 0, "fuzz_mismatches": []}),
-        encoding="utf-8",
-    )
-    raise SystemExit(0)
+legacy_mod = _load("legacy_mod", legacy_path)
+modern_mod = _load("modern_mod", modern_path)
 
 for fn_name, arg_cases in vectors_by_fn.items():
     legacy_fn = getattr(legacy_mod, fn_name, None)
@@ -390,9 +384,11 @@ def run_python_boundary_fuzz_sync(
             or not out_file.is_file()
             or out_file.stat().st_size > MAX_FUZZ_OUT_BYTES
         ):
-            return FuzzSummary(fuzz_cases_run=0, fuzz_cases_passed=0, fuzz_mismatches=[])
+            return FuzzSummary(worker_failed=True, fuzz_cases_run=0, fuzz_cases_passed=0, fuzz_mismatches=[])
         raw = json.loads(out_file.read_text(encoding="utf-8"))
         summary = FuzzSummary.model_validate(raw)
+        if summary.fuzz_cases_run != sum(len(cases) for cases in vectors.values()):
+            summary = summary.model_copy(update={"worker_failed": True})
         if not summary.fuzz_mismatches:
             return summary
         clean_mismatches = [
@@ -415,6 +411,6 @@ def run_python_boundary_fuzz_sync(
         ]
         return summary.model_copy(update={"fuzz_mismatches": clean_mismatches})
     except (subprocess.TimeoutExpired, OSError, ValueError):
-        return FuzzSummary(fuzz_cases_run=0, fuzz_cases_passed=0, fuzz_mismatches=[])
+        return FuzzSummary(worker_failed=True, fuzz_cases_run=0, fuzz_cases_passed=0, fuzz_mismatches=[])
     finally:
         local_secret_map.clear()

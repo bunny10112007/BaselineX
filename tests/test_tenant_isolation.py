@@ -345,14 +345,24 @@ def test_gcs_diff_prefix_and_firestore_query_isolated_by_tenant(monkeypatch):
         def document(self, doc_id: str):
             return FakeDocRef(doc_id)
 
+        def __init__(self):
+            self.filters = {}
+            self.row_limit = None
+
+        def where(self, *, filter):
+            self.filters[filter.field_path] = filter.value
+            return self
+
         def order_by(self, *_args, **_kwargs):
             return self
 
-        def limit(self, _n: int):
+        def limit(self, n: int):
+            self.row_limit = n
             return self
 
         def stream(self):
-            return [FakeDocRef(k, v) for k, v in docs_store.items()]
+            return [FakeDocRef(k, v) for k, v in docs_store.items()
+                    if all(v.get(field) == value for field, value in self.filters.items())][:self.row_limit]
 
     class FakeFirestoreClient:
         def __init__(self, project: str) -> None:
@@ -394,6 +404,14 @@ def test_gcs_diff_prefix_and_firestore_query_isolated_by_tenant(monkeypatch):
     )
     assert backend == "gcp_firestore"
     assert default_runs == []
+
+    newest_other_runs = {
+        f"other_{i}": {"org_id": "another_org", "workspace_id": "other"}
+        for i in range(300)
+    }
+    newest_other_runs.update(docs_store)
+    docs_store.clear()
+    docs_store.update(newest_other_runs)
 
     acme_runs, _, _ = fetch_audit_runs(
         limit=10,

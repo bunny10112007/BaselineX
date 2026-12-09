@@ -147,6 +147,8 @@ def test_auth_me_anonymous_and_session():
     assert anon.json() == {
         "authenticated": False,
         "auth_required": False,
+        "login_gate_enabled": False,
+        "login_verified": False,
         "allow_signup": True,
         "oauth_providers": {"google": False, "github": False},
         "user": None,

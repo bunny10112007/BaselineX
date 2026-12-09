@@ -173,3 +173,11 @@ def test_tracer_filters_pep649_annotate_and_frozen_frames():
     assert "__annotate__" not in mod_funcs
     assert "exception" not in mod_events
     assert trace.first_divergence is None
+
+
+def test_incomplete_fuzz_worker_blocks_verification(monkeypatch):
+    source = "def add(a, b): return a + b"
+    monkeypatch.setattr(modernizer, "_run_subprocess", lambda *a, **kw: (0, "", "", ""))
+    result = modernizer._execute_python_parity_sync(source, "pass", "assert True")
+    assert result.fuzz_summary.worker_failed
+    assert not result.parity_verified

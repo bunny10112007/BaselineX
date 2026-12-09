@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -11,13 +12,17 @@ import {
   Layers,
   Loader2,
   Lock,
+  LogOut,
   Mail,
+  ShieldAlert,
   ShieldCheck,
   User,
 } from "lucide-react";
-import type {
-  AuthLoginResponse,
-  OAuthProvidersStatus,
+import {
+  buildWorkspaceHeaders,
+  type AuthLoginResponse,
+  type AuthUser,
+  type OAuthProvidersStatus,
 } from "../types/workspace";
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -34,11 +39,16 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   unverified_email:
     "Your identity provider account requires a verified email address.",
   signup_disabled: "New account registration is disabled on this workspace.",
+  not_authorized:
+    "Access denied. Your email, domain, or GitHub username is not authorized for this workspace.",
 };
 
 interface AuthPageProps {
   authRequired: boolean;
   allowSignup: boolean;
+  loginGateEnabled?: boolean;
+  loginVerified?: boolean;
+  pendingUser?: AuthUser | null;
   oauthProviders?: OAuthProvidersStatus;
   initialMode?: "signin" | "register";
   initialAuthError?: string | null;
@@ -46,6 +56,8 @@ interface AuthPageProps {
   defaultWorkspaceId?: string;
   onBackToLanding: () => void;
   onAuthSuccess: (auth: AuthLoginResponse) => void;
+  onVerifyLoginSuccess?: (user: AuthUser) => void;
+  onSignOut?: () => void;
   onApiKeyAuth: (apiKey: string, orgId: string, workspaceId: string) => void;
   onContinueDemo?: () => void;
 }
@@ -93,6 +105,9 @@ const GitHubGlyph: React.FC = () => (
 export const AuthPage: React.FC<AuthPageProps> = ({
   authRequired,
   allowSignup,
+  loginGateEnabled = false,
+  loginVerified = true,
+  pendingUser = null,
   oauthProviders = { google: false, github: false },
   initialMode = "signin",
   initialAuthError = null,
@@ -100,6 +115,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   defaultWorkspaceId = "ws_default",
   onBackToLanding,
   onAuthSuccess,
+  onVerifyLoginSuccess,
+  onSignOut,
   onApiKeyAuth,
   onContinueDemo,
 }) => {
@@ -123,6 +140,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     return null;
   });
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
+
+  const [verifyPassword, setVerifyPassword] = useState("");
+  const [verifyLoading, setVerifyLoading] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -153,6 +174,43 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   }, []);
 
   const activeMode = allowSignup ? mode : "signin";
+  const showStepUpRequired = Boolean(
+    loginGateEnabled && !loginVerified && pendingUser
+  );
+
+  async function handleVerifyLogin(event: React.FormEvent) {
+    event.preventDefault();
+    if (!pendingUser) return;
+    setVerifyError(null);
+    setVerifyLoading(true);
+    try {
+      const response = await fetch("/api/auth/verify-login", {
+        method: "POST",
+        credentials: "include",
+        headers: buildWorkspaceHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          confirm: true,
+          email: pendingUser.email,
+          ...(verifyPassword ? { password: verifyPassword } : {}),
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        setVerifyError(
+          (body && typeof body.detail === "string" && body.detail) ||
+            "Login verification failed."
+        );
+        return;
+      }
+      if (onVerifyLoginSuccess && body?.user) {
+        onVerifyLoginSuccess(body.user as AuthUser);
+      }
+    } catch {
+      setVerifyError("Network error while confirming login verification.");
+    } finally {
+      setVerifyLoading(false);
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -263,6 +321,118 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     }
   }
 
+  if (showStepUpRequired && pendingUser) {
+    return (
+      <div className="min-h-screen w-full bg-[#0A0A0C] text-zinc-100 flex flex-col px-6 sm:px-10 py-7 overflow-y-auto">
+        <header className="w-full flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to home</span>
+          </button>
+
+          <div className="inline-flex items-center gap-2 text-xs text-zinc-400">
+            <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
+            <span className="font-medium text-zinc-200">BaseLineX</span>
+          </div>
+        </header>
+
+        <main className="flex-1 flex flex-col items-center justify-center py-8">
+          <div className="w-full max-w-[420px] flex flex-col gap-6">
+            <div className="flex flex-col gap-2">
+              <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 px-3 py-1 text-[11px] font-mono uppercase tracking-[0.12em] text-indigo-300">
+                <ShieldAlert className="h-3.5 w-3.5" />
+                <span>Step-Up Verification</span>
+              </div>
+              <h1 className="text-3xl font-bold tracking-tight text-zinc-50">
+                Login Required
+              </h1>
+              <p className="text-sm text-zinc-400">
+                Confirm your identity for{" "}
+                <span className="font-mono text-zinc-200">{pendingUser.email}</span>{" "}
+                before entering the workspace.
+              </p>
+            </div>
+
+            <div className="bg-[#111114] border border-white/[0.08] rounded-2xl p-6 flex flex-col gap-4">
+              <div className="rounded-lg bg-[#070709] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between text-xs">
+                <span className="text-zinc-400">Tenant Scope</span>
+                <span className="font-mono text-zinc-200">
+                  {pendingUser.org_id}/{pendingUser.workspace_id}
+                </span>
+              </div>
+
+              <form onSubmit={handleVerifyLogin} className="flex flex-col gap-3.5">
+                <label className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-300">
+                      Workspace password
+                    </span>
+                    <span className="text-[11px] font-mono text-zinc-500">
+                      optional for OAuth
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Lock className="h-3.5 w-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="password"
+                      value={verifyPassword}
+                      onChange={(e) => setVerifyPassword(e.target.value)}
+                      placeholder="Confirm password or continue OAuth"
+                      autoComplete="current-password"
+                      className="w-full h-10 pl-9 pr-3.5 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs font-mono text-zinc-100 placeholder:text-zinc-600"
+                    />
+                  </div>
+                </label>
+
+                {verifyError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+                  >
+                    {verifyError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={verifyLoading}
+                  className="h-10 w-full rounded-full bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  {verifyLoading ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Verifying login...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Confirm &amp; enter workspace</span>
+                    </>
+                  )}
+                </button>
+              </form>
+
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="h-9 w-full rounded-full bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-300 flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <LogOut className="h-3.5 w-3.5 text-zinc-400" />
+                  <span>Sign out &amp; switch account</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen w-full bg-[#0A0A0C] text-zinc-100 flex flex-col px-6 sm:px-10 py-7 overflow-y-auto">
       {/* Top-left Back Navigation */}
@@ -286,6 +456,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       <main className="flex-1 flex flex-col items-center justify-center py-8">
         <div className="w-full max-w-[420px] flex flex-col gap-6">
           <div className="flex flex-col gap-1.5">
+            {loginGateEnabled && (
+              <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 px-3 py-1 mb-1 text-[11px] font-mono uppercase tracking-[0.12em] text-indigo-300">
+                <ShieldAlert className="h-3.5 w-3.5" />
+                <span>Login Required</span>
+              </div>
+            )}
             <h1 className="text-3xl font-bold tracking-tight text-zinc-50">
               {activeMode === "register"
                 ? "Create your account"
@@ -498,7 +674,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               </div>
             )}
 
-            {/* Collapsible API Key Sign-In */}
+            {/* Collapsible API Key Sign-In (disabled when strict Login Gate requires user verification) */}
+            {!loginGateEnabled && (
             <div className="pt-3 border-t border-white/[0.08]">
               <button
                 type="button"
@@ -590,6 +767,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 </form>
               )}
             </div>
+            )}
           </div>
 
           {/* Mode Switcher Footer */}

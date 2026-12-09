@@ -270,7 +270,7 @@ async def _execute_and_record_run(
         record_usage_event,
         org_id=active_tenant.org_id,
         workspace_id=active_tenant.workspace_id,
-        verified_modules=1,
+        verified_modules=int(report.status == "VERIFIED_PARITY" and report.parity.parity_verified),
         parity_runs=1,
     )
     return report_with_timing.model_copy(

@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import sqlite3
+from unittest.mock import AsyncMock, MagicMock
 from pathlib import Path
 import httpx
 import pytest
@@ -372,3 +373,22 @@ async def test_usage_endpoint_enforces_api_key_and_validates_params(client, monk
         params={"period": "2026-99"},
     )
     assert bad_period.status_code == 400
+
+@pytest.mark.parametrize("status,verified,expected", [
+    ("PARITY_FAILED", False, 0),
+    ("CITATION_ERROR", True, 0),
+    ("VERIFIED_PARITY", True, 1),
+])
+async def test_only_verified_reports_consume_quota(monkeypatch, status, verified, expected):
+    from app.routes import modernize
+
+    report = MagicMock(status=status)
+    report.parity.parity_verified = verified
+    monkeypatch.setattr(modernize, "modernize_and_verify_module", AsyncMock(return_value=report))
+    monkeypatch.setattr(modernize, "sync_modernization_audit_to_gcp", lambda *args: {})
+    await modernize._execute_and_record_run("worker.py", "pass", "Python 3.12")
+    from app.services.usage_meter import fetch_usage_summary
+
+    usage = fetch_usage_summary(org_id=DEFAULT_ORG_ID, workspace_id=DEFAULT_WORKSPACE_ID)
+    assert usage.verified_modules == expected
+    assert usage.parity_runs == 1

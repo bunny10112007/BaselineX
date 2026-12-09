@@ -200,10 +200,19 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
                     workspace_id TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
                     revoked INTEGER NOT NULL DEFAULT 0,
+                    login_verified INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL
                 )
                 """
             )
+            session_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(user_sessions)").fetchall()
+            }
+            if "login_verified" not in session_cols:
+                conn.execute(
+                    "ALTER TABLE user_sessions ADD COLUMN login_verified INTEGER NOT NULL DEFAULT 1"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, revoked, expires_at DESC)"
             )
@@ -602,6 +611,40 @@ def _compute_sqlite_metrics(
     }
 
 
+def _recent_tenant_documents(db, collection_name, descending, org_id, workspace_id, limit):
+    from google.cloud.firestore_v1.base_query import FieldFilter
+
+    query = db.collection(collection_name)
+    # Older documents omit default tenant fields, so match those after reading.
+    for field, value, default in (
+        ("org_id", org_id, DEFAULT_ORG_ID),
+        ("workspace_id", workspace_id, DEFAULT_WORKSPACE_ID),
+    ):
+        if value is not None and value != default:
+            query = query.where(filter=FieldFilter(field, "==", value))
+    query = query.order_by("created_at", direction=descending)
+    if org_id != DEFAULT_ORG_ID and workspace_id != DEFAULT_WORKSPACE_ID:
+        query = query.limit(limit)
+    from google.api_core.exceptions import FailedPrecondition
+
+    try:
+        return _take_matching_documents(query, org_id, workspace_id, limit)
+    except FailedPrecondition:
+        # Existing deployments may lack the compound index for a tenant query.
+        ordered = db.collection(collection_name).order_by("created_at", direction=descending)
+        return _take_matching_documents(ordered, org_id, workspace_id, limit)
+
+
+def _take_matching_documents(query, org_id, workspace_id, limit):
+    documents = []
+    for doc in query.stream():
+        if _matches_tenant(doc.to_dict() or {}, org_id, workspace_id):
+            documents.append(doc)
+            if len(documents) >= limit:
+                break
+    return documents
+
+
 def fetch_audit_runs(
     limit: int = 50,
     *,
@@ -618,20 +661,10 @@ def fetch_audit_runs(
             from google.cloud import firestore
 
             db = _get_firestore_client(firestore, project_id)
-            query_limit = limit if (org_id is None and workspace_id is None) else max(limit * 5, 250)
-            docs = (
-                db.collection(collection_name)
-                .order_by("created_at", direction=firestore.Query.DESCENDING)
-                .limit(query_limit)
-                .stream()
+            docs = _recent_tenant_documents(
+                db, collection_name, firestore.Query.DESCENDING, org_id, workspace_id, limit
             )
-            filtered = [
-                run
-                for doc in docs
-                for run in (_doc_to_audit_run(doc),)
-                if _matches_tenant(run, org_id, workspace_id)
-            ]
-            return filtered[:limit]
+            return [_doc_to_audit_run(doc) for doc in docs]
 
         try:
             runs = _run_gcp_with_timeout(_query_firestore)
@@ -811,12 +844,8 @@ def fetch_shadow_mismatches(
             from google.cloud import firestore
 
             db = _get_firestore_client(firestore, project_id)
-            query_limit = limit if (org_id is None and workspace_id is None) else max(limit * 5, 250)
-            docs = (
-                db.collection(collection_name)
-                .order_by("created_at", direction=firestore.Query.DESCENDING)
-                .limit(query_limit)
-                .stream()
+            docs = _recent_tenant_documents(
+                db, collection_name, firestore.Query.DESCENDING, org_id, workspace_id, limit
             )
             results: list[dict[str, Any]] = []
             for doc in docs:
@@ -835,9 +864,8 @@ def fetch_shadow_mismatches(
                     "gcp_sync_status": str(data.get("gcp_sync_status") or "synced"),
                     "created_at": str(data.get("created_at") or ""),
                 }
-                if _matches_tenant(item, org_id, workspace_id):
-                    results.append(item)
-            return results[:limit]
+                results.append(item)
+            return results
 
         try:
             return _run_gcp_with_timeout(_query), "gcp_firestore", True
