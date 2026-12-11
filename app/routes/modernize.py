@@ -107,6 +107,7 @@ class ModernizeRequest(BaseModel):
     target_runtime: str = Field(default="Python 3.12", min_length=2, max_length=64)
     repo_files: dict[str, str] | None = None
     policy_yaml: str | None = Field(default=None, max_length=20_000)
+    allow_public_compiler: bool = False
 
     @field_validator("file_path")
     @classmethod
@@ -240,6 +241,7 @@ async def _execute_and_record_run(
     policy: PolicyConfig | None = None,
     tenant: TenantContext | None = None,
     llm_config: LlmRuntimeConfig | None = None,
+    allow_public_compiler: bool = False,
 ) -> ModernizationReport:
     """Run single-module parity verification and record audit telemetry."""
     active_tenant = tenant or TenantContext()
@@ -256,6 +258,7 @@ async def _execute_and_record_run(
         policy=policy,
         tenant=active_tenant,
         llm_config=llm_config,
+        allow_public_compiler=allow_public_compiler,
     )
     duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
     report_with_timing = report.model_copy(update={"duration_ms": duration_ms})
@@ -343,6 +346,7 @@ async def run_modernization(
             policy=policy_cfg,
             tenant=tenant,
             llm_config=llm_config,
+            allow_public_compiler=req.allow_public_compiler,
         )
     except ModernizerServiceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
