@@ -17,7 +17,13 @@ from app.core import is_cloud_mode
 from app.core.auth import AUTH_ERROR_DETAIL, require_api_key
 from app.core.github_access import require_github_session_user, verify_github_repo_access
 from app.core.tenant import TenantContext, get_tenant_context
-from app.services.llm_provider import LlmRuntimeConfig, get_llm_config
+from app.services.llm_provider import (
+    LlmProviderError,
+    LlmRuntimeConfig,
+    enforce_ai_readiness_if_required,
+    get_llm_config,
+    get_llm_readiness_status,
+)
 from app.services.modernizer import (
     SAMPLE_LEGACY_CODE,
     SAMPLE_LEGACY_FILE,
@@ -168,18 +174,13 @@ class ApplyPatchResponse(BaseModel):
 class BatchFileItem(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     relative_path: str = Field(min_length=1, max_length=400)
-    source_code: str = Field(min_length=1, max_length=50_000)
+    source_code: str = Field(default="", max_length=50_000)
     target_runtime: str = Field(default="Python 3.12", min_length=2, max_length=64)
 
     @field_validator("relative_path")
     @classmethod
     def _validate_relative_path(cls, value: str) -> str:
         return _require_non_blank(value, "relative_path").strip()
-
-    @field_validator("source_code")
-    @classmethod
-    def _validate_source_code(cls, value: str) -> str:
-        return _require_non_blank(value, "source_code")
 
     @field_validator("target_runtime")
     @classmethod
@@ -206,9 +207,18 @@ def _format_sse(event: str, payload: dict[str, object]) -> str:
 
 
 class ModernizeRunResponse(ModernizationReport):
-    """Backwards-compatible ModernizationReport extended with server-issued receipt_id."""
+    """Backwards-compatible ModernizationReport extended with server-issued receipt_id and evidence fields."""
 
     receipt_id: str | None = None
+    runtime: str | None = None
+    verification_scope: VerificationScope | None = None
+    outcome: ReceiptOutcome | None = None
+    cases_run: int | None = None
+    cases_passed: int | None = None
+    runner_revision: str | None = None
+    source_sha256: str | None = None
+    display_candidate_sha256: str | None = None
+    candidate_sha256: str | None = None
 
 
 def _sha256_utf8(text: str) -> str:
@@ -415,6 +425,8 @@ async def _execute_and_record_run(
 ) -> ModernizeRunResponse:
     """Run single-module parity verification, persist a server receipt, and record telemetry."""
     active_tenant = tenant or TenantContext()
+    if llm_config is not None:
+        enforce_ai_readiness_if_required(llm_config)
     await asyncio.to_thread(enforce_monthly_module_quota, active_tenant)
 
     run_id = uuid.uuid4().hex[:12]
@@ -453,7 +465,20 @@ async def _execute_and_record_run(
         update={"gcp_sync_status": sync_meta.get("status", "skipped")}
     )
     response_payload = report_with_sync.model_dump()
-    response_payload["receipt_id"] = receipt_id
+    response_payload.update(
+        {
+            "receipt_id": receipt_id,
+            "runtime": receipt_payload["runtime"],
+            "verification_scope": receipt_payload["verification_scope"],
+            "outcome": receipt_payload["outcome"],
+            "cases_run": receipt_payload["cases_run"],
+            "cases_passed": receipt_payload["cases_passed"],
+            "runner_revision": receipt_payload["runner_revision"],
+            "source_sha256": receipt_payload["source_sha256"],
+            "display_candidate_sha256": receipt_payload["display_candidate_sha256"],
+            "candidate_sha256": receipt_payload["candidate_sha256"],
+        }
+    )
     return ModernizeRunResponse(**response_payload)
 
 
@@ -464,6 +489,17 @@ def _parse_optional_policy_yaml(policy_yaml: str | None) -> PolicyConfig | None:
         return parse_policy_yaml(policy_yaml)
     except PolicyParseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.get("/readiness")
+async def get_modernize_readiness(
+    llm_config: LlmRuntimeConfig = Depends(get_llm_config),
+) -> dict[str, Any]:
+    """Return non-secret active AI key mode and runner readiness state."""
+    try:
+        return get_llm_readiness_status(llm_config)
+    finally:
+        llm_config.clear_secret()
 
 
 @router.get("/policy-default")
@@ -548,7 +584,7 @@ async def run_modernization(
             llm_config=llm_config,
             allow_public_compiler=req.allow_public_compiler,
         )
-    except (ModernizerServiceError, ReceiptStoreError) as exc:
+    except (ModernizerServiceError, ReceiptStoreError, LlmProviderError) as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     finally:
         llm_config.clear_secret()
@@ -563,6 +599,11 @@ async def stream_batch_modernization(
 ) -> StreamingResponse:
     """Modernize repository files sequentially in topological order and stream SSE progress."""
     policy_cfg = _parse_optional_policy_yaml(req.policy_yaml)
+    try:
+        enforce_ai_readiness_if_required(llm_config)
+    except LlmProviderError as exc:
+        llm_config.clear_secret()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     await asyncio.to_thread(enforce_monthly_module_quota, tenant)
     batch_repo_files: dict[str, str] = dict(req.repo_files or {})
     for item in req.files:
@@ -586,6 +627,62 @@ async def stream_batch_modernization(
                         "total": total,
                     },
                 )
+
+                if not item.source_code.strip():
+                    empty_report = _build_batch_error_report(
+                        item,
+                        "Skipped empty source file (no executable statements).",
+                        tenant=tenant,
+                    )
+                    empty_sha = _sha256_utf8(item.source_code)
+                    empty_receipt_id = await asyncio.to_thread(
+                        save_receipt,
+                        tenant,
+                        {
+                            "schema_version": 1,
+                            "run_id": empty_report.run_id,
+                            "file_path": item.relative_path,
+                            "source_sha256": empty_sha,
+                            "display_candidate_sha256": empty_sha,
+                            "candidate_sha256": empty_sha,
+                            "tests_sha256": None,
+                            "runtime": _resolve_runtime_name(item.relative_path, item.target_runtime),
+                            "verification_scope": "structural_only",
+                            "outcome": "insufficient",
+                            "cases_run": 0,
+                            "cases_passed": 0,
+                            "policy_passed": True,
+                        },
+                    )
+                    empty_payload = empty_report.model_dump()
+                    empty_payload.update(
+                        {
+                            "receipt_id": empty_receipt_id,
+                            "runtime": _resolve_runtime_name(item.relative_path, item.target_runtime),
+                            "verification_scope": "structural_only",
+                            "outcome": "insufficient",
+                            "cases_run": 0,
+                            "cases_passed": 0,
+                            "source_sha256": empty_sha,
+                            "display_candidate_sha256": empty_sha,
+                            "candidate_sha256": empty_sha,
+                        }
+                    )
+                    empty_resp = ModernizeRunResponse(**empty_payload)
+                    yield _format_sse(
+                        "file_completed",
+                        {
+                            "relative_path": item.relative_path,
+                            "status": empty_resp.status,
+                            "parity_verified": False,
+                            "policy_passed": True,
+                            "attempts_used": 0,
+                            "skipped_empty": True,
+                            "receipt_id": empty_receipt_id,
+                            "report": empty_resp.model_dump(),
+                        },
+                    )
+                    continue
 
                 try:
                     report = await _execute_and_record_run(
@@ -625,7 +722,7 @@ async def stream_batch_modernization(
                         },
                     )
                     return
-                except ModernizerServiceError as exc:
+                except (ModernizerServiceError, LlmProviderError) as exc:
                     report = _build_batch_error_report(item, exc.detail, tenant=tenant)
 
                 policy_passed = (

@@ -16,7 +16,11 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import type { UsageSummaryResponse } from "../types/modernize";
+import type {
+  GitHubConnectionStatus,
+  ReadinessStatus,
+  UsageSummaryResponse,
+} from "../types/modernize";
 import {
   WORKSPACE_CHANGE_EVENT,
   apiFetch,
@@ -52,6 +56,84 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
   const [copiedNewKey, setCopiedNewKey] = useState(false);
   const [revokingKeyId, setRevokingKeyId] = useState<string | null>(null);
   const keysAbortRef = useRef<AbortController | null>(null);
+  const [readiness, setReadiness] = useState<ReadinessStatus | null>(null);
+  const [ghConnection, setGhConnection] = useState<GitHubConnectionStatus | null>(null);
+  const [ghTokenDraft, setGhTokenDraft] = useState("");
+  const [ghBusy, setGhBusy] = useState(false);
+  const [ghError, setGhError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadStatus = async () => {
+      try {
+        const [rRes, gRes] = await Promise.allSettled([
+          apiFetch("/api/modernize/readiness", { signal: controller.signal }),
+          apiFetch("/api/github/connection", { signal: controller.signal }),
+        ]);
+        if (controller.signal.aborted) return;
+        if (rRes.status === "fulfilled" && rRes.value.ok) {
+          setReadiness((await rRes.value.json()) as ReadinessStatus);
+        }
+        if (gRes.status === "fulfilled") {
+          if (gRes.value.ok) {
+            setGhConnection((await gRes.value.json()) as GitHubConnectionStatus);
+          } else {
+            setGhConnection({ connected: false, login: null });
+          }
+        }
+      } catch {
+        // Ignore abort errors
+      }
+    };
+    void loadStatus();
+    return () => controller.abort();
+  }, [workspaceScopeKey, config.llm_provider, config.llm_model, config.llm_base_url, config.llm_api_key]);
+
+  const handleConnectGithub = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ghTokenDraft.trim() || ghBusy) return;
+    setGhBusy(true);
+    setGhError(null);
+    try {
+      const res = await apiFetch("/api/github/connection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ github_token: ghTokenDraft.trim() }),
+      });
+      const body = (await res.json().catch(() => null)) as
+        | GitHubConnectionStatus
+        | { detail?: string }
+        | null;
+      if (!res.ok || !body || !("connected" in body)) {
+        throw new Error(
+          (body && "detail" in body && typeof body.detail === "string" && body.detail) ||
+            `Failed to connect GitHub (HTTP ${res.status}).`
+        );
+      }
+      setGhConnection(body);
+      setGhTokenDraft("");
+    } catch (err) {
+      setGhError(err instanceof Error ? err.message : "Failed to connect GitHub account.");
+    } finally {
+      setGhBusy(false);
+    }
+  };
+
+  const handleDisconnectGithub = async () => {
+    if (ghBusy) return;
+    setGhBusy(true);
+    setGhError(null);
+    try {
+      const res = await apiFetch("/api/github/connection", { method: "DELETE" });
+      if (res.ok) {
+        setGhConnection((await res.json()) as GitHubConnectionStatus);
+      }
+    } catch {
+      setGhError("Failed to disconnect GitHub account.");
+    } finally {
+      setGhBusy(false);
+    }
+  };
 
   useEffect(() => {
     const syncConfig = () => {
@@ -469,8 +551,66 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
         </div>
 
         <p className="text-[11px] font-mono text-zinc-500">
-          Stored locally in browser storage and forwarded ephemerally via X-BaseLineX-Llm-* headers.
+          {readiness && (
+            <span className="text-zinc-300 mr-2">
+              Active key mode: <strong className="text-indigo-300">{readiness.key_mode_label}</strong>.
+            </span>
+          )}
+          Stored locally in browser memory only and forwarded ephemerally via X-BaseLineX-Llm-* headers.
         </p>
+
+        {/* Session-Scoped GitHub Connection */}
+        <div className="pt-3 border-t border-white/[0.08] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-zinc-100">GitHub Account Connection</span>
+            <span
+              className={`font-mono text-[11px] px-2 py-0.5 rounded border ${
+                ghConnection?.connected
+                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                  : "bg-[#070709] border-white/[0.08] text-zinc-400"
+              }`}
+            >
+              {ghConnection?.connected && ghConnection.login
+                ? `Connected: @${ghConnection.login}`
+                : "Not connected"}
+            </span>
+          </div>
+          {ghConnection?.connected ? (
+            <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+              <span>Live PR exports recheck repo permissions automatically before creating branches.</span>
+              <button
+                type="button"
+                disabled={ghBusy}
+                onClick={() => void handleDisconnectGithub()}
+                className="h-7 px-2.5 rounded-md bg-[#070709] hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 text-zinc-300 hover:text-rose-200 transition-colors"
+              >
+                Disconnect
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleConnectGithub(e)} className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                value={ghTokenDraft}
+                onChange={(e) => setGhTokenDraft(e.target.value)}
+                placeholder="GitHub PAT (encrypted per session user)"
+                autoComplete="off"
+                aria-label="GitHub connection token"
+                className="h-8 flex-1 min-w-[180px] rounded-md bg-[#070709] border border-white/[0.08] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+              />
+              <button
+                type="submit"
+                disabled={ghBusy || !ghTokenDraft.trim()}
+                className="h-8 px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+              >
+                {ghBusy ? "Connecting..." : "Connect GitHub"}
+              </button>
+            </form>
+          )}
+          {ghError && (
+            <p className="text-[11px] text-rose-300">{ghError}</p>
+          )}
+        </div>
       </div>
 
       {/* Full-Width Card: Tenant-Scoped blx_live_ API Keys */}

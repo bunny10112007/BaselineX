@@ -122,6 +122,9 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
   const renderCheckRunLabel = (data: GitHubPrCheckSummary) => {
     if (data.check_run_status === "published") return "Check Run published";
     if (data.check_run_status === "skipped_missing_sha") return "Check Run skipped (missing SHA)";
+    if (data.check_run_status === "blocked_unverified") {
+      return "Check Run blocked (unverified source / missing receipt)";
+    }
     if (data.check_run_status === "failed") return "Check Run publish failed";
     return "Check Run skipped (no token)";
   };
