@@ -123,6 +123,7 @@ async def health() -> dict[str, object]:
     "/api/{path:path}",
     methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
     dependencies=_API_AUTH_DEPENDENCIES,
+    include_in_schema=False,
 )
 async def api_not_found(path: str) -> None:
     raise HTTPException(status_code=404, detail=f"API endpoint '/api/{path}' not found")

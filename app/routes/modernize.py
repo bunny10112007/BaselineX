@@ -237,16 +237,28 @@ def _resolve_runtime_name(file_path: str, target_runtime: str) -> str:
     return "python"
 
 
-def _resolve_legacy_scope(report: ModernizationReport) -> str:
+def _opt_str(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _resolve_legacy_scope(
+    report: ModernizationReport,
+    file_path: str = "",
+    target_runtime: str = "",
+) -> str:
     explicit_legacy = getattr(report, "runtime_scope", None)
     if explicit_legacy in {"executable", "sqlite_projection", "structural_only"}:
         return str(explicit_legacy)
-    if is_sql_target(report.file_path, report.target_runtime):
+    effective_file = _opt_str(getattr(report, "file_path", None)) or file_path
+    effective_runtime = _opt_str(getattr(report, "target_runtime", None)) or target_runtime
+    if is_sql_target(effective_file, effective_runtime):
         return "sqlite_projection"
+    parity = getattr(report, "parity", None)
+    test_output = _opt_str(getattr(parity, "test_output", None)) if parity is not None else None
     if (
-        is_java_target(report.file_path, report.target_runtime)
-        or is_dotnet_target(report.file_path, report.target_runtime)
-    ) and "structural_offline_fallback" in (report.parity.test_output or ""):
+        is_java_target(effective_file, effective_runtime)
+        or is_dotnet_target(effective_file, effective_runtime)
+    ) and "structural_offline_fallback" in (test_output or ""):
         return "structural_only"
     return "executable"
 
@@ -262,23 +274,38 @@ def _resolve_case_counts(
 
     if legacy_scope == "structural_only":
         return 0, 0
+    parity = getattr(report, "parity", None)
+    parity_verified = getattr(parity, "parity_verified", None) is True
+    tests_passed = getattr(parity, "tests_passed", None) is True
     if legacy_scope == "sqlite_projection":
-        return 1, 1 if report.parity.parity_verified else 0
+        return 1, 1 if parity_verified else 0
 
-    fuzz = report.parity.fuzz_summary
-    if fuzz is not None and not fuzz.worker_failed and fuzz.fuzz_cases_run > 0:
-        test_cases = 1 if report.characterization_tests.strip() else 0
-        cases_run = fuzz.fuzz_cases_run + test_cases
-        cases_passed = fuzz.fuzz_cases_passed + (test_cases if report.parity.tests_passed else 0)
+    fuzz = getattr(parity, "fuzz_summary", None) if parity is not None else None
+    fuzz_run = getattr(fuzz, "fuzz_cases_run", None) if fuzz is not None else None
+    fuzz_passed = getattr(fuzz, "fuzz_cases_passed", None) if fuzz is not None else None
+    tests_text = _opt_str(getattr(report, "characterization_tests", None)) or ""
+    if (
+        fuzz is not None
+        and getattr(fuzz, "worker_failed", None) is False
+        and type(fuzz_run) is int
+        and type(fuzz_passed) is int
+        and fuzz_run > 0
+    ):
+        test_cases = 1 if tests_text.strip() else 0
+        cases_run = fuzz_run + test_cases
+        cases_passed = fuzz_passed + (test_cases if tests_passed else 0)
         return cases_run, cases_passed
 
+    test_output = _opt_str(getattr(parity, "test_output", None)) if parity is not None else ""
+    baseline_exit = getattr(parity, "baseline_exit_code", None) if parity is not None else None
+    modernized_exit = getattr(parity, "modernized_exit_code", None) if parity is not None else None
     if (
-        report.characterization_tests.strip()
-        or report.parity.baseline_exit_code == 0
-        or report.parity.modernized_exit_code == 0
-        or report.parity.test_output.strip()
+        tests_text.strip()
+        or baseline_exit == 0
+        or modernized_exit == 0
+        or (test_output or "").strip()
     ):
-        passed = 1 if (report.parity.parity_verified and report.parity.tests_passed) else 0
+        passed = 1 if (parity_verified and tests_passed) else 0
         return 1, passed
 
     return 0, 0
@@ -309,33 +336,47 @@ def _resolve_verification_scope(
 def _build_receipt_payload(
     report: ModernizationReport,
     legacy_code: str,
+    *,
+    fallback_run_id: str = "",
+    fallback_file_path: str = "",
+    fallback_target_runtime: str = "",
 ) -> dict[str, Any]:
-    source_sha256 = getattr(report, "source_sha256", None) or _sha256_utf8(legacy_code)
-    display_candidate_sha256 = getattr(report, "display_candidate_sha256", None) or _sha256_utf8(
-        report.modernized_code
+    effective_run_id = _opt_str(getattr(report, "run_id", None)) or fallback_run_id or uuid.uuid4().hex[:12]
+    effective_file_path = _opt_str(getattr(report, "file_path", None)) or fallback_file_path or "module.py"
+    effective_target_runtime = _opt_str(getattr(report, "target_runtime", None)) or fallback_target_runtime or "Python 3.12"
+    effective_modernized = _opt_str(getattr(report, "modernized_code", None))
+    if effective_modernized is None:
+        effective_modernized = legacy_code
+    effective_tests = _opt_str(getattr(report, "characterization_tests", None)) or ""
+
+    source_sha256 = _opt_str(getattr(report, "source_sha256", None)) or _sha256_utf8(legacy_code)
+    display_candidate_sha256 = _opt_str(getattr(report, "display_candidate_sha256", None)) or _sha256_utf8(
+        effective_modernized
     )
-    deployable_code = getattr(report, "deployable_code", None)
+    deployable_code = _opt_str(getattr(report, "deployable_code", None))
     candidate_sha256 = (
-        getattr(report, "candidate_sha256", None)
+        _opt_str(getattr(report, "candidate_sha256", None))
         or (
             _sha256_utf8(deployable_code)
-            if isinstance(deployable_code, str)
+            if deployable_code is not None
             else display_candidate_sha256
         )
     )
-    tests_sha256 = getattr(report, "tests_sha256", None) or (
-        _sha256_utf8(report.characterization_tests) if report.characterization_tests else None
+    tests_sha256 = _opt_str(getattr(report, "tests_sha256", None)) or (
+        _sha256_utf8(effective_tests) if effective_tests else None
     )
 
-    policy_passed = (
-        report.policy_evaluation.passed if report.policy_evaluation is not None else True
-    )
-    legacy_scope = _resolve_legacy_scope(report)
+    policy_eval = getattr(report, "policy_evaluation", None)
+    explicit_policy_passed = getattr(policy_eval, "passed", None) if policy_eval is not None else None
+    policy_passed = explicit_policy_passed if isinstance(explicit_policy_passed, bool) else True
+
+    legacy_scope = _resolve_legacy_scope(report, effective_file_path, effective_target_runtime)
     cases_run, cases_passed = _resolve_case_counts(report, legacy_scope)
     verification_scope = _resolve_verification_scope(report, legacy_scope, cases_run)
 
+    report_status = _opt_str(getattr(report, "status", None))
     if (
-        report.status == "VERIFIED_PARITY"
+        report_status == "VERIFIED_PARITY"
         and cases_run >= 1
         and cases_passed == cases_run
         and policy_passed
@@ -346,24 +387,26 @@ def _build_receipt_payload(
     else:
         outcome = "fail"
 
-    runner_revision = getattr(report, "runner_revision", None)
-    if runner_revision is None and report.parity.runner_backend == "remote_isolated_runner":
+    runner_revision = _opt_str(getattr(report, "runner_revision", None))
+    parity = getattr(report, "parity", None)
+    runner_backend = _opt_str(getattr(parity, "runner_backend", None)) if parity is not None else None
+    if runner_revision is None and runner_backend == "remote_isolated_runner":
         runner_revision = os.getenv("BASELINEX_RUNNER_IMAGE", "").strip() or None
 
     return {
         "schema_version": 1,
-        "run_id": report.run_id,
-        "file_path": report.file_path,
-        "repo_full_name": getattr(report, "repo_full_name", None),
-        "base_commit_sha": getattr(report, "base_commit_sha", None),
+        "run_id": effective_run_id,
+        "file_path": effective_file_path,
+        "repo_full_name": _opt_str(getattr(report, "repo_full_name", None)),
+        "base_commit_sha": _opt_str(getattr(report, "base_commit_sha", None)),
         "source_sha256": source_sha256,
         "display_candidate_sha256": display_candidate_sha256,
         "candidate_sha256": candidate_sha256,
         "tests_sha256": tests_sha256,
-        "baseline_snapshot_sha256": getattr(report, "baseline_snapshot_sha256", None),
-        "candidate_snapshot_sha256": getattr(report, "candidate_snapshot_sha256", None),
-        "runtime": getattr(report, "runtime", None)
-        or _resolve_runtime_name(report.file_path, report.target_runtime),
+        "baseline_snapshot_sha256": _opt_str(getattr(report, "baseline_snapshot_sha256", None)),
+        "candidate_snapshot_sha256": _opt_str(getattr(report, "candidate_snapshot_sha256", None)),
+        "runtime": _opt_str(getattr(report, "runtime", None))
+        or _resolve_runtime_name(effective_file_path, effective_target_runtime),
         "verification_scope": verification_scope,
         "outcome": outcome,
         "cases_run": cases_run,
@@ -445,14 +488,20 @@ async def _execute_and_record_run(
     duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
     report_with_timing = report.model_copy(update={"duration_ms": duration_ms})
 
-    receipt_payload = _build_receipt_payload(report_with_timing, legacy_code)
+    receipt_payload = _build_receipt_payload(
+        report_with_timing,
+        legacy_code,
+        fallback_run_id=run_id,
+        fallback_file_path=file_path,
+        fallback_target_runtime=target_runtime,
+    )
     receipt_id = await asyncio.to_thread(save_receipt, active_tenant, receipt_payload)
 
     sync_meta = await asyncio.to_thread(
         sync_modernization_audit_to_gcp,
         run_id,
-        report_with_timing.model_dump(),
-        report_with_timing.unified_diff,
+        report_with_timing.model_dump() if isinstance(report_with_timing, BaseModel) else {},
+        _opt_str(getattr(report_with_timing, "unified_diff", None)) or "",
     )
     await asyncio.to_thread(
         record_usage_event,
@@ -464,21 +513,22 @@ async def _execute_and_record_run(
     report_with_sync = report_with_timing.model_copy(
         update={"gcp_sync_status": sync_meta.get("status", "skipped")}
     )
+    evidence_updates = {
+        "receipt_id": receipt_id,
+        "runtime": receipt_payload["runtime"],
+        "verification_scope": receipt_payload["verification_scope"],
+        "outcome": receipt_payload["outcome"],
+        "cases_run": receipt_payload["cases_run"],
+        "cases_passed": receipt_payload["cases_passed"],
+        "runner_revision": receipt_payload["runner_revision"],
+        "source_sha256": receipt_payload["source_sha256"],
+        "display_candidate_sha256": receipt_payload["display_candidate_sha256"],
+        "candidate_sha256": receipt_payload["candidate_sha256"],
+    }
+    if not isinstance(report_with_sync, BaseModel):
+        return report_with_sync.model_copy(update=evidence_updates)
     response_payload = report_with_sync.model_dump()
-    response_payload.update(
-        {
-            "receipt_id": receipt_id,
-            "runtime": receipt_payload["runtime"],
-            "verification_scope": receipt_payload["verification_scope"],
-            "outcome": receipt_payload["outcome"],
-            "cases_run": receipt_payload["cases_run"],
-            "cases_passed": receipt_payload["cases_passed"],
-            "runner_revision": receipt_payload["runner_revision"],
-            "source_sha256": receipt_payload["source_sha256"],
-            "display_candidate_sha256": receipt_payload["display_candidate_sha256"],
-            "candidate_sha256": receipt_payload["candidate_sha256"],
-        }
-    )
+    response_payload.update(evidence_updates)
     return ModernizeRunResponse(**response_payload)
 
 
