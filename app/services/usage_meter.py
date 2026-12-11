@@ -267,3 +267,53 @@ def enforce_monthly_module_quota(
             period=summary.period,
         )
     return summary
+
+
+# Reservations and successful-module settlement share one SQLite write transaction.
+# Leases survive process crashes and expire after the bounded execution window.
+def _reserve_module(tenant, reservation):
+    import time
+    with _sqlite_session(_get_audit_db_path()) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS module_reservations (id TEXT PRIMARY KEY, org_id TEXT, workspace_id TEXT, period TEXT, expires REAL)")
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM module_reservations WHERE expires < ?", (time.time(),))
+        period = current_billing_period()
+        used = conn.execute("SELECT COALESCE(SUM(verified_modules),0) FROM tenant_usage_monthly WHERE org_id=? AND workspace_id=? AND period=?", (tenant.org_id, tenant.workspace_id, period)).fetchone()[0]
+        active = conn.execute("SELECT COUNT(*) FROM module_reservations WHERE org_id=? AND workspace_id=? AND period=?", (tenant.org_id, tenant.workspace_id, period)).fetchone()[0]
+        quota = get_monthly_module_quota()
+        if quota is not None and used + active >= quota:
+            raise QuotaExceededError(org_id=tenant.org_id, workspace_id=tenant.workspace_id, used=used + active, quota=quota, period=period)
+        conn.execute("INSERT INTO module_reservations VALUES (?,?,?,?,?)", (reservation,tenant.org_id,tenant.workspace_id,period,time.time()+3600))
+        conn.commit()
+        return period
+
+
+def _settle_module(tenant, reservation, period, verified):
+    with _sqlite_session(_get_audit_db_path()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if verified:
+            conn.execute("INSERT INTO tenant_usage_monthly (org_id,workspace_id,period,verified_modules,parity_runs,pr_checks,updated_at) VALUES (?,?,?,1,0,0,?) ON CONFLICT(org_id,workspace_id,period) DO UPDATE SET verified_modules=verified_modules+1", (tenant.org_id,tenant.workspace_id,period,datetime.now(timezone.utc).isoformat()))
+        conn.execute("DELETE FROM module_reservations WHERE id=?", (reservation,))
+        conn.commit()
+
+
+def metered_module(fn):
+    import functools
+    import inspect
+    import uuid
+    import asyncio
+    @functools.wraps(fn)
+    async def wrapped(*args, **kwargs):
+        bound = inspect.signature(fn).bind(*args, **kwargs)
+        tenant = bound.arguments.get("tenant") or TenantContext()
+        reservation = uuid.uuid4().hex
+        period = await asyncio.to_thread(_reserve_module, tenant, reservation)
+        verified = False
+        try:
+            report = await fn(*args, **kwargs)
+            verified = report.status == "VERIFIED_PARITY" and report.parity.parity_verified and (report.policy_evaluation is None or report.policy_evaluation.passed)
+            return report
+        finally:
+            await asyncio.shield(asyncio.to_thread(_settle_module, tenant, reservation, period, verified))
+    return wrapped

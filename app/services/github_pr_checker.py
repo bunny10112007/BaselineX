@@ -76,6 +76,7 @@ class ParsedPullRequestEvent(BaseModel):
     pr_number: int = Field(ge=1)
     head_sha: str = ""
     base_ref: str = ""
+    base_sha: str = ""
     head_ref: str = ""
     html_url: str = ""
 
@@ -86,6 +87,7 @@ class PrChangedFile(BaseModel):
     filename: str
     status: str = "modified"
     source_code: str = ""
+    baseline_source: str | None = None
     target_runtime: str | None = None
 
 
@@ -278,6 +280,7 @@ def parse_pull_request_webhook(payload: dict[str, Any]) -> ParsedPullRequestEven
         pr_number=raw_pr_num,
         head_sha=head_sha,
         base_ref=base_ref,
+        base_sha=str(base_obj.get("sha") or ""),
         head_ref=head_ref,
         html_url=html_url,
     )
@@ -431,7 +434,7 @@ async def fetch_pr_changed_files_from_github(
 
             candidates: list[tuple[str, str]] = []
             skipped_files: list[str] = []
-            truncated = False
+            truncated = bool(files_resp.links.get("next"))
 
             for item in raw_items:
                 if not isinstance(item, dict):
@@ -477,6 +480,7 @@ async def fetch_pr_changed_files_from_github(
                         filename=norm_name,
                         status=status,
                         source_code=source_text,
+                        baseline_source=await _fetch_repo_file_at_ref(client, repo_full_name=event.repo_full_name, file_path=norm_name, ref=event.base_sha or event.base_ref, token=resolved_token, allow_404=True),
                         target_runtime=SUPPORTED_EXTENSION_RUNTIMES[suffix],
                     )
                 )
@@ -487,7 +491,7 @@ async def fetch_pr_changed_files_from_github(
                     client,
                     repo_full_name=event.repo_full_name,
                     file_path=".baselinex.yml",
-                    ref=resolved_head_sha,
+                    ref=event.base_sha or event.base_ref,
                     token=resolved_token,
                     allow_404=True,
                 )
@@ -574,6 +578,7 @@ async def evaluate_pull_request_files(
     else:
         active_policy = PolicyConfig()
 
+    baseline_by_path = {f.filename: f.baseline_source for f in bundle.files}
     eligible_files: list[tuple[str, str, str]] = []
     skipped_files = list(bundle.skipped_files)
     truncated = bundle.truncated
@@ -608,17 +613,20 @@ async def evaluate_pull_request_files(
     for norm_path, source_code, target_runtime in eligible_files:
         run_id = uuid.uuid4().hex[:12]
         try:
+            if baseline_by_path.get(norm_path) is None:
+                raise ModernizerServiceError(422, "Base source unavailable; this file cannot receive a parity verdict.")
             report = await modernize_and_verify_module(
                 run_id=run_id,
                 file_path=norm_path,
-                legacy_code=source_code,
+                legacy_code=baseline_by_path.get(norm_path) if baseline_by_path.get(norm_path) is not None else source_code,
+                candidate_code=source_code,
                 target_runtime=target_runtime,
                 repo_files=repo_files_map,
                 policy=active_policy,
                 tenant=active_tenant,
             )
             policy_eval = report.policy_evaluation or evaluate_policy(report, active_policy)
-            parity_ok = report.parity.parity_verified and report.status == "VERIFIED_PARITY"
+            parity_ok = report.parity.parity_verified and report.status == "VERIFIED_PARITY" and baseline_by_path.get(norm_path) is not None
             policy_ok = policy_eval.passed
             file_passed = parity_ok and policy_ok
 
@@ -650,7 +658,7 @@ async def evaluate_pull_request_files(
                     target_runtime=target_runtime,
                     run_id=run_id,
                     status=report.status,
-                    parity_verified=report.parity.parity_verified,
+                    parity_verified=parity_ok,
                     policy_passed=policy_ok,
                     passed=file_passed,
                     violations=policy_eval.violations,
@@ -681,11 +689,12 @@ async def evaluate_pull_request_files(
 
     checked_files = len(results)
     completed_modules = sum(1 for item in results if item.status != "ERROR")
+    verified_modules = sum(1 for item in results if item.passed)
     await asyncio.to_thread(
         record_usage_event,
         org_id=active_tenant.org_id,
         workspace_id=active_tenant.workspace_id,
-        verified_modules=completed_modules,
+        verified_modules=0,  # settled per verified module
         parity_runs=completed_modules,
         pr_checks=1,
     )
@@ -701,7 +710,7 @@ async def evaluate_pull_request_files(
         repo=event.repo_full_name,
         pr_number=event.pr_number,
         head_sha=effective_head_sha,
-        base_ref=event.base_ref,
+        base_ref=event.base_sha or event.base_ref,
         head_ref=event.head_ref,
         installation_id=event.installation_id,
         org_id=active_tenant.org_id,
@@ -827,7 +836,7 @@ async def publish_github_check_run(
     """Publish a completed GitHub Check Run when token and head_sha are available."""
     conclusion: Literal["success", "failure"] = (
         "success"
-        if summary.failed_count == 0 and len(summary.policy_violations) == 0
+        if summary.checked_files > 0 and not summary.truncated and not summary.skipped_files and summary.failed_count == 0 and len(summary.policy_violations) == 0
         else "failure"
     )
     effective_sha = summary.head_sha.strip()

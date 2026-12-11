@@ -6,6 +6,10 @@ import pytest
 def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep pytest runs isolated from live audit DB and ambient auth secrets."""
     monkeypatch.setenv("BASELINEX_AUDIT_DB", str(tmp_path / "audit.db"))
+    for name in ("BASELINEX_GITHUB_REPOSITORIES", "BASELINEX_ALLOWED_EMAILS",
+                 "BASELINEX_ALLOWED_DOMAINS", "BASELINEX_ALLOWED_GITHUB_LOGINS",
+                 "BASELINEX_LOGIN_GATE_ENABLED"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("BASELINEX_API_KEYS", raising=False)
     monkeypatch.delenv("BASELINEX_CLOUD_MODE", raising=False)
     monkeypatch.delenv("BASELINEX_ONLINECOMPILER_API_KEY", raising=False)
@@ -16,6 +20,7 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BASELINEX_GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("BASELINEX_MONTHLY_MODULE_QUOTA", raising=False)
+    monkeypatch.delenv("BASELINEX_CONNECTION_ENCRYPTION_KEY", raising=False)
     monkeypatch.delenv("BASELINEX_LLM_PROVIDER", raising=False)
     monkeypatch.delenv("BASELINEX_LLM_BASE_URL", raising=False)
     monkeypatch.delenv("BASELINEX_LLM_API_KEY", raising=False)

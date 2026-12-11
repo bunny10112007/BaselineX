@@ -38,7 +38,7 @@ def _docker_command(name: str, image: str) -> list[str]:
     ]
 
 
-def _execute(job: RunnerRequest, image: str) -> bytes:
+def _execute_container(job: RunnerRequest, image: str) -> bytes:
     if not _slots.acquire(blocking=False):
         raise HTTPException(429, "Runner capacity exhausted.")
     name = "baselinex-job-" + uuid.uuid4().hex
@@ -86,6 +86,35 @@ def _execute(job: RunnerRequest, image: str) -> bytes:
             except (OSError, subprocess.TimeoutExpired):
                 pass
         _slots.release()
+
+
+def _execute(job: RunnerRequest, image: str) -> bytes:
+    """Compare independent container observations outside submitted-code jobs."""
+    if job.operation != "parity" or job.runtime not in {"python", "node"}:
+        return _execute_container(job, image)
+    from app.services.modernizer import ParityCheckResult
+    def observed(source):
+        siblings = dict(job.repo_files or {})
+        siblings[job.file_path] = source
+        isolated = job.model_copy(update={"operation": "observe", "legacy_code": source, "modernized_code": source,
+                                          "repo_files": siblings})
+        return ParityCheckResult.model_validate_json(_execute_container(isolated, image))
+    baseline = observed(job.legacy_code)
+    candidate = observed(job.modernized_code)
+    suite = ParityCheckResult.model_validate_json(_execute_container(job, image))
+    match = baseline.baseline_stdout == candidate.modernized_stdout
+    complete = not any("...[truncated" in out for out in (baseline.baseline_stdout, candidate.modernized_stdout))
+    verified = complete and match and baseline.baseline_exit_code == 0 and candidate.modernized_exit_code == 0 and baseline.stdout_exact_match and candidate.stdout_exact_match and suite.parity_verified
+    result = suite.model_copy(update={
+        "baseline_exit_code": baseline.baseline_exit_code,
+        "modernized_exit_code": candidate.modernized_exit_code,
+        "baseline_stdout": baseline.baseline_stdout,
+        "modernized_stdout": candidate.modernized_stdout,
+        "stdout_exact_match": match,
+        "parity_verified": verified,
+        "test_output": suite.test_output if verified else "Independent execution evidence failed. " + suite.test_output,
+    })
+    return result.model_dump_json().encode()
 
 
 @app.post("/v1/execute")

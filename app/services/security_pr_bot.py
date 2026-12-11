@@ -477,9 +477,18 @@ async def run_github_security_autopatch_pr(
         except SecurityPatchError as exc:
             raise SecurityPrBotError(exc.status_code, exc.detail) from exc
 
+        from app.services.security_gate import prepare_deployable_code
+        try:
+            deployable = {path: prepare_deployable_code(orig_by_path.get(path, ""), content)
+                          for path, content in patch_res.patched_files.items()}
+        except ValueError as exc:
+            raise SecurityPrBotError(422, str(exc)) from exc
+        if verify_parity and patch_res.failed_code_files and not dry_run:
+            raise SecurityPrBotError(409, "Security patch verification failed or is unavailable; publication blocked.")
+
         changed_files: dict[str, str] = {
             path: content
-            for path, content in patch_res.patched_files.items()
+            for path, content in deployable.items()
             if orig_by_path.get(path) != content
         }
         pr_markdown = build_security_pr_markdown(

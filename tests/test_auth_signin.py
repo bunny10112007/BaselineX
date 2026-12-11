@@ -27,7 +27,7 @@ def test_register_sets_cookie_slugifies_tenant_and_blocks_duplicate_email():
     assert "password_hash" not in json.dumps(body)
     assert body["user"]["email"] == "alice@acme.com"
     assert body["user"]["full_name"] == "Alice Engineer"
-    assert body["user"]["org_id"] == "acme-fintech-corp"
+    assert body["user"]["org_id"].startswith("acme-fintech-corp-")
     assert body["user"]["workspace_id"] == "payments-core"
     assert body["user"]["role"] == "owner"
     token = body["session_token"]
@@ -135,7 +135,7 @@ def test_login_valid_and_invalid_credentials():
     payload = good.json()
     assert "password_hash" not in json.dumps(payload)
     assert payload["user"]["email"] == "bob@beta.io"
-    assert payload["user"]["org_id"] == "beta-org"
+    assert payload["user"]["org_id"] == reg.json()["user"]["org_id"]
     assert payload["user"]["workspace_id"] == "ws_default"
     assert payload["session_token"]
 
@@ -171,7 +171,7 @@ def test_auth_me_anonymous_and_session():
     me_cookie = anon_client.get("/api/auth/me")
     assert me_cookie.status_code == 200
     assert me_cookie.json()["authenticated"] is True
-    assert me_cookie.json()["user"]["org_id"] == "gamma-labs"
+    assert me_cookie.json()["user"]["org_id"] == reg.json()["user"]["org_id"]
     assert "password_hash" not in json.dumps(me_cookie.json())
 
     # Header works cleanly on a stateless client
@@ -212,7 +212,7 @@ def test_auth_required_enforces_401_and_accepts_session_or_api_key(monkeypatch):
     # Cookie auth succeeds and scopes to Delta Org
     cookie_usage = user_client.get("/api/usage")
     assert cookie_usage.status_code == 200
-    assert cookie_usage.json()["org_id"] == "delta-org"
+    assert cookie_usage.json()["org_id"] == reg.json()["user"]["org_id"]
     assert cookie_usage.json()["workspace_id"] == "core"
 
     # Header X-BaseLineX-Session and Authorization: Bearer both work
@@ -294,13 +294,13 @@ def test_session_blocks_cross_tenant_header_and_query_spoofing(monkeypatch):
     )
     assert spoof_usage.status_code == 200
     usage_data = spoof_usage.json()
-    assert usage_data["org_id"] == "org-alpha"
+    assert usage_data["org_id"] == reg_a.json()["user"]["org_id"]
     assert usage_data["workspace_id"] == "ws-alpha"
     assert usage_data["verified_modules"] == 0
 
     # Bob sees his own verified module recorded under org-beta (not spoofed org-alpha)
     bob_usage = bob_client.get("/api/usage").json()
-    assert bob_usage["org_id"] == "org-beta"
+    assert bob_usage["org_id"] == reg_b.json()["user"]["org_id"]
     assert bob_usage["workspace_id"] == "ws-beta"
     assert bob_usage["verified_modules"] == 1
 
@@ -315,7 +315,7 @@ def test_session_blocks_cross_tenant_header_and_query_spoofing(monkeypatch):
     # Bob sees his audit run with org/actor locked to his verified session
     bob_audit = bob_client.get("/api/audit/runs").json()
     assert len(bob_audit["runs"]) == 1
-    assert bob_audit["runs"][0]["org_id"] == "org-beta"
+    assert bob_audit["runs"][0]["org_id"] == reg_b.json()["user"]["org_id"]
     assert bob_audit["runs"][0]["workspace_id"] == "ws-beta"
     assert bob_audit["runs"][0]["actor"] == "bob.beta@example.com"
 

@@ -240,6 +240,7 @@ async def test_fetch_pr_changed_files_uses_mock_transport_and_redacts_token_on_e
 
 
 async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping(client, monkeypatch):
+    monkeypatch.setenv("BASELINEX_GITHUB_REPOSITORIES", json.dumps({"org_github/ws_pr_checks": ["org/payroll"]}))
     secret = "whsec_end_to_end"
     monkeypatch.setenv("BASELINEX_GITHUB_WEBHOOK_SECRET", secret)
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
@@ -256,13 +257,16 @@ async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping
                         "def compute_tax(amount):\n"
                         "    return int((amount * 10) / 100)\n\n"
                         'if __name__ == "__main__":\n'
+                        "    print(compute_tax(500))\n"), baseline_source=("def compute_tax(amount):\n"
+                        "    return int((amount * 10) / 100)\n\n"
+                        'if __name__ == "__main__":\n'
                         "    print(compute_tax(500))\n"
                     ),
                 ),
                 PrChangedFile(
                     filename="queries/ledger.sql",
                     status="added",
-                    source_code="SELECT IFNULL(42, 0) AS val;\n",
+                    source_code="SELECT IFNULL(42, 0) AS val;\n", baseline_source="SELECT IFNULL(42, 0) AS val;\n",
                 ),
             ],
             policy_yaml=(
@@ -297,7 +301,7 @@ async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping
     assert data["head_sha"] == "cafebabe1234"
     assert data["org_id"] == "org_github"
     assert data["workspace_id"] == "ws_pr_checks"
-    assert data["actor"] == "github-app"
+    assert data["actor"] == "github_webhook"
     assert data["checked_files"] == 2
     assert data["passed_count"] == 2
     assert data["failed_count"] == 0
@@ -332,13 +336,16 @@ async def test_pr_checker_reports_policy_violations_and_caps_file_count(monkeypa
                 "def run_expr(expr):\n"
                 "    return eval(expr)\n\n"
                 'if __name__ == "__main__":\n'
+                "    print(run_expr('2 + 3'))\n"), baseline_source=("def run_expr(expr):\n"
+                "    return eval(expr)\n\n"
+                'if __name__ == "__main__":\n'
                 "    print(run_expr('2 + 3'))\n"
             ),
         )
     ] + [
         PrChangedFile(
             filename=f"mods/m_{idx:02d}.py",
-            source_code=f"def fn_{idx}():\n    return {idx}\n\nif __name__ == '__main__':\n    print(fn_{idx}())\n",
+            source_code=f"def fn_{idx}():\n    return {idx}\n\nif __name__ == '__main__':\n    print(fn_{idx}())\n", baseline_source=f"def fn_{idx}():\n    return {idx}\n\nif __name__ == '__main__':\n    print(fn_{idx}())\n",
         )
         for idx in range(MAX_PR_CHANGED_FILES + 2)
     ]
@@ -387,7 +394,7 @@ async def test_manual_pr_check_enforces_api_key_auth_and_works_in_cloud_mode(cli
         "files": [
             {
                 "filename": "handler.py",
-                "source_code": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n",
+                "source_code": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n", "baseline_source": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n",
             }
         ],
     }
@@ -460,7 +467,7 @@ async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
         prefetched_files=[
             PrChangedFile(
                 filename="ok.py",
-                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
+                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n", baseline_source="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
             )
         ],
         record_audit=False,
@@ -482,7 +489,7 @@ async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
         prefetched_files=[
             PrChangedFile(
                 filename="ok.py",
-                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
+                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n", baseline_source="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
             )
         ],
         record_audit=False,
@@ -535,7 +542,7 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
         prefetched_files=[
             PrChangedFile(
                 filename="clean.py",
-                source_code="def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n",
+                source_code="def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n", baseline_source="def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n",
             )
         ],
         transport=transport,
@@ -567,7 +574,7 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
         prefetched_files=[
             PrChangedFile(
                 filename="danger.py",
-                source_code="def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n",
+                source_code="def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n", baseline_source="def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n",
             )
         ],
         transport=transport,
@@ -632,18 +639,20 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
 async def test_manual_pr_check_omitting_head_sha_skips_check_run_gracefully(client, monkeypatch):
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_present_but_no_sha")
+    monkeypatch.setenv("BASELINEX_API_KEYS", "operator-test-key")
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     res = await client.post(
         "/api/github/pr-check",
+        headers={"X-API-Key": "operator-test-key"},
         json={
             "repo_full_name": "acme/panel-test",
             "pr_number": 55,
             "files": [
                 {
                     "filename": "app.py",
-                    "source_code": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n",
+                    "source_code": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n", "baseline_source": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n",
                 }
             ],
         },

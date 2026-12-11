@@ -229,7 +229,7 @@ def test_google_oauth_callback_provisions_user_and_rejects_unverified_or_blocked
         app.state.oauth_http_transport = None
 
 
-def test_github_oauth_links_existing_user_and_picks_primary_verified_email(
+def test_github_oauth_refuses_automatic_link_to_unverified_password_account(
     monkeypatch,
 ):
     monkeypatch.setenv("BASELINEX_GITHUB_OAUTH_CLIENT_ID", "gh-client-1")
@@ -287,17 +287,11 @@ def test_github_oauth_links_existing_user_and_picks_primary_verified_email(
             follow_redirects=False,
         )
         assert cb_res.status_code == 302
-        assert cb_res.headers["location"] == "/"
-
-        me = gh_client.get("/api/auth/me").json()
-        assert me["authenticated"] is True
-        assert me["user"]["id"] == existing_user_id
-        assert me["user"]["org_id"] == "acme-robotics"
-        assert me["user"]["workspace_id"] == "firmware"
-
-        usage = gh_client.get("/api/usage")
-        assert usage.status_code == 200
-        assert usage.json()["org_id"] == "acme-robotics"
+        assert cb_res.headers["location"] == "/?auth_error=account_link_required"
+        assert gh_client.get("/api/auth/me").json()["authenticated"] is False
+        with _sqlite_session(_get_audit_db_path()) as conn:
+            assert conn.execute("SELECT 1 FROM user_oauth_identities WHERE user_id = ?",
+                                (existing_user_id,)).fetchone() is None
     finally:
         app.state.oauth_http_transport = None
 

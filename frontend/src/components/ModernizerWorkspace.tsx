@@ -105,12 +105,13 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
   const raw = await res.text().catch(() => "");
   if (!raw) return fallback;
   try {
-    const parsed = JSON.parse(raw) as { detail?: string | Array<{ msg?: string }> };
+    const parsed = JSON.parse(raw) as { detail?: string | Array<{ msg?: string; loc?: Array<string | number> }> };
     if (typeof parsed.detail === "string" && parsed.detail.trim()) {
       return parsed.detail;
     }
     if (Array.isArray(parsed.detail) && parsed.detail[0]?.msg) {
-      return parsed.detail[0].msg;
+      const error = parsed.detail[0];
+      return `${error.loc?.join(" → ") ?? "Request"}: ${error.msg}`;
     }
   } catch {
     return raw.slice(0, 220);
@@ -546,7 +547,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          files: repoScan.files.map((entry) => ({
+          files: repoScan.files.filter((entry) => entry.source_code.trim()).map((entry) => ({
             relative_path: entry.relative_path,
             source_code: entry.source_code,
             target_runtime: runtimeForRepoEntry(entry),
@@ -1106,6 +1107,10 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                   </span>
                 </div>
               </div>
+
+              {report.parity.verification_scope === "sqlite_projection" && (
+                <div className="px-3.5 py-2 text-xs text-amber-300 border-b border-[var(--bx-border)]">SQLite projection passed or failed as shown above. PostgreSQL execution has not been verified.</div>
+              )}
 
               {/* Policy-as-Code Compliance Gate Banner */}
               {policyEval && (

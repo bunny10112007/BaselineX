@@ -71,7 +71,7 @@ _PG_NUMERIC_COLON_RE = re.compile(
 )
 
 
-def normalize_postgres_for_sqlite_exec(pg_sql: str) -> str:
+def _normalize_sql_tokens(pg_sql: str) -> str:
     """Translate PostgreSQL dialect constructs cleanly into an executable SQLite projection."""
     out = pg_sql
     out = _CAST_TS_RE.sub(r"DATETIME(\1)", out)
@@ -86,6 +86,12 @@ def normalize_postgres_for_sqlite_exec(pg_sql: str) -> str:
     out = re.sub(r"\bFALSE\b", "0", out, flags=re.IGNORECASE)
     out = re.sub(r"\bNULLS\s+(?:FIRST|LAST)\b", "", out, flags=re.IGNORECASE)
     return out
+
+
+def normalize_postgres_for_sqlite_exec(pg_sql: str) -> str:
+    protected = re.compile(r"('(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|--[^\n]*|/\*.*?\*/)", re.DOTALL)
+    return "".join(part if i % 2 else _normalize_sql_tokens(part)
+                   for i, part in enumerate(protected.split(pg_sql)))
 
 
 def _split_sql_statements(sql_text: str) -> list[str]:

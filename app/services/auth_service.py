@@ -293,14 +293,9 @@ def derive_signup_tenant_ids(
     workspace_name: str | None = None,
 ) -> tuple[str, str]:
     """Derive isolated tenant (org_id, workspace_id) slugs for a newly registered user."""
-    if org_name and org_name.strip():
-        org_id = slugify_tenant_name(org_name, fallback=f"org-{secrets.token_hex(4)}")
-    else:
-        local_part = email.split("@", 1)[0]
-        base = slugify_tenant_name(local_part, fallback="org")
-        suffix = secrets.token_hex(3)
-        trimmed = base[:56].strip(".-_") or "org"
-        org_id = validate_tenant_identifier(f"{trimmed}-{suffix}", "org_id")
+    # Names are labels, never authority to join an existing organization.
+    base = slugify_tenant_name(org_name or email.split("@", 1)[0], fallback="org")
+    org_id = validate_tenant_identifier(f"{base[:31].rstrip('.-_')}-{uuid.uuid4().hex}", "org_id")
 
     if workspace_name and workspace_name.strip():
         workspace_id = slugify_tenant_name(workspace_name, fallback=DEFAULT_WORKSPACE_ID)
@@ -309,11 +304,31 @@ def derive_signup_tenant_ids(
     return org_id, workspace_id
 
 
+def has_identity_allowlist() -> bool:
+    return bool(get_allowed_emails() or get_allowed_domains() or get_allowed_github_logins())
+
+
+def user_identity_is_safe(user: AuthUser, *, identity_verified: bool = False) -> bool:
+    """Reject legacy shared scopes and unverified allowlisted identities."""
+    with _sqlite_session(_get_audit_db_path()) as conn:
+        collision = conn.execute(
+            "SELECT 1 FROM users WHERE org_id = ? AND workspace_id = ? AND id != ? LIMIT 1",
+            (user.org_id, user.workspace_id, user.id),
+        ).fetchone()
+        verified = conn.execute(
+            "SELECT 1 FROM user_oauth_identities WHERE user_id = ? LIMIT 1", (user.id,)
+        ).fetchone()
+    return collision is None and (
+        not (has_identity_allowlist() or verified is not None) or identity_verified
+    )
+
+
 def create_session(
     user: AuthUser,
     ttl_hours: int | None = None,
     *,
     login_verified: bool = True,
+    identity_verified: bool = False,
 ) -> tuple[str, str]:
     """Create a persisted opaque session and return (raw_token, expires_at_iso)."""
     raw_token = secrets.token_urlsafe(32)
@@ -330,8 +345,8 @@ def create_session(
             conn.execute(
                 """
                 INSERT INTO user_sessions (
-                    token_hash, user_id, org_id, workspace_id, expires_at, revoked, login_verified, created_at
-                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                    token_hash, user_id, org_id, workspace_id, expires_at, revoked, login_verified, created_at, identity_verified
+                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
                 """,
                 (
                     token_hash,
@@ -341,6 +356,7 @@ def create_session(
                     expires_at,
                     verified_flag,
                     created_at,
+                    int(identity_verified),
                 ),
             )
     return raw_token, expires_at
@@ -356,6 +372,8 @@ def register_user(
 ) -> tuple[AuthUser, str, str]:
     """Create a new user + tenant workspace and issue an initial verified session."""
     normalized_email = normalize_email(email)
+    if has_identity_allowlist():
+        raise NotAuthorizedError("Verified OAuth sign-in is required when identity allowlists are configured.")
     if not is_email_authorized(normalized_email):
         raise NotAuthorizedError(
             "Your email or domain is not authorized to register on this workspace."
@@ -436,6 +454,8 @@ def authenticate_user(*, email: str, password: str) -> tuple[AuthUser, str, str]
         )
 
     user = _row_to_auth_user(row)
+    if not user_identity_is_safe(user):
+        raise NotAuthorizedError("Account requires verified identity or operator tenant repair.")
     raw_token, expires_at = create_session(user, login_verified=True)
     return user, raw_token, expires_at
 
@@ -450,7 +470,7 @@ def get_session_by_token(raw_token: str) -> ActiveSession | None:
     with _sqlite_session(db_path) as conn:
         row = conn.execute(
             f"""
-            SELECT u.{_USER_PUBLIC_COLUMNS.replace(', ', ', u.')}, s.expires_at, s.login_verified
+            SELECT u.{_USER_PUBLIC_COLUMNS.replace(', ', ', u.')}, s.expires_at, s.login_verified, s.identity_verified
             FROM user_sessions AS s
             JOIN users AS u ON u.id = s.user_id
             WHERE s.token_hash = ? AND s.revoked = 0
@@ -467,6 +487,8 @@ def get_session_by_token(raw_token: str) -> ActiveSession | None:
     except ValueError:
         return None
     if expires_at <= _utc_now():
+        return None
+    if not user_identity_is_safe(_row_to_auth_user(row), identity_verified=bool(row["identity_verified"])):
         return None
     return ActiveSession(
         user=_row_to_auth_user(row),

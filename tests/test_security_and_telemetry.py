@@ -193,7 +193,7 @@ def test_node_parity_captures_telemetry_without_stdout_pollution():
         "test('parity', () => { assert.equal(modernAdd(3, 4), legacyAdd(3, 4)); });\n"
     )
 
-    parity = modernizer._execute_node_parity_sync(legacy_cjs, modern_mts, test_mjs)
+    parity = modernizer._execute_node_parity_sync(legacy_cjs, modern_mts, test_mjs, file_path="module.mts")
 
     assert parity.parity_verified is True
     assert parity.stdout_exact_match is True

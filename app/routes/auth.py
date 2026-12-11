@@ -368,6 +368,7 @@ def oauth_callback(
     raw_token, _expires_at = create_session(
         user,
         login_verified=not is_login_gate_enabled(),
+        identity_verified=True,
     )
     redirect_resp = RedirectResponse(url="/", status_code=302)
     _clear_oauth_state_cookie(redirect_resp)

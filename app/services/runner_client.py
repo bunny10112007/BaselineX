@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 MAX_RUNNER_REQUEST = 8 * 1024 * 1024
 MAX_RUNNER_RESPONSE = 8 * 1024 * 1024
-RUNNER_TIMEOUT = 180.0
+RUNNER_TIMEOUT = 510.0
 
 
 class RunnerError(Exception):
@@ -19,7 +19,7 @@ class RunnerError(Exception):
 
 class RunnerRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    operation: Literal["parity", "trace"]
+    operation: Literal["parity", "trace", "observe"]
     runtime: Literal["python", "node", "sql", "java", "dotnet"]
     legacy_code: str
     modernized_code: str

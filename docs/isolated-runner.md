@@ -15,5 +15,11 @@ The public API sends parity and trace jobs to an operator-configured HTTPS gatew
 - Without a provisioned gateway, hosted modernization intentionally fails closed; the UI, authentication and non-execution operations remain available.
 - This is an isolation implementation, not an audited security boundary. Deployment tests and independent security review are required before accepting untrusted repositories. Container isolation is not the same as proof that generated tests or results are trustworthy.
 - The job contains source files (including any secrets they contain) and is transmitted to the trusted runner over TLS. Use only a runner under your control; remove credentials from repositories before submission.
-- Native Java/.NET toolchains and PostgreSQL are not installed by this initial runner image. Existing structural/SQLite projection limitations are separate verification-accuracy work. Do not represent them as native verification.
+- The job image includes Java 21 and .NET 8. Missing SDKs and offline structural checks remain unverified. PostgreSQL is not installed: SQL results are SQLite projections and do not establish PostgreSQL parity.
 - A full durable job queue, per-tenant scheduling, restart cleanup/reconciliation and stronger result integrity are follow-up work.
+
+## Verification integrity update
+
+Python and Node parity requests now collect baseline and candidate observations in separate disposable containers. The trusted gateway compares those observations and also requires the original characterization/fuzz suite to pass. Source/test mutation is rejected by the worker. This needs deployment testing on the actual gVisor host; mocked transport tests do not establish isolation.
+
+The job image now includes Java 21 and the .NET 8 SDK. Structural fallback is explicitly unverified. SQL remains a SQLite projection, not PostgreSQL execution. Native toolchain checks currently compare program output; they do not prove all methods equivalent.

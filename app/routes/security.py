@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import asyncio
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.core.auth import require_api_key
+from app.core.github_access import require_server_github_access
 from app.core.tenant import TenantContext, get_tenant_context
 from app.services.llm_provider import LlmRuntimeConfig, get_llm_config
 from app.services.security_patcher import (
@@ -142,9 +144,11 @@ async def scan_security_advisories(
         raw_cache = form.get("use_cache")
         if isinstance(raw_cache, str) and raw_cache.strip().lower() in {"false", "0", "no"}:
             use_cache = False
-        zip_bytes = await uploaded.read()
+        zip_bytes = await uploaded.read(10 * 1024 * 1024 + 1)
+        if len(zip_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(413, "Archive exceeds the 10 MB upload limit.")
         try:
-            files_to_scan = extract_security_files_from_zip(zip_bytes)
+            files_to_scan = await asyncio.to_thread(extract_security_files_from_zip, zip_bytes)
         except SecurityPatchError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
         if not files_to_scan:
@@ -163,7 +167,7 @@ async def scan_security_advisories(
         try:
             req = SecurityScanRequest.model_validate(raw_json)
         except ValidationError as exc:
-            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+            raise HTTPException(status_code=422, detail=exc.errors(include_context=False)) from exc
         use_cache = req.use_cache
         files_to_scan = req.resolved_files()
 
@@ -201,10 +205,12 @@ async def auto_patch_security_findings(
 @router.post("/github-autopatch-pr", response_model=GitHubAutoPatchPrResponse)
 async def github_security_autopatch_pr(
     req: GitHubAutoPatchPrRequest,
+    request: Request,
     tenant: TenantContext = Depends(get_tenant_context),
     llm_config: LlmRuntimeConfig = Depends(get_llm_config),
 ) -> GitHubAutoPatchPrResponse:
     try:
+        require_server_github_access(request, req.repo, tenant)
         return await run_github_security_autopatch_pr(
             repo=req.repo,
             base_branch=req.base_branch,

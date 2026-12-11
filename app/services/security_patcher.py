@@ -21,6 +21,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.security_gate import prepare_deployable_code
 from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
 from app.core.tenant import (
     DEFAULT_ACTOR,
@@ -1643,8 +1644,16 @@ def extract_security_files_from_zip(zip_bytes: bytes) -> list[tuple[str, str]]:
                             continue
                         if len(extracted) >= MAX_SECURITY_FILES:
                             break
-                        raw = zf.read(info)
-                        total_uncompressed += len(raw)
+                        if info.file_size > MAX_UNCOMPRESSED_BYTES - total_uncompressed:
+                            raise SecurityPatchError(413, "Uncompressed archive exceeds the 30 MB safety limit.")
+                        chunks = []
+                        with zf.open(info) as member:
+                            while chunk := member.read(65536):
+                                total_uncompressed += len(chunk)
+                                if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
+                                    raise SecurityPatchError(413, "Uncompressed archive exceeds the 30 MB safety limit.")
+                                chunks.append(chunk)
+                        raw = b"".join(chunks)
                         if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                             raise SecurityPatchError(
                                 413, "Uncompressed archive exceeds the 30 MB safety limit."
@@ -1831,7 +1840,8 @@ async def run_security_auto_patch(
                 report = await modernize_and_verify_module(
                     run_id=run_id,
                     file_path=norm,
-                    legacy_code=c_res.patched_content,
+                    legacy_code=raw_content,
+                    candidate_code=prepare_deployable_code(raw_content, c_res.patched_content),
                     target_runtime=target_runtime,
                     tenant=active_tenant,
                     llm_config=llm_config,
@@ -1860,11 +1870,11 @@ async def run_security_auto_patch(
         elif verify_parity and suffix == ".php":
             c_res = c_res.model_copy(
                 update={
-                    "parity_verified": True,
-                    "parity_status": "PHP_SINK_HARDENED",
+                    "parity_verified": False,
+                    "parity_status": "UNVERIFIED_PHP_RUNTIME",
                 }
             )
-            verified_code_files += 1
+            failed_code_files += 1
 
         updated_code_results.append(c_res)
 
@@ -1873,7 +1883,7 @@ async def run_security_auto_patch(
             record_usage_event,
             org_id=active_tenant.org_id,
             workspace_id=active_tenant.workspace_id,
-            verified_modules=max(1, verified_code_files),
+            verified_modules=0,  # settled per verified module
             parity_runs=max(1, verified_code_files + failed_code_files),
         )
 

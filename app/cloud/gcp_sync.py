@@ -213,6 +213,10 @@ def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
                 conn.execute(
                     "ALTER TABLE user_sessions ADD COLUMN login_verified INTEGER NOT NULL DEFAULT 1"
                 )
+            if "identity_verified" not in session_cols:
+                conn.execute(
+                    "ALTER TABLE user_sessions ADD COLUMN identity_verified INTEGER NOT NULL DEFAULT 0"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, revoked, expires_at DESC)"
             )

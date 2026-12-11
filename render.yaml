@@ -2,7 +2,12 @@ services:
   - type: web
     name: baselinex
     runtime: docker
-    plan: free
+    plan: starter
+    numInstances: 1
+    disk:
+      name: baselinex-data
+      mountPath: /app/.baselinex-artifacts
+      sizeGB: 1
     healthCheckPath: /health
     envVars:
       - key: BASELINEX_CLOUD_MODE

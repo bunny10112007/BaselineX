@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.auth import require_api_key
-from app.core.tenant import TenantContext, get_tenant_context, resolve_tenant_context
+from app.core.github_access import require_server_github_access, webhook_repository_tenant
+from app.core.tenant import TenantContext, get_tenant_context
 from app.services import github_pr_checker
 from app.services.github_pr_checker import (
     GITHUB_REPO_RE,
@@ -37,6 +38,7 @@ class ManualPrFileInput(BaseModel):
 
     filename: str = Field(min_length=1, max_length=400)
     source_code: str = Field(max_length=MAX_PR_FILE_CHARS)
+    baseline_source: str | None = Field(default=None, max_length=MAX_PR_FILE_CHARS)
     target_runtime: str | None = Field(default=None, max_length=64)
 
 
@@ -82,28 +84,6 @@ class ManualPrCheckRequest(BaseModel):
         return cleaned
 
 
-def _resolve_webhook_tenant(
-    request: Request,
-    query_org_id: str | None,
-    query_workspace_id: str | None,
-) -> TenantContext:
-    header_tenant = get_tenant_context(request)
-    if query_org_id is None and query_workspace_id is None:
-        return header_tenant
-    try:
-        return resolve_tenant_context(
-            org_id=query_org_id if query_org_id is not None else header_tenant.org_id,
-            workspace_id=(
-                query_workspace_id
-                if query_workspace_id is not None
-                else header_tenant.workspace_id
-            ),
-            actor=header_tenant.actor,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
 @router.post(
     "/webhook",
     response_model=GitHubPrCheckSummary | GitHubWebhookIgnoredResponse,
@@ -129,7 +109,6 @@ async def handle_github_webhook(
     except GitHubPrCheckError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
-    tenant = _resolve_webhook_tenant(request, org_id, workspace_id)
     event_name = (request.headers.get("X-GitHub-Event") or "").strip().lower()
     if event_name != "pull_request":
         return GitHubWebhookIgnoredResponse(
@@ -156,6 +135,7 @@ async def handle_github_webhook(
 
     try:
         parsed_event = github_pr_checker.parse_pull_request_webhook(payload)
+        tenant = webhook_repository_tenant(parsed_event.repo_full_name)
         return await github_pr_checker.evaluate_pull_request_files(
             parsed_event,
             tenant=tenant,
@@ -171,9 +151,12 @@ async def handle_github_webhook(
 )
 async def trigger_manual_pr_check(
     req: ManualPrCheckRequest,
+    request: Request,
     tenant: TenantContext = Depends(get_tenant_context),
 ) -> GitHubPrCheckSummary:
     """Manual/CI trigger to verify changed PR files against parity and .baselinex.yml policy."""
+    if not (req.github_token or "").strip():
+        require_server_github_access(request, req.repo_full_name, tenant)
     event = ParsedPullRequestEvent(
         action="manual",
         installation_id=req.installation_id,
@@ -188,6 +171,7 @@ async def trigger_manual_pr_check(
             PrChangedFile(
                 filename=item.filename,
                 source_code=item.source_code,
+                baseline_source=item.baseline_source,
                 target_runtime=item.target_runtime,
             )
             for item in req.files
@@ -205,3 +189,70 @@ async def trigger_manual_pr_check(
         )
     except GitHubPrCheckError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+# Repository connection is separate from OAuth sign-in and operator credentials.
+def _connection_user(request: Request):
+    user = getattr(request.state, "session_user", None)
+    if user is None:
+        raise HTTPException(403, "Sign in to BaseLineX to connect a GitHub account.")
+    return user
+
+
+class ConnectGitHubRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    token: str = Field(min_length=1, max_length=400, repr=False)
+
+
+class GitHubConnectionResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    connected: bool
+    login: str | None = None
+
+
+class ConnectedGitHubRepository(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    full_name: str
+    default_branch: str
+    private: bool
+
+
+class GitHubRepositoriesResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    repositories: list[ConnectedGitHubRepository]
+    page: int = Field(ge=1)
+    has_more: bool
+
+
+def _transport(request):
+    return getattr(request.app.state, "github_connection_transport", None)
+
+
+@router.get("/connection", response_model=GitHubConnectionResponse, dependencies=[Depends(require_api_key)])
+async def github_connection_status(request: Request):
+    import asyncio
+    from app.services.github_connection import connection_status
+    return await asyncio.to_thread(connection_status, _connection_user(request))
+
+
+@router.post("/connection", response_model=GitHubConnectionResponse, dependencies=[Depends(require_api_key)])
+async def connect_github_account(payload: ConnectGitHubRequest, request: Request):
+    from app.services.github_connection import connect
+    token = payload.token.strip()
+    if not token:
+        raise HTTPException(422, "GitHub token must not be blank.")
+    return await connect(_connection_user(request), token, transport=_transport(request))
+
+
+@router.delete("/connection", response_model=GitHubConnectionResponse, dependencies=[Depends(require_api_key)])
+async def disconnect_github_account(request: Request):
+    import asyncio
+    from app.services.github_connection import disconnect
+    await asyncio.to_thread(disconnect, _connection_user(request))
+    return {"connected": False, "login": None}
+
+
+@router.get("/repositories", response_model=GitHubRepositoriesResponse, dependencies=[Depends(require_api_key)])
+async def list_connected_repositories(request: Request, page: int = Query(default=1, ge=1, le=100)):
+    from app.services.github_connection import repositories
+    return await repositories(_connection_user(request), page, transport=_transport(request))

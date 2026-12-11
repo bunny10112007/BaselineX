@@ -22,6 +22,8 @@ def main() -> int:
                 env=build_safe_sandbox_env(), parity_verified=job.parity_verified,
                 file_path=job.file_path, repo_files=job.repo_files,
             )
+        elif job.operation == "observe":
+            result = modernizer.observe_source_sync(job.legacy_code, job.file_path, job.repo_files, job.runtime)
         else:
             runner = {
                 "python": modernizer._execute_python_parity_sync,

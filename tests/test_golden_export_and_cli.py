@@ -62,7 +62,7 @@ async def test_golden_test_filename_and_code_generated_and_runnable(tmp_path, mo
     )
     assert js_report.golden_test_filename == "tests/legacy_invoice_service.parity.test.mjs"
     assert 'import test from "node:test"' in js_report.golden_test_code
-    assert "calculateInvoice" in js_report.golden_test_code
+    assert "modern_mod.js" in js_report.golden_test_code
 
 
 async def test_export_pr_markdown_includes_golden_test_fields(client, monkeypatch):

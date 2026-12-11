@@ -53,7 +53,7 @@ def test_allowlist_blocks_unauthorized_password_register_and_login(monkeypatch):
             is None
         )
 
-    # Allowlisted domain succeeds
+    # A matching unverified domain is insufficient to establish ownership.
     domain_reg = client.post(
         "/api/auth/register",
         json={
@@ -63,7 +63,7 @@ def test_allowlist_blocks_unauthorized_password_register_and_login(monkeypatch):
             "org_name": "Trusted Org",
         },
     )
-    assert domain_reg.status_code == 201
+    assert domain_reg.status_code == 403
 
     # Explicitly allowlisted email outside allowed domain succeeds
     vip_reg = client.post(
@@ -74,7 +74,7 @@ def test_allowlist_blocks_unauthorized_password_register_and_login(monkeypatch):
             "full_name": "VIP Partner",
         },
     )
-    assert vip_reg.status_code == 201
+    assert vip_reg.status_code == 403
 
     # Existing user outside tightened allowlist: bad password -> 401, valid password -> 403
     bad_pw = client.post(
@@ -357,7 +357,7 @@ def test_tenant_helper_ignores_unverified_and_revoked_allowlist_sessions(monkeyp
                 ),
             )
 
-    unverified_token, _ = create_session(user, login_verified=False)
+    unverified_token, _ = create_session(user, login_verified=False, identity_verified=True)
 
     def _make_request(token: str) -> Request:
         scope = {
@@ -373,7 +373,7 @@ def test_tenant_helper_ignores_unverified_and_revoked_allowlist_sessions(monkeyp
     assert unverified_ctx.org_id == DEFAULT_ORG_ID
 
     # Verified session resolves user's tenant context
-    verified_token, _ = create_session(user, login_verified=True)
+    verified_token, _ = create_session(user, login_verified=True, identity_verified=True)
     verified_ctx = get_tenant_context(_make_request(verified_token))
     assert verified_ctx.org_id == "acme-org"
     assert verified_ctx.workspace_id == "ws-core"

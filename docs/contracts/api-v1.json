@@ -1,0 +1,2262 @@
+{
+  "contract_version": 1,
+  "paths": {
+    "/api/github/connection": {
+      "delete": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubConnectionResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "github"
+        ]
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubConnectionResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "github"
+        ]
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectGitHubRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubConnectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "github"
+        ]
+      }
+    },
+    "/api/github/pr-check": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualPrCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubPrCheckSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "github"
+        ]
+      }
+    },
+    "/api/github/repositories": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubRepositoriesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "github"
+        ]
+      }
+    },
+    "/api/modernize/batch-stream": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchStreamRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/create-github-pr": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGitHubPrRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubPrResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/export-pr-markdown": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportPrMarkdownRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrMarkdownExport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/run": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModernizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModernizationReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/security/auto-patch": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecurityAutoPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityAutoPatchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/api/usage": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSummaryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "usage"
+        ]
+      }
+    }
+  },
+  "schemas": {
+    "AdvisoryVulnerability": {
+      "additionalProperties": false,
+      "properties": {
+        "advisory_id": {
+          "type": "string"
+        },
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cache_hit": {
+          "default": false,
+          "type": "boolean"
+        },
+        "current_version": {
+          "type": "string"
+        },
+        "ecosystem": {
+          "enum": [
+            "npm",
+            "PyPI",
+            "Packagist",
+            "Maven"
+          ],
+          "type": "string"
+        },
+        "fixed_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "package_name": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MODERATE",
+            "LOW"
+          ],
+          "type": "string"
+        },
+        "source": {
+          "default": "osv_live",
+          "enum": [
+            "osv_live",
+            "sqlite_cache",
+            "offline_catalog"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "advisory_id",
+        "ecosystem",
+        "package_name",
+        "current_version",
+        "severity",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "BatchFileItem": {
+      "additionalProperties": false,
+      "properties": {
+        "relative_path": {
+          "maxLength": 400,
+          "minLength": 1,
+          "type": "string"
+        },
+        "source_code": {
+          "maxLength": 50000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "target_runtime": {
+          "default": "Python 3.12",
+          "maxLength": 64,
+          "minLength": 2,
+          "type": "string"
+        }
+      },
+      "required": [
+        "relative_path",
+        "source_code"
+      ],
+      "type": "object"
+    },
+    "BatchStreamRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/components/schemas/BatchFileItem"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "policy_yaml": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repo_files": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stop_on_failure": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "type": "object"
+    },
+    "CodePatchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/components/schemas/CodeSinkFix"
+          },
+          "type": "array"
+        },
+        "language": {
+          "type": "string"
+        },
+        "original_content": {
+          "type": "string"
+        },
+        "parity_status": {
+          "default": "not_run",
+          "type": "string"
+        },
+        "parity_verified": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "patched_content": {
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unified_diff": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "language",
+        "original_content",
+        "patched_content",
+        "unified_diff"
+      ],
+      "type": "object"
+    },
+    "CodeSinkFix": {
+      "additionalProperties": false,
+      "properties": {
+        "attack_class": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MODERATE",
+            "LOW"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "rule_id",
+        "attack_class",
+        "severity",
+        "line",
+        "description"
+      ],
+      "type": "object"
+    },
+    "ConnectGitHubRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "maxLength": 400,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "ConnectedGitHubRepository": {
+      "additionalProperties": false,
+      "properties": {
+        "default_branch": {
+          "type": "string"
+        },
+        "full_name": {
+          "type": "string"
+        },
+        "private": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "full_name",
+        "default_branch",
+        "private"
+      ],
+      "type": "object"
+    },
+    "CreateGitHubPrRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "base_branch": {
+          "default": "main",
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "github_token": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "include_golden_test": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pr_title": {
+          "anyOf": [
+            {
+              "maxLength": 250,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repo_full_name": {
+          "maxLength": 200,
+          "minLength": 3,
+          "type": "string"
+        },
+        "report": {
+          "$ref": "#/components/schemas/ModernizationReport"
+        }
+      },
+      "required": [
+        "report",
+        "repo_full_name"
+      ],
+      "type": "object"
+    },
+    "ExecutionTraceSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_1_divergence": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/TraceDivergence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baseline_events": {
+          "items": {
+            "$ref": "#/components/schemas/TraceEvent"
+          },
+          "type": "array"
+        },
+        "first_divergence": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/TraceDivergence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "modernized_events": {
+          "items": {
+            "$ref": "#/components/schemas/TraceEvent"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ExportPrMarkdownRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "report": {
+          "$ref": "#/components/schemas/ModernizationReport"
+        }
+      },
+      "required": [
+        "report"
+      ],
+      "type": "object"
+    },
+    "FuzzMismatch": {
+      "additionalProperties": false,
+      "properties": {
+        "function_name": {
+          "type": "string"
+        },
+        "inputs_repr": {
+          "type": "string"
+        },
+        "legacy_output": {
+          "type": "string"
+        },
+        "modernized_output": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "function_name",
+        "inputs_repr",
+        "legacy_output",
+        "modernized_output"
+      ],
+      "type": "object"
+    },
+    "FuzzSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "fuzz_cases_passed": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "fuzz_cases_run": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "fuzz_mismatches": {
+          "items": {
+            "$ref": "#/components/schemas/FuzzMismatch"
+          },
+          "type": "array"
+        },
+        "worker_failed": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fuzz_cases_run",
+        "fuzz_cases_passed"
+      ],
+      "type": "object"
+    },
+    "GitHubConnectionResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "login": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "connected"
+      ],
+      "type": "object"
+    },
+    "GitHubPrCheckSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "default": "local_dev",
+          "type": "string"
+        },
+        "base_ref": {
+          "default": "",
+          "type": "string"
+        },
+        "check_run_conclusion": {
+          "anyOf": [
+            {
+              "enum": [
+                "success",
+                "failure"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "check_run_detail": {
+          "default": "",
+          "type": "string"
+        },
+        "check_run_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "check_run_status": {
+          "default": "skipped_no_token",
+          "enum": [
+            "published",
+            "skipped_no_token",
+            "skipped_missing_sha",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "check_run_url": {
+          "default": "",
+          "type": "string"
+        },
+        "checked_files": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "failed_count": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "head_ref": {
+          "default": "",
+          "type": "string"
+        },
+        "head_sha": {
+          "default": "",
+          "type": "string"
+        },
+        "installation_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "org_id": {
+          "default": "org_default",
+          "type": "string"
+        },
+        "passed_count": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "policy_violations": {
+          "items": {
+            "$ref": "#/components/schemas/PrPolicyViolationSummary"
+          },
+          "type": "array"
+        },
+        "pr_number": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/components/schemas/PrFileCheckResult"
+          },
+          "type": "array"
+        },
+        "skipped_files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "default": "PASSED",
+          "enum": [
+            "PASSED",
+            "FAILED",
+            "NO_SUPPORTED_FILES"
+          ],
+          "type": "string"
+        },
+        "truncated": {
+          "default": false,
+          "type": "boolean"
+        },
+        "workspace_id": {
+          "default": "ws_default",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "pr_number",
+        "checked_files",
+        "passed_count",
+        "failed_count"
+      ],
+      "type": "object"
+    },
+    "GitHubPrResult": {
+      "additionalProperties": false,
+      "properties": {
+        "branch_name": {
+          "type": "string"
+        },
+        "pr_number": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "pr_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pr_url",
+        "branch_name",
+        "pr_number"
+      ],
+      "type": "object"
+    },
+    "GitHubRepositoriesResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "has_more": {
+          "type": "boolean"
+        },
+        "page": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "repositories": {
+          "items": {
+            "$ref": "#/components/schemas/ConnectedGitHubRepository"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "repositories",
+        "page",
+        "has_more"
+      ],
+      "type": "object"
+    },
+    "HTTPValidationError": {
+      "properties": {
+        "detail": {
+          "items": {
+            "$ref": "#/components/schemas/ValidationError"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "LineCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "end_line": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "finding": {
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file_path",
+        "start_line",
+        "end_line",
+        "finding"
+      ],
+      "type": "object"
+    },
+    "ManifestPatchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dependencies_scanned": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "ecosystem": {
+          "enum": [
+            "npm",
+            "PyPI",
+            "Packagist",
+            "Maven"
+          ],
+          "type": "string"
+        },
+        "manifest_path": {
+          "type": "string"
+        },
+        "original_content": {
+          "type": "string"
+        },
+        "patched_content": {
+          "type": "string"
+        },
+        "patched_count": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "severity_counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "unified_diff": {
+          "type": "string"
+        },
+        "vulnerabilities": {
+          "items": {
+            "$ref": "#/components/schemas/AdvisoryVulnerability"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "manifest_path",
+        "ecosystem",
+        "dependencies_scanned",
+        "original_content",
+        "patched_content",
+        "unified_diff",
+        "patched_count"
+      ],
+      "type": "object"
+    },
+    "ManualPrCheckRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "base_ref": {
+          "default": "main",
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "files": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/ManualPrFileInput"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "github_token": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "head_ref": {
+          "default": "feature",
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "head_sha": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "installation_id": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "policy_yaml": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pr_number": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "repo_full_name": {
+          "maxLength": 200,
+          "minLength": 3,
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo_full_name",
+        "pr_number"
+      ],
+      "type": "object"
+    },
+    "ManualPrFileInput": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_source": {
+          "anyOf": [
+            {
+              "maxLength": 50000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "filename": {
+          "maxLength": 400,
+          "minLength": 1,
+          "type": "string"
+        },
+        "source_code": {
+          "maxLength": 50000,
+          "type": "string"
+        },
+        "target_runtime": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "filename",
+        "source_code"
+      ],
+      "type": "object"
+    },
+    "ModernizationReport": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "default": "local_dev",
+          "type": "string"
+        },
+        "attempts": {
+          "items": {
+            "$ref": "#/components/schemas/ParityAttempt"
+          },
+          "type": "array"
+        },
+        "characterization_tests": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "default": 0.0,
+          "type": "number"
+        },
+        "execution_trace": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ExecutionTraceSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "gcp_sync_status": {
+          "type": "string"
+        },
+        "golden_test_code": {
+          "default": "",
+          "type": "string"
+        },
+        "golden_test_filename": {
+          "default": "",
+          "type": "string"
+        },
+        "migration_notes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "modernized_code": {
+          "type": "string"
+        },
+        "module_summary": {
+          "type": "string"
+        },
+        "org_id": {
+          "default": "org_default",
+          "type": "string"
+        },
+        "parity": {
+          "$ref": "#/components/schemas/ParityCheckResult"
+        },
+        "policy_evaluation": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PolicyEvaluation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quality_scorecard": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/QualityScorecard"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejected_citations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "secrets_redacted_count": {
+          "default": 0,
+          "type": "integer"
+        },
+        "security_findings": {
+          "items": {
+            "$ref": "#/components/schemas/SecurityFinding"
+          },
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "VERIFIED_PARITY",
+            "PARITY_FAILED",
+            "CITATION_ERROR"
+          ],
+          "type": "string"
+        },
+        "target_runtime": {
+          "type": "string"
+        },
+        "unified_diff": {
+          "type": "string"
+        },
+        "valid_citations": {
+          "items": {
+            "$ref": "#/components/schemas/LineCitation"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "default": "ws_default",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "file_path",
+        "target_runtime",
+        "module_summary",
+        "valid_citations",
+        "rejected_citations",
+        "unified_diff",
+        "modernized_code",
+        "characterization_tests",
+        "migration_notes",
+        "parity",
+        "gcp_sync_status",
+        "status"
+      ],
+      "type": "object"
+    },
+    "ModernizeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_public_compiler": {
+          "default": false,
+          "type": "boolean"
+        },
+        "file_path": {
+          "maxLength": 400,
+          "minLength": 1,
+          "type": "string"
+        },
+        "legacy_code": {
+          "maxLength": 50000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "policy_yaml": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repo_files": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target_runtime": {
+          "default": "Python 3.12",
+          "maxLength": 64,
+          "minLength": 2,
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "legacy_code"
+      ],
+      "type": "object"
+    },
+    "ParityAttempt": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_number": {
+          "maximum": 2.0,
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "parity_verified": {
+          "type": "boolean"
+        },
+        "pytest_output": {
+          "type": "string"
+        },
+        "self_heal_reason": {
+          "type": "string"
+        },
+        "stdout_diff": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempt_number",
+        "parity_verified",
+        "stdout_diff",
+        "pytest_output",
+        "self_heal_reason"
+      ],
+      "type": "object"
+    },
+    "ParityCheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_duration_ms": {
+          "default": 0.0,
+          "type": "number"
+        },
+        "baseline_exit_code": {
+          "type": "integer"
+        },
+        "baseline_peak_kb": {
+          "default": 0,
+          "type": "integer"
+        },
+        "baseline_stdout": {
+          "type": "string"
+        },
+        "fuzz_summary": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/FuzzSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "modernized_duration_ms": {
+          "default": 0.0,
+          "type": "number"
+        },
+        "modernized_exit_code": {
+          "type": "integer"
+        },
+        "modernized_peak_kb": {
+          "default": 0,
+          "type": "integer"
+        },
+        "modernized_stdout": {
+          "type": "string"
+        },
+        "parity_verified": {
+          "type": "boolean"
+        },
+        "runner_backend": {
+          "enum": [
+            "local_sandbox",
+            "gcp_cloud_build",
+            "local_isolated_subprocess",
+            "remote_isolated_runner",
+            "onlinecompiler_public_python"
+          ],
+          "type": "string"
+        },
+        "stdout_exact_match": {
+          "type": "boolean"
+        },
+        "test_output": {
+          "default": "",
+          "type": "string"
+        },
+        "tests_passed": {
+          "type": "boolean"
+        },
+        "verification_scope": {
+          "default": "executable",
+          "enum": [
+            "executable",
+            "sqlite_projection",
+            "structural_only"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "baseline_exit_code",
+        "modernized_exit_code",
+        "baseline_stdout",
+        "modernized_stdout",
+        "stdout_exact_match",
+        "tests_passed",
+        "parity_verified",
+        "runner_backend"
+      ],
+      "type": "object"
+    },
+    "PolicyConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "block_high_severity_sinks": {
+          "default": true,
+          "type": "boolean"
+        },
+        "max_complexity_increase_pct": {
+          "default": 0.0,
+          "maximum": 10000.0,
+          "minimum": -100.0,
+          "type": "number"
+        },
+        "min_maintainability_score": {
+          "default": 65.0,
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "min_type_coverage_pct": {
+          "default": 50.0,
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "require_zero_leaked_secrets": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "PolicyEvaluation": {
+      "additionalProperties": false,
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/components/schemas/PolicyConfig"
+        },
+        "violations": {
+          "items": {
+            "$ref": "#/components/schemas/PolicyViolation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "passed",
+        "policy"
+      ],
+      "type": "object"
+    },
+    "PolicyViolation": {
+      "additionalProperties": false,
+      "properties": {
+        "actual": {
+          "default": "",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "default": "BLOCKING",
+          "enum": [
+            "BLOCKING",
+            "WARNING"
+          ],
+          "type": "string"
+        },
+        "threshold": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule",
+        "message"
+      ],
+      "type": "object"
+    },
+    "PrFileCheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "default": "",
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "gcp_sync_status": {
+          "default": "skipped",
+          "type": "string"
+        },
+        "parity_verified": {
+          "type": "boolean"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "policy_passed": {
+          "type": "boolean"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "VERIFIED_PARITY",
+            "PARITY_FAILED",
+            "CITATION_ERROR",
+            "ERROR"
+          ],
+          "type": "string"
+        },
+        "target_runtime": {
+          "type": "string"
+        },
+        "violations": {
+          "items": {
+            "$ref": "#/components/schemas/PolicyViolation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "file_path",
+        "target_runtime",
+        "run_id",
+        "status",
+        "parity_verified",
+        "policy_passed",
+        "passed"
+      ],
+      "type": "object"
+    },
+    "PrMarkdownExport": {
+      "additionalProperties": false,
+      "properties": {
+        "golden_test_code": {
+          "default": "",
+          "type": "string"
+        },
+        "golden_test_filename": {
+          "default": "",
+          "type": "string"
+        },
+        "markdown": {
+          "type": "string"
+        },
+        "patch": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "markdown",
+        "patch"
+      ],
+      "type": "object"
+    },
+    "PrPolicyViolationSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "actual": {
+          "default": "",
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "default": "BLOCKING",
+          "enum": [
+            "BLOCKING",
+            "WARNING"
+          ],
+          "type": "string"
+        },
+        "threshold": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "rule",
+        "message"
+      ],
+      "type": "object"
+    },
+    "QualityScorecard": {
+      "additionalProperties": false,
+      "properties": {
+        "after_complexity": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "after_maintainability": {
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "after_type_coverage_pct": {
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "before_complexity": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "before_maintainability": {
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "before_type_coverage_pct": {
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "complexity_delta_pct": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "before_complexity",
+        "after_complexity",
+        "complexity_delta_pct",
+        "before_type_coverage_pct",
+        "after_type_coverage_pct",
+        "before_maintainability",
+        "after_maintainability"
+      ],
+      "type": "object"
+    },
+    "SecurityAutoPatchRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "anyOf": [
+            {
+              "maxLength": 100000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/SecurityFileInput"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "use_cache": {
+          "default": true,
+          "type": "boolean"
+        },
+        "use_llm": {
+          "default": false,
+          "type": "boolean"
+        },
+        "verify_parity": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "SecurityAutoPatchResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "default": "local_dev",
+          "type": "string"
+        },
+        "cache_hits": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "code_fixes_count": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "code_results": {
+          "items": {
+            "$ref": "#/components/schemas/CodePatchResult"
+          },
+          "type": "array"
+        },
+        "combined_diff": {
+          "default": "",
+          "type": "string"
+        },
+        "dependencies_count": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "failed_code_files": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "manifest_results": {
+          "items": {
+            "$ref": "#/components/schemas/ManifestPatchResult"
+          },
+          "type": "array"
+        },
+        "offline_fallback": {
+          "default": false,
+          "type": "boolean"
+        },
+        "org_id": {
+          "default": "org_default",
+          "type": "string"
+        },
+        "patched_dependencies_count": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "patched_files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "scanned_files": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "severity_counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "verified_code_files": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "vulnerabilities_count": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "default": "ws_default",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scanned_files",
+        "dependencies_count",
+        "vulnerabilities_count",
+        "patched_dependencies_count",
+        "code_fixes_count"
+      ],
+      "type": "object"
+    },
+    "SecurityFileInput": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "maxLength": 100000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 400,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename",
+        "content"
+      ],
+      "type": "object"
+    },
+    "SecurityFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "enum": [
+            "secret_redacted",
+            "dangerous_sink"
+          ],
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "HIGH",
+            "MEDIUM"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "severity",
+        "line",
+        "file_path",
+        "rule_id",
+        "message"
+      ],
+      "type": "object"
+    },
+    "TraceDivergence": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_line": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "baseline_locals": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "function_name": {
+          "type": "string"
+        },
+        "modernized_line": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "modernized_locals": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "step_index": {
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step_index",
+        "function_name",
+        "baseline_line",
+        "modernized_line",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "TraceEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_type": {
+          "enum": [
+            "call",
+            "line",
+            "return",
+            "exception"
+          ],
+          "type": "string"
+        },
+        "function_name": {
+          "type": "string"
+        },
+        "line_no": {
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "locals_snapshot": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "line_no",
+        "function_name",
+        "event_type"
+      ],
+      "type": "object"
+    },
+    "UsageSummaryResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "monthly_module_quota": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "org_id": {
+          "type": "string"
+        },
+        "parity_runs": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "period": {
+          "type": "string"
+        },
+        "pr_checks": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "quota_exceeded": {
+          "default": false,
+          "type": "boolean"
+        },
+        "remaining_modules": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unlimited": {
+          "default": true,
+          "type": "boolean"
+        },
+        "updated_at": {
+          "default": "",
+          "type": "string"
+        },
+        "verified_modules": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workspaces": {
+          "items": {
+            "$ref": "#/components/schemas/WorkspaceUsageEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "org_id",
+        "period"
+      ],
+      "type": "object"
+    },
+    "ValidationError": {
+      "properties": {
+        "ctx": {
+          "type": "object"
+        },
+        "input": {},
+        "loc": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "msg": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "loc",
+        "msg",
+        "type"
+      ],
+      "type": "object"
+    },
+    "WorkspaceUsageEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "org_id": {
+          "type": "string"
+        },
+        "parity_runs": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "period": {
+          "type": "string"
+        },
+        "pr_checks": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "updated_at": {
+          "default": "",
+          "type": "string"
+        },
+        "verified_modules": {
+          "default": 0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "org_id",
+        "workspace_id",
+        "period"
+      ],
+      "type": "object"
+    }
+  }
+}

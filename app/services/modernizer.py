@@ -178,6 +178,7 @@ class ParityCheckResult(BaseModel):
     tests_passed: bool
     parity_verified: bool
     runner_backend: Literal["local_sandbox", "gcp_cloud_build", "local_isolated_subprocess", "remote_isolated_runner", "onlinecompiler_public_python"]
+    verification_scope: Literal["executable", "sqlite_projection", "structural_only"] = "executable"
     test_output: str = ""
     baseline_duration_ms: float = 0.0
     modernized_duration_ms: float = 0.0
@@ -314,6 +315,8 @@ def _resolve_node_executable() -> str:
 def _offline_js_plan(file_path: str, legacy_code: str) -> ModernizationPlan:
     lines = legacy_code.splitlines()
     end_ln = max(len(lines), 1)
+    if Path(file_path).suffix.lower() in {".js", ".cjs"}:
+        return ModernizationPlan(module_summary="Compatible JavaScript cleanup preserving the existing module system.", citations=[LineCitation(file_path=file_path, start_line=1, end_line=end_ln, finding="Preserve runtime and exported API contracts.")], modernized_code=legacy_code, characterization_tests="import test from 'node:test';\ntest('imports', async () => { await import('./modern_mod" + Path(file_path).suffix + "'); });\n", migration_notes=["Offline mode preserves JavaScript syntax and module format; configure an LLM for deeper refactoring."])
     if "calculateInvoice" in legacy_code and "INV-201" in legacy_code:
         modernized = '''import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -734,8 +737,8 @@ def _build_modernization_prompts(
         "and correlated subqueries into modern PostgreSQL 16 SQL with CTEs, COALESCE(), explicit INNER/LEFT JOINs, "
         "and CAST(... AS TIMESTAMP) while preserving exact result-set rows and column aliases."
         if is_sql
-        else "Target is Node 22 ESM TypeScript (.mts). Preserve exact console.log stdout and exported function contracts. "
-        "Generate Node `node:test` characterization tests in `characterization_tests` importing `./legacy_mod.cjs` via `createRequire(import.meta.url)` and `./modern_mod.mts` via ESM import."
+        else "Target is Node 22. Preserve the original file extension, JavaScript/TypeScript syntax and CommonJS/ESM module system. Preserve stdout and exported function contracts. "
+        f"Generate Node `node:test` characterization tests in `characterization_tests` importing `./legacy_mod.cjs` via `createRequire(import.meta.url)` and the candidate at `./modern_mod{Path(file_path).suffix}` via dynamic import."
         if is_js
         else "Generate pytest characterization tests in `characterization_tests` that import `legacy_mod` and `modern_mod` and assert exact behavioral parity."
     )
@@ -1123,6 +1126,10 @@ def _execute_parity_sandbox_sync(
         modern_file.write_text(modernized_code, encoding="utf-8")
         test_file.write_text(test_code, encoding="utf-8")
 
+        protected_inputs = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        def inputs_intact():
+            return all(p.is_file() and not p.is_symlink() and p.read_bytes() == data for p, data in protected_inputs.items())
+
         base_cmd, base_env = _prepare_telemetry_run(
             root, runner_bin, legacy_file, base_mem_file, sandbox_env, telemetry_kind
         )
@@ -1132,6 +1139,12 @@ def _execute_parity_sandbox_sync(
         )
         base_duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         base_peak_kb = _read_peak_kb(base_mem_file)
+        integrity_ok = inputs_intact()
+        for path, data in protected_inputs.items():
+            if path.is_symlink():
+                path.unlink()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
 
         mod_cmd, mod_env = _prepare_telemetry_run(
             root, runner_bin, modern_file, mod_mem_file, sandbox_env, telemetry_kind
@@ -1142,6 +1155,7 @@ def _execute_parity_sandbox_sync(
         )
         mod_duration_ms = round((time.perf_counter() - t1) * 1000.0, 2)
         mod_peak_kb = _read_peak_kb(mod_mem_file)
+        integrity_ok = integrity_ok and inputs_intact()
 
         test_rc, _, _, test_detail = _run_subprocess(
             [runner_bin, *test_args, str(test_file)],
@@ -1176,7 +1190,10 @@ def _execute_parity_sandbox_sync(
             fuzz_detail = "\n".join(mismatch_lines) or "Boundary fuzz worker failed to complete."
             test_detail = f"{test_detail}\n{fuzz_detail}".strip() if test_detail else fuzz_detail
 
-        verified = base_code == 0 and mod_code == 0 and stdout_match and tests_ok and fuzz_ok
+        integrity_ok = integrity_ok and inputs_intact()
+        if not integrity_ok:
+            test_detail = "Verification inputs were modified during execution; evidence rejected."
+        verified = integrity_ok and base_code == 0 and mod_code == 0 and stdout_match and tests_ok and fuzz_ok
 
         return ParityCheckResult(
             baseline_exit_code=base_code,
@@ -1194,6 +1211,30 @@ def _execute_parity_sandbox_sync(
             modernized_peak_kb=mod_peak_kb,
             fuzz_summary=fuzz_summary,
         )
+
+
+def observe_source_sync(source: str, file_path: str, repo_files: dict[str, str] | None, runtime: str) -> ParityCheckResult:
+    """Collect one program observation; the trusted gateway performs comparison."""
+    if runtime not in {"python", "node"}:
+        raise ModernizerServiceError(422, "Unsupported observation runtime.")
+    with tempfile.TemporaryDirectory(prefix="baselinex_observe_") as tmp:
+        root = Path(tmp)
+        for relative, content in (repo_files or {}).items():
+            dest = _resolve_sandbox_relpath(root, relative)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(content, encoding="utf-8")
+        target = _resolve_sandbox_relpath(root, file_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(source, encoding="utf-8")
+        env = _build_safe_sandbox_env({"PYTHONPATH": os.pathsep.join((str(root), str(target.parent))), "PYTHONIOENCODING": "utf-8"})
+        binary = sys.executable if runtime == "python" else _resolve_node_executable()
+        command, env = _prepare_telemetry_run(root, binary, target, root / "memory.txt", env, runtime)
+        rc, raw, display, detail = _run_subprocess(command, str(target.parent), 15, env)
+        complete = len(raw) <= 65_536
+        return ParityCheckResult(baseline_exit_code=rc, modernized_exit_code=rc,
+            baseline_stdout=raw if complete else display, modernized_stdout=raw if complete else display, stdout_exact_match=complete,
+            tests_passed=False, parity_verified=False, runner_backend="local_sandbox",
+            test_output=detail if complete else "Observation output exceeded its limit.")
 
 
 def _execute_python_parity_sync(
@@ -1242,7 +1283,7 @@ def _execute_node_parity_sync(
         test_code,
         prefix="baselinex_node_parity_",
         legacy_name="legacy_mod.cjs",
-        modern_name="modern_mod.mts",
+        modern_name="modern_mod" + (Path(file_path).suffix or ".js"),
         test_name="test_parity.mjs",
         runner_bin=node_bin,
         test_args=["--test"],
@@ -1584,6 +1625,12 @@ async def _run_isolated_parity_step(
     public_compiler: bool = False,
 ) -> ParityCheckResult:
     """Restore secrets strictly inside an isolated parity run and scrub all outputs immediately."""
+    secret_map = dict(secret_map)
+    for sibling_path, sibling_source in (repo_files or {}).items():
+        _, found, _ = redact_secrets(sibling_source, sibling_path)
+        for value in found.values():
+            if value not in secret_map.values():
+                secret_map[f"__BASELINEX_DEP_SECRET_{len(secret_map)}__"] = value
     if public_compiler:
         if secret_map or repo_files:
             raise ModernizerServiceError(422, "Public compiler does not accept secrets or repository context.")
@@ -1665,6 +1712,10 @@ async def _run_isolated_trace_step(
     return _scrub_trace_summary(raw_trace, secret_map, normalized_path)
 
 
+from app.services.usage_meter import metered_module
+
+
+@metered_module
 async def modernize_and_verify_module(
     run_id: str,
     file_path: str,
@@ -1675,6 +1726,7 @@ async def modernize_and_verify_module(
     tenant: TenantContext | None = None,
     llm_config: LlmRuntimeConfig | None = None,
     allow_public_compiler: bool = False,
+    candidate_code: str | None = None,
 ) -> ModernizationReport:
     if not legacy_code.strip():
         raise ModernizerServiceError(422, "Legacy source code cannot be empty.")
@@ -1712,6 +1764,11 @@ async def modernize_and_verify_module(
     _validate_runtime_extension_match(normalized_path, target_runtime)
     sink_findings = scan_dangerous_sinks(legacy_code, normalized_path)
     redacted_source, secret_map, secret_findings = redact_secrets(legacy_code, normalized_path)
+    for sibling_path, sibling_source in (repo_files or {}).items():
+        _, sibling_map, _ = redact_secrets(sibling_source, sibling_path)
+        for value in sibling_map.values():
+            if value not in secret_map.values():
+                secret_map[f"__BASELINEX_DEP_SECRET_{len(secret_map)}__"] = value
     security_findings = [*secret_findings, *sink_findings]
     numbered_source, line_count = number_source_lines(redacted_source)
     is_js = _is_javascript_target(normalized_path, target_runtime)
@@ -1735,6 +1792,15 @@ async def modernize_and_verify_module(
     shared_client = genai.Client(api_key=api_key) if (api_key and not _is_offline_mode()) else None
 
     async def _request_plan(feedback_text: str | None) -> ModernizationPlan:
+        if candidate_code is not None:
+            safe_candidate = redact_with_known_map(candidate_code, secret_map)
+            return ModernizationPlan(
+                module_summary="Verification of the supplied candidate against the original source.",
+                citations=[LineCitation(file_path=normalized_path, start_line=1, end_line=max(1, line_count), finding="Original/candidate behavioral comparison.")],
+                modernized_code=safe_candidate,
+                characterization_tests="def test_imports():\n    import legacy_mod\n    import modern_mod\n" if not (is_js or is_sql or is_java or is_dotnet) else "import test from 'node:test';\ntest('modules load', async () => { await import('./legacy_mod.cjs'); await import('./modern_mod" + (Path(normalized_path).suffix or ".js") + "'); });\n",
+                migration_notes=["Candidate is fixed; automatic repair is disabled for submitted patches."],
+            )
         if use_custom_llm_dispatch:
             return await asyncio.to_thread(
                 _call_byo_llm_modernizer_sync,
@@ -1815,7 +1881,7 @@ async def modernize_and_verify_module(
                 )
                 attempt_1_divergence = attempt_1_trace.first_divergence
 
-            if not parity.parity_verified:
+            if not parity.parity_verified and candidate_code is None:
                 feedback = redact_with_known_map(
                     _build_self_heal_feedback(parity, plan.modernized_code),
                     secret_map,
@@ -1885,6 +1951,8 @@ async def modernize_and_verify_module(
                 scrub_text_of_secrets(note, response_scrub_map, normalized_path)
                 for note in plan.migration_notes
             ]
+            if is_sql:
+                safe_notes.append("SQL verification covers a SQLite projection only; PostgreSQL execution is not verified.")
             if public_compiler:
                 safe_notes.append(onlinecompiler_runner.MODE_NOTE)
             if (is_java or is_dotnet) and parity.test_output:

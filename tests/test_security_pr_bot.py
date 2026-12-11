@@ -34,7 +34,7 @@ async def test_github_autopatch_pr_full_rest_sequence_with_mock_transport(monkey
     py_raw = (
         "import yaml\n\n"
         "def load_cfg(raw):\n"
-        "    return yaml.load(raw)\n\n"
+        "    return yaml.load(raw, Loader=yaml.Loader)\n\n"
         'if __name__ == "__main__":\n'
         '    print("OK|" + str(load_cfg("k: 7")["k"]))\n'
     )

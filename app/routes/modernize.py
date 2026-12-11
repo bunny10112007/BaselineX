@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.cloud.gcp_sync import sync_modernization_audit_to_gcp
 from app.core import is_cloud_mode
+from app.services.security_gate import prepare_deployable_code
 from app.core.tenant import TenantContext, get_tenant_context
 from app.services.llm_provider import LlmRuntimeConfig, get_llm_config
 from app.services.modernizer import (
@@ -273,7 +274,7 @@ async def _execute_and_record_run(
         record_usage_event,
         org_id=active_tenant.org_id,
         workspace_id=active_tenant.workspace_id,
-        verified_modules=int(report.status == "VERIFIED_PARITY" and report.parity.parity_verified),
+        verified_modules=0,  # settled atomically by the verification service
         parity_runs=1,
     )
     return report_with_timing.model_copy(
@@ -525,6 +526,7 @@ def _apply_patch_sync(target_path: str, modernized_code: str) -> ApplyPatchRespo
     if dest.is_dir():
         raise IsADirectoryError("Target path points to a directory, not a file.")
 
+    modernized_code = prepare_deployable_code(dest.read_text(encoding="utf-8") if dest.is_file() else "", modernized_code)
     backup_path: str | None = None
     if dest.is_file():
         bak = dest.with_name(f"{dest.name}.baselinex.bak")
@@ -580,7 +582,7 @@ class CreateGitHubPrRequest(BaseModel):
     report: ModernizationReport
     repo_full_name: str = Field(min_length=3, max_length=200)
     base_branch: str = Field(default="main", min_length=1, max_length=120)
-    github_token: str = Field(min_length=1, max_length=400)
+    github_token: str | None = Field(default=None, min_length=1, max_length=400)
     pr_title: str | None = Field(default=None, max_length=250)
     include_golden_test: bool = True
 
@@ -596,8 +598,8 @@ class CreateGitHubPrRequest(BaseModel):
 
     @field_validator("github_token")
     @classmethod
-    def _validate_github_token(cls, value: str) -> str:
-        return _require_non_blank(value, "github_token").strip()
+    def _validate_github_token(cls, value: str | None) -> str | None:
+        return _require_non_blank(value, "github_token").strip() if value is not None else None
 
 
 @router.post("/export-pr-markdown", response_model=PrMarkdownExport)
@@ -639,7 +641,13 @@ async def export_pr_markdown(req: ExportPrMarkdownRequest) -> PrMarkdownExport:
 
 
 @router.post("/create-github-pr", response_model=GitHubPrResult)
-async def create_live_github_pr(req: CreateGitHubPrRequest) -> GitHubPrResult:
+async def create_live_github_pr(req: CreateGitHubPrRequest, request: Request) -> GitHubPrResult:
+    token = req.github_token
+    if token is None:
+        from app.routes.github import _connection_user
+        from app.services.github_connection import authorized_token
+        token = await authorized_token(_connection_user(request), req.repo_full_name,
+            transport=getattr(request.app.state, "github_connection_transport", None))
     pr_title = (req.pr_title or "").strip() or build_pr_title(req.report)
     pr_body = build_pr_markdown(
         req.report, include_golden_test=req.include_golden_test
@@ -648,7 +656,7 @@ async def create_live_github_pr(req: CreateGitHubPrRequest) -> GitHubPrResult:
         return await create_github_pr(
             repo_full_name=req.repo_full_name,
             base_branch=req.base_branch,
-            github_token=req.github_token,
+            github_token=token,
             file_path=req.report.file_path,
             modernized_code=req.report.modernized_code,
             pr_body=pr_body,

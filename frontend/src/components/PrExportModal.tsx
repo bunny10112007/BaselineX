@@ -20,6 +20,7 @@ import type {
   PrMarkdownExport,
   ShadowWrapperBundle,
 } from "../types/modernize";
+import { GitHubConnectionPanel } from "./GitHubConnectionPanel";
 import { apiFetch } from "../types/workspace";
 
 interface PrExportModalProps {
@@ -66,6 +67,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
   const [repoFullName, setRepoFullName] = useState("");
   const [baseBranch, setBaseBranch] = useState("main");
   const [githubToken, setGithubToken] = useState("");
+  const [connectedLogin, setConnectedLogin] = useState<string | null>(null);
   const [includeGoldenTest, setIncludeGoldenTest] = useState(true);
   const [isCreatingPr, setIsCreatingPr] = useState(false);
   const [prError, setPrError] = useState<string | null>(null);
@@ -290,7 +292,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
           report,
           repo_full_name: repoFullName.trim(),
           base_branch: baseBranch.trim() || "main",
-          github_token: githubToken,
+          github_token: connectedLogin ? undefined : githubToken,
           pr_title: exportData?.title ?? null,
           include_golden_test: includeGoldenTest,
         }),
@@ -444,6 +446,9 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
             </>
           ) : activeTab === "github" ? (
             <form onSubmit={(e) => void handleCreateGithubPr(e)} className="space-y-3">
+              <GitHubConnectionPanel token={githubToken} selectedRepository={repoFullName}
+                onTokenSaved={() => setGithubToken("")} onConnectionChange={setConnectedLogin}
+                onRepository={(name, branch) => { setRepoFullName(name); setBaseBranch(branch); }} />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2 space-y-1">
                   <label
@@ -486,12 +491,12 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                   htmlFor="bx-gh-token"
                   className="block text-[11px] font-medium text-[var(--bx-muted)]"
                 >
-                  GitHub Personal Access Token (PAT)
+                  GitHub token {connectedLogin ? "(connected account is used)" : "(one-time use or connect above)"}
                 </label>
                 <input
                   id="bx-gh-token"
                   type="password"
-                  required
+                  required={!connectedLogin}
                   autoComplete="off"
                   value={githubToken}
                   onChange={(e) => setGithubToken(e.target.value)}
@@ -501,10 +506,12 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                 <p className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300/90 pt-0.5">
                   <Lock className="w-3 h-3 shrink-0" />
                   <span>
-                    Tokens are never stored, logged, or persisted to SQLite/Firestore.
+                    One-time tokens are not saved. Connecting saves an encrypted token scoped to your BaseLineX account.
                   </span>
                 </p>
               </div>
+
+              <p className="text-[11px] text-[var(--bx-muted)]">Use a fine-grained token limited to selected repositories, with Contents and Pull requests read/write. A new branch and PR are created; you review and merge on GitHub.</p>
 
               <label
                 htmlFor="bx-gh-include-golden"
@@ -569,7 +576,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreatingPr || !repoFullName.trim() || !githubToken.trim()}
+                  disabled={isCreatingPr || !repoFullName.trim() || (!connectedLogin && !githubToken.trim())}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
                 >
                   {isCreatingPr ? (

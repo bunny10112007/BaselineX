@@ -393,7 +393,8 @@ async def test_js_sample_endpoint_and_node_ts_parity_verification(client, monkey
     assert report["parity"]["stdout_exact_match"] is True
     assert report["parity"]["tests_passed"] is True
     assert "INV-201|subtotal=10400|discount=1040|total=9360" in report["parity"]["baseline_stdout"]
-    assert "export interface InvoiceResult" in report["modernized_code"]
+    assert "module.exports" in report["modernized_code"]
+    assert "export interface" not in report["modernized_code"]
     assert len(report["attempts"]) == 1
     assert report["attempts"][0]["parity_verified"] is True
 

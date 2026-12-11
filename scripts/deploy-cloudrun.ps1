@@ -4,6 +4,7 @@
   Secrets are passed at deploy time via runtime env vars / Secret Manager and never baked into the image.
 #>
 $ErrorActionPreference = "Stop"
+throw "Cloud Run deployment is disabled while authentication and quota storage use local SQLite. Use the persistent single-instance Render blueprint, or migrate these tables to a shared database before re-enabling Cloud Run."
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot

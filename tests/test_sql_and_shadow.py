@@ -151,7 +151,11 @@ async def test_shadow_wrapper_generation_python_execution_and_mismatch_audit(
 
     legacy_mod = SimpleNamespace(calc_total=lambda amount: amount * 10)
     divergent_modern = SimpleNamespace(calc_total=lambda amount: amount * 11)
-    proxied = wire_fn(legacy_mod, divergent_modern, audit_url="http://127.0.0.1:8000/api/audit/shadow-mismatch")
+    from concurrent.futures import ThreadPoolExecutor
+    executor = ThreadPoolExecutor(max_workers=1)
+    def submit(fn, args, kwargs):
+        return executor.submit(fn, *args, **kwargs)
+    proxied = wire_fn(legacy_mod, divergent_modern, shadow_submit=submit, audit_url="http://127.0.0.1:8000/api/audit/shadow-mismatch")
 
     result = proxied["calc_total"](5)
     assert result == 50  # Authoritative legacy output always returned
@@ -165,10 +169,11 @@ async def test_shadow_wrapper_generation_python_execution_and_mismatch_audit(
     # Non-blocking even when modernized implementation raises an exception
     dispatched.clear()
     failing_modern = SimpleNamespace(calc_total=lambda _amount: 1 / 0)
-    proxied_err = wire_fn(legacy_mod, failing_modern, audit_url="http://127.0.0.1:8000/api/audit/shadow-mismatch")
+    proxied_err = wire_fn(legacy_mod, failing_modern, shadow_submit=submit, audit_url="http://127.0.0.1:8000/api/audit/shadow-mismatch")
     assert proxied_err["calc_total"](7) == 70
     assert dispatched.wait(timeout=3.0)
     assert "ZeroDivisionError" in captured[-1]["error"]
+    executor.shutdown(wait=True)
 
 
 async def test_shadow_wrapper_generation_javascript_and_sql_rejection(client):

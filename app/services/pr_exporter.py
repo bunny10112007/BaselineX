@@ -1,4 +1,5 @@
 import base64
+from app.services.security_gate import prepare_deployable_code
 import re
 import time
 import uuid
@@ -212,6 +213,14 @@ async def _upsert_github_file(
             existing_sha = str(file_meta["sha"])
     elif get_file_resp.status_code != 404:
         _raise_for_github_status(get_file_resp, branch_base, token)
+
+    try:
+        original = ""
+        if get_file_resp.status_code == 200:
+            original = base64.b64decode(get_file_resp.json().get("content", "")).decode("utf-8")
+        content = prepare_deployable_code(original, content)
+    except (ValueError, UnicodeError) as exc:
+        raise PrExporterError(422, "Cannot export unresolved secret placeholders.") from exc
 
     commit_payload: dict[str, str] = {
         "message": commit_message,
