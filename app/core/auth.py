@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Request
 
 from app.core import is_cloud_mode
 from app.core.tenant import TenantContext, get_tenant_context
+from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
 from app.services.auth_service import (
     is_auth_required,
     is_email_authorized,
@@ -16,6 +17,8 @@ from app.services.auth_service import (
 )
 
 API_KEYS_ENV_VAR = "BASELINEX_API_KEYS"
+SCOPED_API_KEYS_ENV = "BASELINEX_SCOPED_API_KEYS"
+logger = logging.getLogger(__name__)
 AUTH_ERROR_DETAIL = "Invalid or missing API key"
 LOGIN_VERIFICATION_REQUIRED_DETAIL = "Login verification required before accessing workspace endpoints."
 ALLOWLIST_DENIED_DETAIL = "Account is not authorized by workspace allowlist policy."
@@ -106,10 +109,22 @@ def is_valid_api_key(presented_key: str, allowed_keys: tuple[str, ...]) -> bool:
 
 def require_api_key(request: Request) -> str | None:
     """Enforce API key or verified user session when auth/login gate is enabled."""
-    allowed_keys = get_configured_api_keys()
+    allowed_keys = () if is_cloud_mode() else get_configured_api_keys()
     presented_key = extract_api_key(request)
     request.state.api_key_tenant = None
     scoped = resolve_scoped_key(presented_key)
+    if scoped is None and presented_key and presented_key.startswith("blx_live_"):
+        digest = hashlib.sha256(presented_key.encode("utf-8")).hexdigest()
+        with _sqlite_session(_get_audit_db_path()) as conn:
+            row = conn.execute(
+                "SELECT id, org_id, workspace_id FROM api_keys WHERE key_hash = ? AND revoked = 0",
+                (digest,),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=401, detail=AUTH_ERROR_DETAIL,
+                                headers={"WWW-Authenticate": "Bearer"})
+        scoped = TenantContext(org_id=row["org_id"], workspace_id=row["workspace_id"],
+                               actor=f"api_key:{row['id']}")
     if scoped is not None:
         request.state.api_key_tenant = scoped
         request.state.session_user = None
@@ -140,7 +155,7 @@ def require_api_key(request: Request) -> str | None:
             )
         return f"session:{active_session.user.id}"
 
-    if allowed_keys or is_auth_required() or is_login_gate_enabled():
+    if is_auth_gate_enabled():
         raise HTTPException(
             status_code=401,
             detail=AUTH_ERROR_DETAIL,

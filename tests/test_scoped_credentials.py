@@ -43,3 +43,27 @@ def test_same_display_name_does_not_join_existing_tenant():
     r = clients[1].get("/api/usage", params={"org_id": users[0]["org_id"]})
     assert r.status_code == 200
     assert r.json()["org_id"] == users[1]["org_id"]
+
+
+def test_database_and_environment_keys_resolve_independent_tenants(monkeypatch, configure_scoped_keys):
+    import hashlib
+    from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+
+    monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
+    configure_scoped_keys(["operator-key"], "org_env", "ws_env", "operator")
+    token = "blx_live_test_fixture"
+    with _sqlite_session(_get_audit_db_path()) as conn, conn:
+        conn.execute(
+            "INSERT INTO api_keys (id, key_hash, key_prefix, label, org_id, workspace_id, created_by, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("key_test", hashlib.sha256(token.encode()).hexdigest(), "blx_live_", "test",
+             "org_db", "ws_db", "tester", "2026-01-01"),
+        )
+    client = TestClient(app)
+    for key, org in [(token, "org_db"), ("operator-key", "org_env")]:
+        response = client.get("/api/usage", headers={"Authorization": f"Bearer {key}"})
+        assert response.status_code == 200
+        assert response.json()["org_id"] == org
+    with _sqlite_session(_get_audit_db_path()) as conn, conn:
+        conn.execute("UPDATE api_keys SET revoked = 1 WHERE id = ?", ("key_test",))
+    assert client.get("/api/usage", headers={"X-API-Key": token}).status_code == 401
