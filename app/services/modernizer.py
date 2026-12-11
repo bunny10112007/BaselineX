@@ -1583,8 +1583,8 @@ async def _run_isolated_parity_step(
     secret_map: dict[str, str],
     normalized_path: str,
     repo_files: dict[str, str] | None,
-<<<<<<< HEAD
     public_compiler: bool = False,
+    tenant: TenantContext | None = None,
 ) -> ParityCheckResult:
     """Restore secrets strictly inside an isolated parity run and scrub all outputs immediately."""
     if public_compiler:
@@ -1599,12 +1599,7 @@ async def _run_isolated_parity_step(
         except (runner_client.RunnerError, ValidationError) as exc:
             raise ModernizerServiceError(503, str(exc) if isinstance(exc, runner_client.RunnerError)
                                          else "Invalid external verification response.") from exc
-=======
-    tenant: TenantContext | None = None,
-) -> ParityCheckResult:
-    """Restore secrets strictly inside an isolated parity run and scrub all outputs immediately."""
     active_tenant = tenant or TenantContext()
->>>>>>> 1d8eb74 (feat(runner): add mutual HMAC signing, startup container cleanup, and per-tenant concurrency limits)
     exec_modernized = restore_secrets(plan.modernized_code, secret_map)
     exec_tests = restore_secrets(plan.characterization_tests, secret_map)
     try:
@@ -1781,11 +1776,8 @@ async def modernize_and_verify_module(
                 secret_map=secret_map,
                 normalized_path=normalized_path,
                 repo_files=repo_files,
-<<<<<<< HEAD
                 public_compiler=public_compiler,
-=======
                 tenant=active_tenant,
->>>>>>> 1d8eb74 (feat(runner): add mutual HMAC signing, startup container cleanup, and per-tenant concurrency limits)
             )
             stdout_diff_1 = scrub_text_of_secrets(
                 _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
@@ -1847,11 +1839,8 @@ async def modernize_and_verify_module(
                     secret_map=secret_map,
                     normalized_path=normalized_path,
                     repo_files=repo_files,
-<<<<<<< HEAD
                     public_compiler=public_compiler,
-=======
                     tenant=active_tenant,
->>>>>>> 1d8eb74 (feat(runner): add mutual HMAC signing, startup container cleanup, and per-tenant concurrency limits)
                 )
                 stdout_diff_2 = scrub_text_of_secrets(
                     _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
