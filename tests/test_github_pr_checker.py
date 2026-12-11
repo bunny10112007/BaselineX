@@ -8,7 +8,8 @@ import pytest
 
 from app.core.auth import AUTH_ERROR_DETAIL
 from app.main import app
-from app.services import github_pr_checker
+from app.services import github_pr_checker, modernizer
+from app.services.tracer import ExecutionTraceSummary
 from app.services.github_pr_checker import (
     MAX_PR_CHANGED_FILES,
     CheckRunPublishResult,
@@ -321,6 +322,38 @@ async def test_pr_checker_reports_policy_violations_and_caps_file_count(monkeypa
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    real_py_parity = modernizer._execute_python_parity_sync
+    real_py_trace = modernizer.capture_python_execution_trace_sync
+
+    def _fast_cap_parity(legacy_code, modernized_code, test_code, file_path="module.py", repo_files=None):
+        if file_path.startswith("mods/"):
+            return modernizer.ParityCheckResult(
+                baseline_exit_code=0,
+                modernized_exit_code=0,
+                baseline_stdout="ok\n",
+                modernized_stdout="ok\n",
+                stdout_exact_match=True,
+                tests_passed=True,
+                parity_verified=True,
+                runner_backend="local_sandbox",
+            )
+        return real_py_parity(legacy_code, modernized_code, test_code, file_path, repo_files)
+
+    def _fast_cap_trace(legacy_code, modernized_code, *, env, parity_verified=False, file_path="module.py", repo_files=None):
+        if file_path.startswith("mods/"):
+            return ExecutionTraceSummary()
+        return real_py_trace(
+            legacy_code,
+            modernized_code,
+            env=env,
+            parity_verified=parity_verified,
+            file_path=file_path,
+            repo_files=repo_files,
+        )
+
+    monkeypatch.setattr(modernizer, "_execute_python_parity_sync", _fast_cap_parity)
+    monkeypatch.setattr(modernizer, "capture_python_execution_trace_sync", _fast_cap_trace)
 
     event = parse_pull_request_webhook(_sample_pr_payload(repo="acme/risk-repo", pr_number=5))
 

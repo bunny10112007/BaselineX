@@ -1,13 +1,17 @@
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 load_dotenv()
 
+from app.core.db import initialize_database, postgres_url
 from app.core import is_cloud_mode
 from app.core.auth import is_auth_gate_enabled, require_api_key
 from app.routes.audit import router as audit_router
@@ -24,7 +28,21 @@ from app.services.auth_service import (
 )
 from app.services.usage_meter import QuotaExceededError
 
-app = FastAPI(title="BaseLineX API", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if postgres_url():
+        initialize_database()
+    yield
+
+
+app = FastAPI(title="BaseLineX API", version="1.0.0", lifespan=lifespan)
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/auth/"):
+        return JSONResponse(status_code=422, content={"detail": "Invalid authentication request."})
+    return await request_validation_exception_handler(request, exc)
+
 
 app.add_middleware(
     CORSMiddleware,

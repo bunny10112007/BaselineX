@@ -922,6 +922,7 @@ def _run_subprocess(
         proc = subprocess.run(
             args,
             cwd=cwd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1208,6 +1209,7 @@ def _execute_python_parity_sync(
         {
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         }
     )
     return _execute_parity_sandbox_sync(
@@ -1219,7 +1221,7 @@ def _execute_python_parity_sync(
         modern_name="modern_mod.py",
         test_name="test_parity.py",
         runner_bin=sys.executable,
-        test_args=["-m", "pytest", "-q"],
+        test_args=["-m", "pytest", "-q", "-p", "no:cacheprovider"],
         env=env,
         telemetry_kind="python",
         file_path=file_path,
@@ -1582,6 +1584,7 @@ async def _run_isolated_parity_step(
     normalized_path: str,
     repo_files: dict[str, str] | None,
     public_compiler: bool = False,
+    tenant: TenantContext | None = None,
 ) -> ParityCheckResult:
     """Restore secrets strictly inside an isolated parity run and scrub all outputs immediately."""
     if public_compiler:
@@ -1596,6 +1599,7 @@ async def _run_isolated_parity_step(
         except (runner_client.RunnerError, ValidationError) as exc:
             raise ModernizerServiceError(503, str(exc) if isinstance(exc, runner_client.RunnerError)
                                          else "Invalid external verification response.") from exc
+    active_tenant = tenant or TenantContext()
     exec_modernized = restore_secrets(plan.modernized_code, secret_map)
     exec_tests = restore_secrets(plan.characterization_tests, secret_map)
     try:
@@ -1611,6 +1615,7 @@ async def _run_isolated_parity_step(
                 operation="parity", runtime=runtime, legacy_code=legacy_code,
                 modernized_code=exec_modernized, test_code=exec_tests,
                 file_path=normalized_path, repo_files=repo_files,
+                org_id=active_tenant.org_id, workspace_id=active_tenant.workspace_id,
             )
             try:
                 result = await asyncio.to_thread(runner_client.run_remote, job)
@@ -1639,8 +1644,10 @@ async def _run_isolated_trace_step(
     parity_verified: bool,
     normalized_path: str,
     repo_files: dict[str, str] | None,
+    tenant: TenantContext | None = None,
 ) -> ExecutionTraceSummary:
     """Restore secrets solely for isolated trace capture and scrub trace step payloads immediately."""
+    active_tenant = tenant or TenantContext()
     exec_trace_mod = restore_secrets(plan.modernized_code, secret_map)
     try:
         if is_cloud_mode():
@@ -1648,6 +1655,7 @@ async def _run_isolated_trace_step(
                 operation="trace", runtime="python", legacy_code=legacy_code,
                 modernized_code=exec_trace_mod, file_path=normalized_path,
                 repo_files=repo_files, parity_verified=parity_verified,
+                org_id=active_tenant.org_id, workspace_id=active_tenant.workspace_id,
             )
             try:
                 result = await asyncio.to_thread(runner_client.run_remote, job)
@@ -1769,6 +1777,7 @@ async def modernize_and_verify_module(
                 normalized_path=normalized_path,
                 repo_files=repo_files,
                 public_compiler=public_compiler,
+                tenant=active_tenant,
             )
             stdout_diff_1 = scrub_text_of_secrets(
                 _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
@@ -1812,6 +1821,7 @@ async def modernize_and_verify_module(
                     parity_verified=False,
                     normalized_path=normalized_path,
                     repo_files=repo_files,
+                    tenant=active_tenant,
                 )
                 attempt_1_divergence = attempt_1_trace.first_divergence
 
@@ -1830,6 +1840,7 @@ async def modernize_and_verify_module(
                     normalized_path=normalized_path,
                     repo_files=repo_files,
                     public_compiler=public_compiler,
+                    tenant=active_tenant,
                 )
                 stdout_diff_2 = scrub_text_of_secrets(
                     _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
@@ -1868,6 +1879,7 @@ async def modernize_and_verify_module(
                     parity_verified=parity.parity_verified,
                     normalized_path=normalized_path,
                     repo_files=repo_files,
+                    tenant=active_tenant,
                 )
                 if attempt_1_divergence is not None:
                     execution_trace = execution_trace.model_copy(

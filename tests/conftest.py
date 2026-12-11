@@ -5,6 +5,10 @@ import pytest
 @pytest.fixture(autouse=True)
 def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep pytest runs isolated from live audit DB and ambient auth secrets."""
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    for name in ("DATABASE_URL", "BASELINEX_DATABASE_URL", "GCP_PROJECT_ID",
+                 "BASELINEX_GCS_BUCKET", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("BASELINEX_AUDIT_DB", str(tmp_path / "audit.db"))
     monkeypatch.delenv("BASELINEX_API_KEYS", raising=False)
     monkeypatch.delenv("BASELINEX_CLOUD_MODE", raising=False)
@@ -12,6 +16,11 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BASELINEX_RUNNER_URL", raising=False)
     monkeypatch.delenv("BASELINEX_RUNNER_TOKEN", raising=False)
     monkeypatch.delenv("BASELINEX_RUNNER_IMAGE", raising=False)
+    monkeypatch.delenv("BASELINEX_RUNNER_SIGNING_SECRET", raising=False)
+    monkeypatch.delenv("BASELINEX_RUNNER_SIGNATURE_MAX_SKEW_S", raising=False)
+    monkeypatch.delenv("BASELINEX_RUNNER_MAX_CONCURRENCY_PER_TENANT", raising=False)
+    monkeypatch.delenv("BASELINEX_RUNNER_ACQUIRE_TIMEOUT_S", raising=False)
+    monkeypatch.delenv("BASELINEX_CONTAINER_BIN", raising=False)
     monkeypatch.delenv("BASELINEX_GITHUB_WEBHOOK_SECRET", raising=False)
     monkeypatch.delenv("BASELINEX_GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)

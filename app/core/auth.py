@@ -4,10 +4,12 @@ from fastapi import Depends, HTTPException, Request
 
 from app.core.tenant import TenantContext, get_tenant_context
 from app.services.auth_service import (
+    API_KEY_PREFIX,
     is_auth_required,
     is_email_authorized,
     is_login_gate_enabled,
     resolve_session_from_request,
+    resolve_tenant_api_key,
 )
 
 API_KEYS_ENV_VAR = "BASELINEX_API_KEYS"
@@ -73,13 +75,30 @@ def require_api_key(request: Request) -> str | None:
     if allowed_keys and presented_key and is_valid_api_key(presented_key, allowed_keys):
         request.state.session_user = None
         request.state.session_token = None
+        request.state.api_key_tenant = None
         request.state.session_login_verified = True
         request.state._session_checked = True
         return presented_key
 
+    if presented_key and presented_key.startswith(API_KEY_PREFIX):
+        tenant_key = resolve_tenant_api_key(presented_key)
+        if tenant_key is not None:
+            request.state.session_user = None
+            request.state.session_token = None
+            request.state.api_key_tenant = tenant_key
+            request.state.session_login_verified = True
+            request.state._session_checked = True
+            return f"api_key:{tenant_key.id}"
+        raise HTTPException(
+            status_code=401,
+            detail=AUTH_ERROR_DETAIL,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     active_session = resolve_session_from_request(request)
     request.state.session_user = active_session.user if active_session is not None else None
     request.state.session_token = active_session.token if active_session is not None else None
+    request.state.api_key_tenant = None
     request.state.session_login_verified = (
         active_session.login_verified if active_session is not None else False
     )

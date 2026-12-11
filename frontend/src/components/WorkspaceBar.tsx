@@ -110,35 +110,37 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
           />
         </div>
 
-        <div className="inline-flex items-center gap-1.5">
-          <KeyRound className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-          <label htmlFor="bx-api-key" className="text-[11px] text-zinc-400 font-medium">
-            API Key
-          </label>
-          <div className="relative inline-flex items-center">
-            <input
-              id="bx-api-key"
-              type={showKey ? "text" : "password"}
-              value={config.api_key}
-              onChange={(e) => onChange({ ...config, api_key: e.target.value })}
-              placeholder={authEnabled ? "Required (X-API-Key)" : "Optional"}
-              spellCheck={false}
-              autoComplete="off"
-              className="h-7 w-36 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 pl-2 pr-7 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
-            />
-            <button
-              type="button"
-              onClick={() => setShowKey((prev) => !prev)}
-              aria-label={showKey ? "Hide API key" : "Show API key"}
-              title={showKey ? "Hide API key" : "Show API key"}
-              className="absolute right-1.5 text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            </button>
+        {!isSessionLocked && (
+          <div className="inline-flex items-center gap-1.5">
+            <KeyRound className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <label htmlFor="bx-api-key" className="text-[11px] text-zinc-400 font-medium">
+              API Key
+            </label>
+            <div className="relative inline-flex items-center">
+              <input
+                id="bx-api-key"
+                type={showKey ? "text" : "password"}
+                value={config.api_key}
+                onChange={(e) => onChange({ ...config, api_key: e.target.value })}
+                placeholder={authEnabled ? "Required (X-API-Key)" : "Optional"}
+                spellCheck={false}
+                autoComplete="off"
+                className="h-7 w-36 rounded-md bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 pl-2 pr-7 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 transition-colors"
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey((prev) => !prev)}
+                aria-label={showKey ? "Hide API key" : "Show API key"}
+                title={showKey ? "Hide API key" : "Show API key"}
+                className="absolute right-1.5 text-zinc-500 hover:text-zinc-200 transition-colors"
+              >
+                {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
-        {isCustom && (
+        {!isSessionLocked && isCustom && (
           <button
             type="button"
             onClick={onReset}

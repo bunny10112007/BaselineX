@@ -30,7 +30,7 @@ def test_register_sets_cookie_slugifies_tenant_and_blocks_duplicate_email():
     assert body["user"]["org_id"] == "acme-fintech-corp"
     assert body["user"]["workspace_id"] == "payments-core"
     assert body["user"]["role"] == "owner"
-    token = body["session_token"]
+    token = res.cookies[SESSION_COOKIE_NAME]
     assert isinstance(token, str) and len(token) >= 24
 
     set_cookie = res.headers.get("set-cookie", "").lower()
@@ -137,7 +137,8 @@ def test_login_valid_and_invalid_credentials():
     assert payload["user"]["email"] == "bob@beta.io"
     assert payload["user"]["org_id"] == "beta-org"
     assert payload["user"]["workspace_id"] == "ws_default"
-    assert payload["session_token"]
+    assert "session_token" not in payload
+    assert good.cookies[SESSION_COOKIE_NAME]
 
 
 def test_auth_me_anonymous_and_session():
@@ -165,7 +166,7 @@ def test_auth_me_anonymous_and_session():
         },
     )
     assert reg.status_code == 201
-    token = reg.json()["session_token"]
+    token = reg.cookies[SESSION_COOKIE_NAME]
 
     # Cookie works automatically on anon_client
     me_cookie = anon_client.get("/api/auth/me")
@@ -207,7 +208,7 @@ def test_auth_required_enforces_401_and_accepts_session_or_api_key(monkeypatch):
         },
     )
     assert reg.status_code == 201
-    token = reg.json()["session_token"]
+    token = reg.cookies[SESSION_COOKIE_NAME]
 
     # Cookie auth succeeds and scopes to Delta Org
     cookie_usage = user_client.get("/api/usage")
@@ -334,7 +335,7 @@ def test_logout_revokes_session_and_expired_token_fails(monkeypatch):
         },
     )
     assert reg.status_code == 201
-    token = reg.json()["session_token"]
+    token = reg.cookies[SESSION_COOKIE_NAME]
 
     assert user_client.get("/api/usage").status_code == 200
 
@@ -358,7 +359,7 @@ def test_logout_revokes_session_and_expired_token_fails(monkeypatch):
         json={"email": "eve@epsilon.io", "password": "EvePassword!99"},
     )
     assert login_res.status_code == 200
-    fresh_token = login_res.json()["session_token"]
+    fresh_token = login_res.cookies[SESSION_COOKIE_NAME]
     expired_iso = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     with _sqlite_session(_get_audit_db_path()) as conn:
         with conn:

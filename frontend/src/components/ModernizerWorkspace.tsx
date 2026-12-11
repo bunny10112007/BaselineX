@@ -47,6 +47,7 @@ import { PrExportModal } from "./PrExportModal";
 import { RepoExplorer } from "./RepoExplorer";
 
 interface ModernizerWorkspaceProps {
+  cloudMode?: boolean;
   onRunInTerminal: (cmd: string) => void;
 }
 
@@ -118,7 +119,10 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
   return fallback;
 }
 
-export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunInTerminal }) => {
+export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
+  cloudMode = false,
+  onRunInTerminal,
+}) => {
   const [filePath, setFilePath] = useState("legacy_payroll_calc.py");
   const [targetRuntime, setTargetRuntime] = useState("Python 3.12");
   const [sampleLang, setSampleLang] = useState<SampleLang>("py");
@@ -675,10 +679,10 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     report.parity.parity_verified;
   const policyEval = report?.policy_evaluation ?? null;
   const policyFailed = policyEval !== null && !policyEval.passed;
-  const canApplyPatch = isVerifiedParity && !policyFailed;
+  const canApplyPatch = isVerifiedParity && !policyFailed && !cloudMode;
 
   const handleApplyPatch = async () => {
-    if (!canApplyPatch || !report || isApplying) return;
+    if (cloudMode || !canApplyPatch || !report || isApplying) return;
     setErrorMsg(null);
     setIsApplying(true);
     try {
@@ -1584,7 +1588,9 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                       disabled={!canApplyPatch || isApplying}
                       onClick={() => void handleApplyPatch()}
                       title={
-                        policyFailed
+                        cloudMode
+                          ? "Direct disk patch writes are disabled in cloud mode. Use Export PR instead."
+                          : policyFailed
                           ? "Blocked by Policy-as-Code (.baselinex.yml) compliance violations."
                           : undefined
                       }
@@ -1592,11 +1598,15 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                     >
                       {isApplying ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : cloudMode ? (
+                        <Lock className="w-3.5 h-3.5" />
                       ) : (
                         <Save className="w-3.5 h-3.5" />
                       )}
                       <span>
-                        {applyStatus
+                        {cloudMode
+                          ? "Cloud mode (use Export PR)"
+                          : applyStatus
                           ? "Applied — backup saved"
                           : policyFailed && isVerifiedParity
                           ? "Blocked by Policy Gate"
@@ -1605,6 +1615,13 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                     </button>
                   </div>
                 </div>
+
+                {cloudMode && (
+                  <p className="text-[11px] font-mono text-zinc-400">
+                    Cloud mode active: direct server disk writes are disabled. Use Export PR to
+                    create a GitHub Pull Request or copy the unified diff.
+                  </p>
+                )}
 
                 {applyStatus && (
                   <div className="rounded-md bg-[var(--bx-pass)]/10 border border-[var(--bx-pass)]/35 p-2.5 text-[11px] text-emerald-200 font-mono break-all">

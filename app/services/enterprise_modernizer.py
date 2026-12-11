@@ -764,6 +764,7 @@ def _run_subprocess(
         proc = subprocess.run(
             args,
             cwd=cwd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
