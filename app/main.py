@@ -26,6 +26,7 @@ from app.services.auth_service import (
     is_login_gate_enabled,
     is_signup_allowed,
 )
+from app.services.llm_provider import get_llm_readiness_status
 from app.services.usage_meter import QuotaExceededError
 
 @asynccontextmanager
@@ -98,6 +99,7 @@ async def root_health() -> dict[str, object]:
 
 @app.get("/api/health")
 async def health() -> dict[str, object]:
+    readiness = get_llm_readiness_status()
     return {
         "status": "ok",
         "service": "BaseLineX",
@@ -108,6 +110,12 @@ async def health() -> dict[str, object]:
         "auth_required": is_auth_required(),
         "login_gate_enabled": is_login_gate_enabled(),
         "allow_signup": is_signup_allowed(),
+        "key_mode": readiness["key_mode"],
+        "key_mode_label": readiness["key_mode_label"],
+        "ai_configured": readiness["ai_configured"],
+        "offline_mode": readiness["offline_mode"],
+        "runner_ready": readiness["runner_ready"],
+        "readiness_warnings": readiness["readiness_warnings"] if "readiness_warnings" in readiness else readiness["warnings"],
     }
 
 
@@ -115,6 +123,7 @@ async def health() -> dict[str, object]:
     "/api/{path:path}",
     methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
     dependencies=_API_AUTH_DEPENDENCIES,
+    include_in_schema=False,
 )
 async def api_not_found(path: str) -> None:
     raise HTTPException(status_code=404, detail=f"API endpoint '/api/{path}' not found")

@@ -89,11 +89,17 @@ def _sample_report() -> ModernizationReport:
 
 def test_build_pr_markdown_contains_verdict_citations_and_telemetry():
     report = _sample_report()
+    # Conservative fallback: legacy report without a passing receipt is an Unverified Review Draft
     title = pr_exporter.build_pr_title(report)
     md = pr_exporter.build_pr_markdown(report)
 
     assert "billing/tax_calc.py" in title
-    assert "VERIFIED_PARITY" in title
+    assert "[UNVERIFIED DRAFT]" in title
+    assert "VERIFIED_PARITY" not in title
+    assert "UNVERIFIED REVIEW DRAFT" in md
+    assert "VERIFIED__PARITY" not in md
+    assert "VERIFIED_PARITY" not in md
+    assert "Source-Line Citations (Unverified Draft)" in md
     assert "run_pr_01" in md
     assert "Attempt 1 (FAILED)" in md
     assert "Attempt 2 (VERIFIED)" in md
@@ -105,6 +111,34 @@ def test_build_pr_markdown_contains_verdict_citations_and_telemetry():
     assert "1 secret(s) masked" in md
     assert "`L5` `eval-sink`" in md
     assert "Replaced % formatting \\| legacy float division" in md
+
+    # With a passing VerificationReceipt, verified badge and receipt evidence are included
+    from app.services.receipt_store import VerificationReceipt
+
+    passing_receipt = VerificationReceipt(
+        schema_version=1,
+        receipt_id="rec_123",
+        run_id=report.run_id,
+        org_id="org_default",
+        workspace_id="ws_default",
+        file_path=report.file_path,
+        source_sha256="a" * 64,
+        display_candidate_sha256=pr_exporter._sha256_utf8(report.modernized_code),
+        candidate_sha256=pr_exporter._sha256_utf8(report.modernized_code),
+        runtime="python",
+        verification_scope="independent_callable_cases",
+        outcome="pass",
+        cases_run=5,
+        cases_passed=5,
+        policy_passed=True,
+        created_at="2026-12-11T00:00:00+00:00",
+    )
+    verified_title = pr_exporter.build_pr_title(report, receipt=passing_receipt)
+    verified_md = pr_exporter.build_pr_markdown(report, receipt=passing_receipt)
+    assert "(VERIFIED_PARITY)" in verified_title
+    assert "VERIFIED_PARITY" in verified_md
+    assert "rec_123" in verified_md
+    assert "Verified Source-Line Citations" in verified_md
 
 
 async def test_export_pr_markdown_endpoint_works_offline(client):
@@ -291,3 +325,197 @@ async def test_create_github_pr_unique_branch_names_and_cleans_up_on_failure(mon
     assert seen_branches[0] != seen_branches[1]
     assert len(deleted_refs) == 1
     assert seen_branches[1].removeprefix("refs/") in deleted_refs[0]
+
+
+async def test_pr_export_and_creation_enforce_receipt_hashes_stale_base_and_draft_fallback(
+    client, monkeypatch
+):
+    from app.core.tenant import TenantContext
+    from app.services.receipt_store import save_receipt
+
+    report = _sample_report()
+    source_code = "def compute_tax(amount):\n    return int(amount / 10)\n"
+    tenant = TenantContext()
+    golden_code = "def test_tax_parity():\n    assert 10 == 10\n"
+    passing_rid = save_receipt(
+        tenant,
+        {
+            "run_id": report.run_id,
+            "file_path": report.file_path,
+            "repo_full_name": "acme/legacy-repo",
+            "base_commit_sha": "base_sha_111",
+            "source_sha256": pr_exporter._sha256_utf8(source_code),
+            "display_candidate_sha256": pr_exporter._sha256_utf8(report.modernized_code),
+            "candidate_sha256": pr_exporter._sha256_utf8(report.modernized_code),
+            "tests_sha256": pr_exporter._sha256_utf8(report.characterization_tests),
+            "runtime": "python",
+            "verification_scope": "independent_callable_cases",
+            "outcome": "pass",
+            "cases_run": 10,
+            "cases_passed": 10,
+            "policy_passed": True,
+        },
+    )
+    insufficient_rid = save_receipt(
+        tenant,
+        {
+            "run_id": report.run_id,
+            "file_path": report.file_path,
+            "repo_full_name": "acme/legacy-repo",
+            "base_commit_sha": "base_sha_111",
+            "source_sha256": pr_exporter._sha256_utf8(source_code),
+            "display_candidate_sha256": pr_exporter._sha256_utf8(report.modernized_code),
+            "candidate_sha256": pr_exporter._sha256_utf8(report.modernized_code),
+            "runtime": "python",
+            "verification_scope": "structural_only",
+            "outcome": "insufficient",
+            "cases_run": 0,
+            "cases_passed": 0,
+            "policy_passed": True,
+        },
+    )
+
+    report_with_pass = {**report.model_dump(), "receipt_id": passing_rid, "golden_test_code": golden_code}
+    report_with_insuff = {**report.model_dump(), "receipt_id": insufficient_rid, "golden_test_code": golden_code}
+
+    # 1) Insufficient receipt downgrades export to unverified draft (no verified badge)
+    insuff_export = await client.post(
+        "/api/modernize/export-pr-markdown",
+        json={"report": report_with_insuff},
+    )
+    assert insuff_export.status_code == 200
+    assert "[UNVERIFIED DRAFT]" in insuff_export.json()["title"]
+    assert "VERIFIED_PARITY" not in insuff_export.json()["markdown"]
+
+    # 2) Tampered candidate rejected with HTTP 409
+    tampered = {**report_with_pass, "modernized_code": report.modernized_code + " "}
+    assert (
+        await client.post("/api/modernize/export-pr-markdown", json={"report": tampered})
+    ).status_code == 409
+    assert (
+        await client.post(
+            "/api/modernize/create-github-pr",
+            json={
+                "report": tampered,
+                "repo_full_name": "acme/legacy-repo",
+                "base_branch": "main",
+                "github_token": "ghp_valid_token_abc",
+            },
+        )
+    ).status_code == 409
+
+    # 3) Missing or cross-tenant receipt -> 404 / 403
+    assert (
+        await client.post(
+            "/api/modernize/export-pr-markdown",
+            json={"report": {**report.model_dump(), "receipt_id": "missing-id"}},
+        )
+    ).status_code == 404
+    assert (
+        await client.post(
+            "/api/modernize/export-pr-markdown",
+            headers={"X-BaseLineX-Org-Id": "org_other", "X-BaseLineX-Workspace-Id": "ws_other"},
+            json={"report": report_with_pass},
+        )
+    ).status_code == 403
+
+    # 4) Stale base commit SHA or modified base file bytes -> HTTP 409 before branch creation
+    live_base_sha = "base_sha_111"
+    live_source = source_code
+    branch_creates: list[str] = []
+
+    def _github_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET" and path.endswith("/git/ref/heads/main"):
+            return httpx.Response(200, json={"object": {"sha": live_base_sha}})
+        if request.method == "GET" and "/contents/billing/tax_calc.py" in path:
+            return httpx.Response(
+                200,
+                json={
+                    "sha": "blob1",
+                    "encoding": "base64",
+                    "content": base64.b64encode(live_source.encode("utf-8")).decode("ascii"),
+                },
+            )
+        if request.method == "POST" and path.endswith("/git/refs"):
+            branch_creates.append(path)
+            return httpx.Response(201, json={"ref": "refs/heads/b"})
+        if request.method == "GET" and "/contents/" in path:
+            return httpx.Response(404, json={"message": "Not Found"})
+        if request.method == "PUT" and "/contents/" in path:
+            return httpx.Response(201, json={"content": {"sha": "c1"}})
+        if request.method == "POST" and path.endswith("/pulls"):
+            return httpx.Response(
+                201,
+                json={"html_url": "https://github.com/acme/legacy-repo/pull/99", "number": 99},
+            )
+        return httpx.Response(404)
+
+    real_async_client = httpx.AsyncClient
+    mock_transport = httpx.MockTransport(_github_handler)
+    monkeypatch.setattr(
+        pr_exporter.httpx,
+        "AsyncClient",
+        lambda *args, **kwargs: real_async_client(*args, **{**kwargs, "transport": mock_transport}),
+    )
+
+    # Moved base branch SHA -> 409, no branch created
+    live_base_sha = "base_sha_moved_999"
+    stale_sha_res = await client.post(
+        "/api/modernize/create-github-pr",
+        json={
+            "report": report_with_pass,
+            "repo_full_name": "acme/legacy-repo",
+            "base_branch": "main",
+            "github_token": "ghp_valid_token_abc",
+        },
+    )
+    assert stale_sha_res.status_code == 409
+    assert "moved" in stale_sha_res.json()["detail"].lower()
+    assert branch_creates == []
+
+    # Concurrent human edit on base file (even whitespace/newline difference) -> 409
+    live_base_sha = "base_sha_111"
+    live_source = source_code + "# human edit\n"
+    stale_file_res = await client.post(
+        "/api/modernize/create-github-pr",
+        json={
+            "report": report_with_pass,
+            "repo_full_name": "acme/legacy-repo",
+            "base_branch": "main",
+            "github_token": "ghp_valid_token_abc",
+        },
+    )
+    assert stale_file_res.status_code == 409
+    assert "changed after verification" in stale_file_res.json()["detail"].lower()
+    assert branch_creates == []
+
+    # Stripped/commented golden test assertions -> 409
+    commented_tests = {**report_with_pass, "golden_test_code": "# assert 10 == 10\n"}
+    live_source = source_code
+    stripped_test_res = await client.post(
+        "/api/modernize/create-github-pr",
+        json={
+            "report": commented_tests,
+            "repo_full_name": "acme/legacy-repo",
+            "base_branch": "main",
+            "github_token": "ghp_valid_token_abc",
+        },
+    )
+    assert stripped_test_res.status_code == 409
+    assert branch_creates == []
+
+    # Matching base SHA + exact source bytes + passing receipt -> 200 PR opened
+    ok_res = await client.post(
+        "/api/modernize/create-github-pr",
+        json={
+            "report": report_with_pass,
+            "repo_full_name": "acme/legacy-repo",
+            "base_branch": "main",
+            "github_token": "ghp_valid_token_abc",
+        },
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["pr_number"] == 99
+    assert len(branch_creates) == 1
+
