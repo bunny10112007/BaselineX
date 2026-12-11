@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import os
 import shutil
@@ -6,13 +7,14 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Literal
+from typing import Any, Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.cloud.gcp_sync import sync_modernization_audit_to_gcp
 from app.core import is_cloud_mode
+from app.core.auth import AUTH_ERROR_DETAIL, require_api_key
 from app.core.tenant import TenantContext, get_tenant_context
 from app.services.llm_provider import LlmRuntimeConfig, get_llm_config
 from app.services.modernizer import (
@@ -59,6 +61,14 @@ from app.services.pr_exporter import (
     build_pr_markdown,
     build_pr_title,
     create_github_pr,
+)
+from app.services.receipt_store import (
+    ReceiptOutcome,
+    ReceiptStoreError,
+    VerificationReceipt,
+    VerificationScope,
+    get_receipt,
+    save_receipt,
 )
 from app.services.repo_scanner import (
     MAX_ZIP_BYTES,
@@ -194,14 +204,172 @@ def _format_sse(event: str, payload: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload)}\n\n"
 
 
+class ModernizeRunResponse(ModernizationReport):
+    """Backwards-compatible ModernizationReport extended with server-issued receipt_id."""
+
+    receipt_id: str | None = None
+
+
+def _sha256_utf8(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _resolve_runtime_name(file_path: str, target_runtime: str) -> str:
+    if is_sql_target(file_path, target_runtime):
+        return "sql"
+    if is_java_target(file_path, target_runtime):
+        return "java"
+    if is_dotnet_target(file_path, target_runtime):
+        return "dotnet"
+    if _is_javascript_target(file_path, target_runtime):
+        return "node"
+    return "python"
+
+
+def _resolve_legacy_scope(report: ModernizationReport) -> str:
+    explicit_legacy = getattr(report, "runtime_scope", None)
+    if explicit_legacy in {"executable", "sqlite_projection", "structural_only"}:
+        return str(explicit_legacy)
+    if is_sql_target(report.file_path, report.target_runtime):
+        return "sqlite_projection"
+    if (
+        is_java_target(report.file_path, report.target_runtime)
+        or is_dotnet_target(report.file_path, report.target_runtime)
+    ) and "structural_offline_fallback" in (report.parity.test_output or ""):
+        return "structural_only"
+    return "executable"
+
+
+def _resolve_case_counts(
+    report: ModernizationReport,
+    legacy_scope: str,
+) -> tuple[int, int]:
+    explicit_run = getattr(report, "cases_run", None)
+    explicit_passed = getattr(report, "cases_passed", None)
+    if type(explicit_run) is int and type(explicit_passed) is int:
+        return max(explicit_run, 0), max(0, min(explicit_passed, max(explicit_run, 0)))
+
+    if legacy_scope == "structural_only":
+        return 0, 0
+    if legacy_scope == "sqlite_projection":
+        return 1, 1 if report.parity.parity_verified else 0
+
+    fuzz = report.parity.fuzz_summary
+    if fuzz is not None and not fuzz.worker_failed and fuzz.fuzz_cases_run > 0:
+        test_cases = 1 if report.characterization_tests.strip() else 0
+        cases_run = fuzz.fuzz_cases_run + test_cases
+        cases_passed = fuzz.fuzz_cases_passed + (test_cases if report.parity.tests_passed else 0)
+        return cases_run, cases_passed
+
+    if (
+        report.characterization_tests.strip()
+        or report.parity.baseline_exit_code == 0
+        or report.parity.modernized_exit_code == 0
+        or report.parity.test_output.strip()
+    ):
+        passed = 1 if (report.parity.parity_verified and report.parity.tests_passed) else 0
+        return 1, passed
+
+    return 0, 0
+
+
+def _resolve_verification_scope(
+    report: ModernizationReport,
+    legacy_scope: str,
+    cases_run: int,
+) -> VerificationScope:
+    explicit_scope = getattr(report, "verification_scope", None)
+    if explicit_scope in {
+        "independent_callable_cases",
+        "stdout_only",
+        "sqlite_projection",
+        "structural_only",
+    }:
+        return explicit_scope
+    if legacy_scope == "sqlite_projection":
+        return "sqlite_projection"
+    if legacy_scope == "structural_only":
+        return "structural_only"
+    if legacy_scope == "executable":
+        return "independent_callable_cases" if cases_run >= 1 else "structural_only"
+    return "structural_only"
+
+
+def _build_receipt_payload(
+    report: ModernizationReport,
+    legacy_code: str,
+) -> dict[str, Any]:
+    source_sha256 = getattr(report, "source_sha256", None) or _sha256_utf8(legacy_code)
+    display_candidate_sha256 = getattr(report, "display_candidate_sha256", None) or _sha256_utf8(
+        report.modernized_code
+    )
+    deployable_code = getattr(report, "deployable_code", None)
+    candidate_sha256 = (
+        getattr(report, "candidate_sha256", None)
+        or (
+            _sha256_utf8(deployable_code)
+            if isinstance(deployable_code, str)
+            else display_candidate_sha256
+        )
+    )
+    tests_sha256 = getattr(report, "tests_sha256", None) or (
+        _sha256_utf8(report.characterization_tests) if report.characterization_tests else None
+    )
+
+    policy_passed = (
+        report.policy_evaluation.passed if report.policy_evaluation is not None else True
+    )
+    legacy_scope = _resolve_legacy_scope(report)
+    cases_run, cases_passed = _resolve_case_counts(report, legacy_scope)
+    verification_scope = _resolve_verification_scope(report, legacy_scope, cases_run)
+
+    if (
+        report.status == "VERIFIED_PARITY"
+        and cases_run >= 1
+        and cases_passed == cases_run
+        and policy_passed
+    ):
+        outcome: ReceiptOutcome = "pass"
+    elif cases_run == 0:
+        outcome = "insufficient"
+    else:
+        outcome = "fail"
+
+    runner_revision = getattr(report, "runner_revision", None)
+    if runner_revision is None and report.parity.runner_backend == "remote_isolated_runner":
+        runner_revision = os.getenv("BASELINEX_RUNNER_IMAGE", "").strip() or None
+
+    return {
+        "schema_version": 1,
+        "run_id": report.run_id,
+        "file_path": report.file_path,
+        "repo_full_name": getattr(report, "repo_full_name", None),
+        "base_commit_sha": getattr(report, "base_commit_sha", None),
+        "source_sha256": source_sha256,
+        "display_candidate_sha256": display_candidate_sha256,
+        "candidate_sha256": candidate_sha256,
+        "tests_sha256": tests_sha256,
+        "baseline_snapshot_sha256": getattr(report, "baseline_snapshot_sha256", None),
+        "candidate_snapshot_sha256": getattr(report, "candidate_snapshot_sha256", None),
+        "runtime": getattr(report, "runtime", None)
+        or _resolve_runtime_name(report.file_path, report.target_runtime),
+        "verification_scope": verification_scope,
+        "outcome": outcome,
+        "cases_run": cases_run,
+        "cases_passed": cases_passed,
+        "policy_passed": policy_passed,
+        "runner_revision": runner_revision,
+    }
+
+
 def _build_batch_error_report(
     item: BatchFileItem,
     detail: str,
     tenant: TenantContext | None = None,
-) -> ModernizationReport:
+) -> ModernizeRunResponse:
     """Construct a structured PARITY_FAILED report if a batch item errors mid-stream."""
     active_tenant = tenant or TenantContext()
-    return ModernizationReport(
+    return ModernizeRunResponse(
         run_id=uuid.uuid4().hex[:12],
         org_id=active_tenant.org_id,
         workspace_id=active_tenant.workspace_id,
@@ -230,6 +398,7 @@ def _build_batch_error_report(
         duration_ms=0.0,
         gcp_sync_status="skipped",
         status="PARITY_FAILED",
+        receipt_id=None,
     )
 
 
@@ -242,8 +411,8 @@ async def _execute_and_record_run(
     tenant: TenantContext | None = None,
     llm_config: LlmRuntimeConfig | None = None,
     allow_public_compiler: bool = False,
-) -> ModernizationReport:
-    """Run single-module parity verification and record audit telemetry."""
+) -> ModernizeRunResponse:
+    """Run single-module parity verification, persist a server receipt, and record telemetry."""
     active_tenant = tenant or TenantContext()
     await asyncio.to_thread(enforce_monthly_module_quota, active_tenant)
 
@@ -263,6 +432,9 @@ async def _execute_and_record_run(
     duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
     report_with_timing = report.model_copy(update={"duration_ms": duration_ms})
 
+    receipt_payload = _build_receipt_payload(report_with_timing, legacy_code)
+    receipt_id = await asyncio.to_thread(save_receipt, active_tenant, receipt_payload)
+
     sync_meta = await asyncio.to_thread(
         sync_modernization_audit_to_gcp,
         run_id,
@@ -276,9 +448,12 @@ async def _execute_and_record_run(
         verified_modules=int(report.status == "VERIFIED_PARITY" and report.parity.parity_verified),
         parity_runs=1,
     )
-    return report_with_timing.model_copy(
+    report_with_sync = report_with_timing.model_copy(
         update={"gcp_sync_status": sync_meta.get("status", "skipped")}
     )
+    response_payload = report_with_sync.model_dump()
+    response_payload["receipt_id"] = receipt_id
+    return ModernizeRunResponse(**response_payload)
 
 
 def _parse_optional_policy_yaml(policy_yaml: str | None) -> PolicyConfig | None:
@@ -330,12 +505,36 @@ async def get_sample_legacy_module(
     }
 
 
-@router.post("/run", response_model=ModernizationReport)
+def _require_receipt_tenant_context(request: Request) -> TenantContext:
+    """Require an authenticated user session or API key and return its locked TenantContext."""
+    identity = require_api_key(request)
+    if identity is None:
+        raise HTTPException(
+            status_code=401,
+            detail=AUTH_ERROR_DETAIL,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return get_tenant_context(request)
+
+
+@router.get("/receipts/{receipt_id}", response_model=VerificationReceipt)
+async def get_verification_receipt(
+    receipt_id: str,
+    tenant: TenantContext = Depends(_require_receipt_tenant_context),
+) -> VerificationReceipt:
+    """Fetch a server-stored verification receipt scoped strictly to the authenticated tenant."""
+    try:
+        return await asyncio.to_thread(get_receipt, tenant, receipt_id)
+    except ReceiptStoreError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.post("/run", response_model=ModernizeRunResponse)
 async def run_modernization(
     req: ModernizeRequest,
     tenant: TenantContext = Depends(get_tenant_context),
     llm_config: LlmRuntimeConfig = Depends(get_llm_config),
-) -> ModernizationReport:
+) -> ModernizeRunResponse:
     policy_cfg = _parse_optional_policy_yaml(req.policy_yaml)
     try:
         return await _execute_and_record_run(
@@ -348,7 +547,7 @@ async def run_modernization(
             llm_config=llm_config,
             allow_public_compiler=req.allow_public_compiler,
         )
-    except ModernizerServiceError as exc:
+    except (ModernizerServiceError, ReceiptStoreError) as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     finally:
         llm_config.clear_secret()
@@ -412,6 +611,19 @@ async def stream_batch_modernization(
                         },
                     )
                     return
+                except ReceiptStoreError as exc:
+                    yield _format_sse(
+                        "batch_paused",
+                        {
+                            "relative_path": item.relative_path,
+                            "status": "RECEIPT_STORAGE_UNAVAILABLE",
+                            "detail": exc.detail,
+                            "verified_count": verified_count,
+                            "failed_count": failed_count,
+                            "total_files": total,
+                        },
+                    )
+                    return
                 except ModernizerServiceError as exc:
                     report = _build_batch_error_report(item, exc.detail, tenant=tenant)
 
@@ -433,6 +645,7 @@ async def stream_batch_modernization(
                         "parity_verified": report.parity.parity_verified,
                         "policy_passed": policy_passed,
                         "attempts_used": len(report.attempts),
+                        "receipt_id": report.receipt_id,
                         "report": report.model_dump(),
                     },
                 )
@@ -572,12 +785,12 @@ async def import_public_github_repository(req: ImportGitHubRequest) -> RepoScanR
 
 class ExportPrMarkdownRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    report: ModernizationReport
+    report: ModernizeRunResponse
 
 
 class CreateGitHubPrRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    report: ModernizationReport
+    report: ModernizeRunResponse
     repo_full_name: str = Field(min_length=3, max_length=200)
     base_branch: str = Field(default="main", min_length=1, max_length=120)
     github_token: str = Field(min_length=1, max_length=400)
