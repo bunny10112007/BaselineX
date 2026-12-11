@@ -642,6 +642,7 @@ def scan_github_repo(repo_url: str, branch: str | None = None) -> RepoScanRespon
         try:
             proc = subprocess.run(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

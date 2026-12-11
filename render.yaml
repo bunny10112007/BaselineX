@@ -9,17 +9,33 @@ services:
         value: "true"
       - key: BASELINEX_OFFLINE_MODE
         value: "false"
+      - key: BASELINEX_AUTH_REQUIRED
+        value: "true"
+      - key: BASELINEX_ALLOW_SIGNUP
+        value: "true"
+      - key: BASELINEX_LOGIN_GATE_ENABLED
+        value: "false"
+      - key: BASELINEX_SESSION_TTL_HOURS
+        value: "168"
+      - key: BASELINEX_LLM_PROVIDER
+        value: "gemini"
       - key: GEMINI_MODEL
         value: "gemini-4-hydrogen"
       - key: GEMINI_THINKING_LEVEL
         value: "MEDIUM"
       - key: GEMINI_API_KEY
         sync: false
+      - key: BASELINEX_LLM_MODEL
+        sync: false
+      - key: BASELINEX_LLM_BASE_URL
+        sync: false
+      - key: BASELINEX_LLM_API_KEY
+        sync: false
       - key: BASELINEX_DATABASE_URL
         sync: false
       - key: BASELINEX_PUBLIC_BASE_URL
         sync: false
-      - key: BASELINEX_LOGIN_GATE_ENABLED
+      - key: BASELINEX_API_KEYS
         sync: false
       - key: BASELINEX_ALLOWED_EMAILS
         sync: false
@@ -34,4 +50,14 @@ services:
       - key: BASELINEX_GITHUB_OAUTH_CLIENT_ID
         sync: false
       - key: BASELINEX_GITHUB_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: BASELINEX_RUNNER_URL
+        sync: false
+      - key: BASELINEX_RUNNER_TOKEN
+        sync: false
+      - key: BASELINEX_GITHUB_WEBHOOK_SECRET
+        sync: false
+      - key: BASELINEX_GITHUB_TOKEN
+        sync: false
+      - key: BASELINEX_MONTHLY_MODULE_QUOTA
         sync: false

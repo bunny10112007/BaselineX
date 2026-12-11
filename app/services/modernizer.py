@@ -922,6 +922,7 @@ def _run_subprocess(
         proc = subprocess.run(
             args,
             cwd=cwd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1208,6 +1209,7 @@ def _execute_python_parity_sync(
         {
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         }
     )
     return _execute_parity_sandbox_sync(
@@ -1219,7 +1221,7 @@ def _execute_python_parity_sync(
         modern_name="modern_mod.py",
         test_name="test_parity.py",
         runner_bin=sys.executable,
-        test_args=["-m", "pytest", "-q"],
+        test_args=["-m", "pytest", "-q", "-p", "no:cacheprovider"],
         env=env,
         telemetry_kind="python",
         file_path=file_path,

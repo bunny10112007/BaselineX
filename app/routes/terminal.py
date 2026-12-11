@@ -163,6 +163,7 @@ async def execute_terminal_command(req: TerminalExecRequest) -> TerminalExecResp
             argv,
             cwd=active_cwd,
             env=env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",

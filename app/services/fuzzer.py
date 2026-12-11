@@ -371,6 +371,7 @@ def run_python_boundary_fuzz_sync(
                 str(out_file),
             ],
             cwd=str(legacy_file.parent),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
