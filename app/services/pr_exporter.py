@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import re
 import time
 import uuid
@@ -7,6 +8,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.modernizer import ModernizationReport
+from app.services.receipt_store import VerificationReceipt
 
 GITHUB_API_BASE = "https://api.github.com"
 GITHUB_TIMEOUT_SECONDS = 15.0
@@ -45,6 +47,26 @@ def _sanitize_error_text(text: str, secret_token: str) -> str:
     return cleaned
 
 
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_utf8(text: str) -> str:
+    return _sha256_bytes(text.encode("utf-8"))
+
+
+def is_trusted_pass_receipt(receipt: VerificationReceipt | None) -> bool:
+    """Return True only when a server-issued receipt meets all trusted pass criteria."""
+    if receipt is None:
+        return False
+    return (
+        receipt.outcome == "pass"
+        and receipt.policy_passed is True
+        and receipt.cases_run >= 1
+        and receipt.cases_passed == receipt.cases_run
+    )
+
+
 def _verdict_badge(status: str) -> str:
     if status == "VERIFIED_PARITY":
         return "![Parity Verdict](https://img.shields.io/badge/BaseLineX-VERIFIED__PARITY-10b981) `VERIFIED_PARITY`"
@@ -53,24 +75,75 @@ def _verdict_badge(status: str) -> str:
     return "![Parity Verdict](https://img.shields.io/badge/BaseLineX-PARITY__FAILED-ef4444) `PARITY_FAILED`"
 
 
-def build_pr_title(report: ModernizationReport) -> str:
-    return f"[BaseLineX] Modernize {report.file_path} to {report.target_runtime} ({report.status})"
+def build_pr_title(
+    report: ModernizationReport,
+    *,
+    receipt: VerificationReceipt | None = None,
+) -> str:
+    if is_trusted_pass_receipt(receipt):
+        return f"[BaseLineX] Modernize {report.file_path} to {report.target_runtime} (VERIFIED_PARITY)"
+    return f"[BaseLineX][UNVERIFIED DRAFT] Modernize {report.file_path} to {report.target_runtime}"
 
 
-def build_pr_markdown(report: ModernizationReport, *, include_golden_test: bool = True) -> str:
-    """Build a reviewer-ready GitHub Pull Request Markdown description from a verification report."""
+def build_pr_markdown(
+    report: ModernizationReport,
+    *,
+    include_golden_test: bool = True,
+    receipt: VerificationReceipt | None = None,
+) -> str:
+    """Build a PR Markdown body, downgrading to an unverified review draft without a passing receipt."""
+    trusted = is_trusted_pass_receipt(receipt)
     lines: list[str] = [
         f"## BaseLineX Parity Modernization: `{report.file_path}`",
         "",
-        f"**Parity Verdict:** {_verdict_badge(report.status)}  ",
-        f"**Target Runtime:** `{report.target_runtime}`  ",
-        f"**Audit Run ID:** `{report.run_id}`",
-        "",
-        "### Module Summary",
-        report.module_summary.strip() or "Automated legacy module modernization.",
-        "",
-        "### Self-Heal Attempt Summary",
     ]
+    if trusted and receipt is not None:
+        lines.extend(
+            [
+                f"**Parity Verdict:** {_verdict_badge('VERIFIED_PARITY')}  ",
+                f"**Target Runtime:** `{report.target_runtime}`  ",
+                f"**Audit Run ID:** `{report.run_id}`  ",
+                f"**Verification Receipt ID:** `{receipt.receipt_id}`  ",
+                f"**Verification Scope:** `{receipt.verification_scope}` (`{receipt.cases_passed}/{receipt.cases_run}` cases passed)  ",
+                f"**Source SHA-256:** `{receipt.source_sha256}`  ",
+                f"**Candidate SHA-256:** `{receipt.candidate_sha256}`",
+            ]
+        )
+    else:
+        reason = (
+            f"receipt `{receipt.receipt_id}` has outcome=`{receipt.outcome}`, "
+            f"cases=`{receipt.cases_passed}/{receipt.cases_run}`, policy_passed=`{receipt.policy_passed}`"
+            if receipt is not None
+            else "no server verification receipt was attached"
+        )
+        verdict_line = (
+            f"**Draft Status:** `UNVERIFIED_REVIEW_DRAFT` ({_verdict_badge(report.status)})  "
+            if report.status in {"PARITY_FAILED", "CITATION_ERROR"}
+            else "**Draft Status:** `UNVERIFIED_REVIEW_DRAFT`  "
+        )
+        lines.extend(
+            [
+                f"> **UNVERIFIED REVIEW DRAFT** — {reason}. Do not merge without manual review and verification.",
+                "",
+                verdict_line,
+                f"**Target Runtime:** `{report.target_runtime}`  ",
+                f"**Audit Run ID:** `{report.run_id}`",
+            ]
+        )
+        if receipt is not None:
+            lines.append(
+                f"**Receipt ID:** `{receipt.receipt_id}` (`{receipt.verification_scope}`, `{receipt.cases_passed}/{receipt.cases_run}` cases)"
+            )
+
+    lines.extend(
+        [
+            "",
+            "### Module Summary",
+            report.module_summary.strip() or "Automated legacy module modernization.",
+            "",
+            "### Self-Heal Attempt Summary",
+        ]
+    )
 
     if report.attempts:
         for attempt in report.attempts:
@@ -117,7 +190,12 @@ def build_pr_markdown(report: ModernizationReport, *, include_golden_test: bool 
     else:
         lines.append("- **Static Sink Warnings:** 0 dangerous sinks detected")
 
-    lines.extend(["", "### Verified Source-Line Citations"])
+    citations_heading = (
+        "### Verified Source-Line Citations"
+        if trusted
+        else "### Source-Line Citations (Unverified Draft)"
+    )
+    lines.extend(["", citations_heading])
     if report.valid_citations:
         lines.extend(
             [
@@ -228,6 +306,111 @@ async def _upsert_github_file(
     _raise_for_github_status(put_resp, branch_base, token)
 
 
+_ASSERTION_LINE_RE = re.compile(
+    r"^\s*(?!#|//|/\*|\*)(?:.*\bassert\b|\bdef\s+test_|\btest\s*\(|\bit\s*\(|\bexpect\s*\(|@Test\b|\[(?:Fact|Theory|Test)\])"
+)
+
+
+def _has_active_test_assertions(test_code: str) -> bool:
+    return any(_ASSERTION_LINE_RE.match(line) for line in test_code.splitlines())
+
+
+def _enforce_unverified_draft_body(title: str, body: str) -> tuple[str, str]:
+    clean_title = title.replace("(VERIFIED_PARITY)", "").strip()
+    if "[UNVERIFIED DRAFT]" not in clean_title:
+        if clean_title.startswith("[BaseLineX]"):
+            clean_title = clean_title.replace("[BaseLineX]", "[BaseLineX][UNVERIFIED DRAFT]", 1)
+        else:
+            clean_title = f"[UNVERIFIED DRAFT] {clean_title}"
+
+    clean_body = body
+    if "VERIFIED__PARITY" in clean_body or "img.shields.io/badge/BaseLineX-VERIFIED" in clean_body:
+        clean_body = re.sub(
+            r"!\[Parity Verdict\]\(https://img\.shields\.io/badge/BaseLineX-VERIFIED[^\)]*\)\s*`?VERIFIED_PARITY`?",
+            "`UNVERIFIED_REVIEW_DRAFT`",
+            clean_body,
+        )
+        clean_body = (
+            "> **UNVERIFIED REVIEW DRAFT** — No passing server verification receipt is attached. "
+            "Do not merge without manual review and verification.\n\n" + clean_body
+        )
+    return clean_title, clean_body
+
+
+async def _verify_live_repo_base_for_receipt(
+    *,
+    client: httpx.AsyncClient,
+    repo_clean: str,
+    branch_base: str,
+    base_sha: str,
+    norm_path: str,
+    token: str,
+    receipt: VerificationReceipt,
+) -> None:
+    if receipt.repo_full_name and receipt.repo_full_name.strip().lower() != repo_clean.lower():
+        raise PrExporterError(
+            409,
+            f"Verification receipt is bound to repository '{receipt.repo_full_name}', not '{repo_clean}'. "
+            "Re-run verification against the target repository before opening a PR.",
+        )
+    if receipt.base_commit_sha and base_sha != receipt.base_commit_sha:
+        raise PrExporterError(
+            409,
+            f"Target branch '{branch_base}' moved from verified commit {receipt.base_commit_sha} to {base_sha}. "
+            "Pull the latest changes and re-run verification before opening a PR.",
+        )
+
+    quoted_file = quote(norm_path, safe="/")
+    base_file_resp = await client.get(
+        f"/repos/{repo_clean}/contents/{quoted_file}",
+        params={"ref": base_sha},
+    )
+    if base_file_resp.status_code == 200:
+        meta = base_file_resp.json()
+        if not isinstance(meta, dict):
+            raise PrExporterError(
+                409,
+                f"Unable to inspect base file '{norm_path}' at commit {base_sha}. Re-run verification before opening a PR.",
+            )
+        encoding = str(meta.get("encoding") or "").lower()
+        raw_content = meta.get("content")
+        if encoding == "base64" and isinstance(raw_content, str):
+            live_sha = _sha256_bytes(base64.b64decode(raw_content))
+            if live_sha != receipt.source_sha256:
+                raise PrExporterError(
+                    409,
+                    f"Base file '{norm_path}' on '{branch_base}' changed after verification (concurrent edits detected). "
+                    "Re-import and re-run verification before opening a PR.",
+                )
+            return
+        if isinstance(raw_content, str):
+            if _sha256_utf8(raw_content) != receipt.source_sha256:
+                raise PrExporterError(
+                    409,
+                    f"Base file '{norm_path}' on '{branch_base}' changed after verification. "
+                    "Re-import and re-run verification before opening a PR.",
+                )
+            return
+        if receipt.base_commit_sha is not None or receipt.repo_full_name is not None:
+            raise PrExporterError(
+                409,
+                f"Base file '{norm_path}' content was unavailable for SHA verification at {base_sha}. "
+                "Re-run verification before opening a PR.",
+            )
+        return
+
+    if base_file_resp.status_code == 404:
+        if receipt.base_commit_sha is not None or receipt.repo_full_name is not None:
+            raise PrExporterError(
+                409,
+                f"Base file '{norm_path}' was not found on '{branch_base}' at {base_sha}. "
+                "Re-import and re-run verification before opening a PR.",
+            )
+        return
+
+    _raise_for_github_status(base_file_resp, branch_base, token)
+
+
 async def create_github_pr(
     *,
     repo_full_name: str,
@@ -240,9 +423,11 @@ async def create_github_pr(
     include_golden_test: bool = True,
     golden_test_filename: str | None = None,
     golden_test_code: str | None = None,
+    receipt: VerificationReceipt | None = None,
+    deployable_code: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> GitHubPrResult:
-    """Create a branch, commit modernized code (and optional golden test), and open a PR."""
+    """Create a branch, commit verified code (and optional golden test), and open a PR."""
     repo_clean = repo_full_name.strip().strip("/")
     if not REPO_NAME_RE.match(repo_clean):
         raise PrExporterError(422, "Repository must be specified in 'owner/repo' format.")
@@ -258,6 +443,27 @@ async def create_github_pr(
         if candidate != norm_path:
             norm_golden_path = candidate
 
+    deploy_text = deployable_code if deployable_code is not None else modernized_code
+
+    if receipt is not None:
+        receipt_path = _normalize_repo_file_path(receipt.file_path, "receipt file")
+        if receipt_path != norm_path:
+            raise PrExporterError(
+                409,
+                f"Verification receipt is for '{receipt_path}', not '{norm_path}'. Re-run verification.",
+            )
+        if _sha256_utf8(deploy_text) != receipt.candidate_sha256:
+            raise PrExporterError(
+                409,
+                "Candidate code was modified after verification; re-run verification before opening a PR.",
+            )
+        if include_golden_test and receipt.tests_sha256 is not None:
+            if not golden_test_code or not _has_active_test_assertions(golden_test_code):
+                raise PrExporterError(
+                    409,
+                    "Behavioral test assertions were removed or commented out after verification; re-run verification.",
+                )
+
     token = github_token.strip()
     if not token:
         raise PrExporterError(422, "GitHub Personal Access Token is required.")
@@ -271,6 +477,9 @@ async def create_github_pr(
     }
     quoted_branch = quote(branch_base, safe="")
     commit_title = (pr_title or f"[BaseLineX] Modernize {norm_path}").strip()
+    effective_body = pr_body
+    if not is_trusted_pass_receipt(receipt):
+        commit_title, effective_body = _enforce_unverified_draft_body(commit_title, effective_body)
 
     try:
         async with httpx.AsyncClient(
@@ -283,6 +492,18 @@ async def create_github_pr(
             ref_resp = await client.get(f"/repos/{repo_clean}/git/ref/heads/{quoted_branch}")
             _raise_for_github_status(ref_resp, branch_base, token)
             base_sha = str(ref_resp.json()["object"]["sha"])
+
+            # 1b. Verify live base commit and base file bytes match server receipt
+            if receipt is not None:
+                await _verify_live_repo_base_for_receipt(
+                    client=client,
+                    repo_clean=repo_clean,
+                    branch_base=branch_base,
+                    base_sha=base_sha,
+                    norm_path=norm_path,
+                    token=token,
+                    receipt=receipt,
+                )
 
             # 2. Create feature branch from base SHA
             create_ref_resp = await client.post(
@@ -301,7 +522,7 @@ async def create_github_pr(
                     branch_base=branch_base,
                     token=token,
                     file_path=norm_path,
-                    content=modernized_code,
+                    content=deploy_text,
                     commit_message=f"chore(baselinex): modernize {norm_path}",
                 )
 
@@ -318,12 +539,12 @@ async def create_github_pr(
                         commit_message=f"test(baselinex): add golden parity suite {norm_golden_path}",
                     )
 
-                # 4. Open Pull Request
+                # 4. Open Pull Request (explicitly never auto-merged)
                 pr_resp = await client.post(
                     f"/repos/{repo_clean}/pulls",
                     json={
                         "title": commit_title,
-                        "body": pr_body,
+                        "body": effective_body,
                         "head": branch_name,
                         "base": branch_base,
                     },

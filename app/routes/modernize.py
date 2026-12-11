@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.cloud.gcp_sync import sync_modernization_audit_to_gcp
 from app.core import is_cloud_mode
 from app.core.auth import AUTH_ERROR_DETAIL, require_api_key
+from app.core.github_access import require_github_session_user, verify_github_repo_access
 from app.core.tenant import TenantContext, get_tenant_context
 from app.services.llm_provider import LlmRuntimeConfig, get_llm_config
 from app.services.modernizer import (
@@ -786,14 +787,16 @@ async def import_public_github_repository(req: ImportGitHubRequest) -> RepoScanR
 class ExportPrMarkdownRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     report: ModernizeRunResponse
+    receipt_id: str | None = Field(default=None, max_length=128)
 
 
 class CreateGitHubPrRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     report: ModernizeRunResponse
+    receipt_id: str | None = Field(default=None, max_length=128)
     repo_full_name: str = Field(min_length=3, max_length=200)
     base_branch: str = Field(default="main", min_length=1, max_length=120)
-    github_token: str = Field(min_length=1, max_length=400)
+    github_token: str | None = Field(default=None, min_length=1, max_length=400)
     pr_title: str | None = Field(default=None, max_length=250)
     include_golden_test: bool = True
 
@@ -809,12 +812,73 @@ class CreateGitHubPrRequest(BaseModel):
 
     @field_validator("github_token")
     @classmethod
-    def _validate_github_token(cls, value: str) -> str:
+    def _validate_github_token(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         return _require_non_blank(value, "github_token").strip()
 
 
+async def _resolve_and_verify_pr_receipt(
+    tenant: TenantContext,
+    report: ModernizeRunResponse,
+    explicit_receipt_id: str | None,
+) -> VerificationReceipt | None:
+    req_rid = (explicit_receipt_id or "").strip() or None
+    rep_rid = (report.receipt_id or "").strip() or None
+    if req_rid and rep_rid and req_rid != rep_rid:
+        raise HTTPException(
+            status_code=422,
+            detail="receipt_id in request body does not match report.receipt_id.",
+        )
+    effective_rid = req_rid or rep_rid
+    if effective_rid is None:
+        return None
+
+    try:
+        receipt = await asyncio.to_thread(get_receipt, tenant, effective_rid)
+    except ReceiptStoreError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    if receipt.run_id != report.run_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Verification receipt run_id does not match the report; re-run verification.",
+        )
+    norm_report_path = report.file_path.strip().replace("\\", "/").lstrip("/")
+    norm_receipt_path = receipt.file_path.strip().replace("\\", "/").lstrip("/")
+    if norm_report_path != norm_receipt_path:
+        raise HTTPException(
+            status_code=409,
+            detail="Verification receipt file_path does not match the report; re-run verification.",
+        )
+
+    deployable = getattr(report, "deployable_code", None)
+    candidate_text = deployable if isinstance(deployable, str) else report.modernized_code
+    if _sha256_utf8(report.modernized_code) != receipt.display_candidate_sha256:
+        raise HTTPException(
+            status_code=409,
+            detail="Displayed candidate code was modified after verification; re-run verification.",
+        )
+    if _sha256_utf8(candidate_text) != receipt.candidate_sha256:
+        raise HTTPException(
+            status_code=409,
+            detail="Deployable candidate code was modified after verification; re-run verification.",
+        )
+    if receipt.tests_sha256 is not None:
+        if _sha256_utf8(report.characterization_tests) != receipt.tests_sha256:
+            raise HTTPException(
+                status_code=409,
+                detail="Verification tests were modified after verification; re-run verification.",
+            )
+    return receipt
+
+
 @router.post("/export-pr-markdown", response_model=PrMarkdownExport)
-async def export_pr_markdown(req: ExportPrMarkdownRequest) -> PrMarkdownExport:
+async def export_pr_markdown(
+    req: ExportPrMarkdownRequest,
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> PrMarkdownExport:
+    receipt = await _resolve_and_verify_pr_receipt(tenant, req.report, req.receipt_id)
     is_js = _is_javascript_target(req.report.file_path, req.report.target_runtime)
     is_sql = is_sql_target(req.report.file_path, req.report.target_runtime)
     is_java = is_java_target(req.report.file_path, req.report.target_runtime)
@@ -840,8 +904,8 @@ async def export_pr_markdown(req: ExportPrMarkdownRequest) -> PrMarkdownExport:
             "golden_test_code": golden_code,
         }
     )
-    title = build_pr_title(enriched_report)
-    markdown = build_pr_markdown(enriched_report, include_golden_test=True)
+    title = build_pr_title(enriched_report, receipt=receipt)
+    markdown = build_pr_markdown(enriched_report, include_golden_test=True, receipt=receipt)
     return PrMarkdownExport(
         title=title,
         markdown=markdown,
@@ -852,16 +916,39 @@ async def export_pr_markdown(req: ExportPrMarkdownRequest) -> PrMarkdownExport:
 
 
 @router.post("/create-github-pr", response_model=GitHubPrResult)
-async def create_live_github_pr(req: CreateGitHubPrRequest) -> GitHubPrResult:
-    pr_title = (req.pr_title or "").strip() or build_pr_title(req.report)
+async def create_live_github_pr(
+    req: CreateGitHubPrRequest,
+    request: Request,
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> GitHubPrResult:
+    transport = getattr(request.app.state, "github_http_transport", None)
+    if req.github_token is None:
+        user, locked_tenant = require_github_session_user(request)
+        effective_tenant = locked_tenant
+        resolved_token, _login = await verify_github_repo_access(
+            user,
+            effective_tenant,
+            req.repo_full_name,
+            require_push=True,
+            transport=transport,
+        )
+    else:
+        effective_tenant = tenant
+        resolved_token = req.github_token
+
+    receipt = await _resolve_and_verify_pr_receipt(effective_tenant, req.report, req.receipt_id)
+    pr_title = (req.pr_title or "").strip() or build_pr_title(req.report, receipt=receipt)
     pr_body = build_pr_markdown(
-        req.report, include_golden_test=req.include_golden_test
+        req.report,
+        include_golden_test=req.include_golden_test,
+        receipt=receipt,
     )
+    deployable = getattr(req.report, "deployable_code", None)
     try:
         return await create_github_pr(
             repo_full_name=req.repo_full_name,
             base_branch=req.base_branch,
-            github_token=req.github_token,
+            github_token=resolved_token,
             file_path=req.report.file_path,
             modernized_code=req.report.modernized_code,
             pr_body=pr_body,
@@ -869,6 +956,9 @@ async def create_live_github_pr(req: CreateGitHubPrRequest) -> GitHubPrResult:
             include_golden_test=req.include_golden_test,
             golden_test_filename=req.report.golden_test_filename,
             golden_test_code=req.report.golden_test_code,
+            receipt=receipt,
+            deployable_code=deployable if isinstance(deployable, str) else None,
+            transport=transport,
         )
     except PrExporterError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc

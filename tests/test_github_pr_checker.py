@@ -500,7 +500,7 @@ async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
     )
     assert res_no_tok.status == "PASSED"
     assert res_no_tok.check_run_status == "skipped_no_token"
-    assert res_no_tok.check_run_conclusion == "success"
+    assert res_no_tok.check_run_conclusion is None
 
     # Missing head_sha skips even if token is configured
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_present_token")
@@ -522,7 +522,7 @@ async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
     )
     assert res_no_sha.status == "PASSED"
     assert res_no_sha.check_run_status == "skipped_missing_sha"
-    assert res_no_sha.check_run_conclusion == "success"
+    assert res_no_sha.check_run_conclusion is None
 
 
 async def test_check_run_publishes_success_and_failure_with_annotations_via_mock_transport(
@@ -534,9 +534,36 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     posted_requests: list[tuple[str, str, dict[str, Any]]] = []
+    pr_mode = {"kind": "clean"}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "POST" and request.url.path == "/repos/acme/app/check-runs":
+        path = request.url.path
+        if request.method == "GET" and path == "/repos/acme/app/pulls/21/files":
+            if pr_mode["kind"] == "clean":
+                return httpx.Response(200, json=[{"filename": "clean.py", "status": "modified"}])
+            return httpx.Response(200, json=[{"filename": "danger.py", "status": "modified"}])
+        if request.method == "GET" and path == "/repos/acme/app/contents/clean.py":
+            return httpx.Response(
+                200,
+                json=_b64_json("def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n"),
+            )
+        if request.method == "GET" and path == "/repos/acme/app/contents/danger.py":
+            return httpx.Response(
+                200,
+                json=_b64_json("def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n"),
+            )
+        if request.method == "GET" and path == "/repos/acme/app/contents/.baselinex.yml":
+            return httpx.Response(
+                200,
+                json=_b64_json(
+                    "max_complexity_increase_pct: 50.0\n"
+                    "min_maintainability_score: 0.0\n"
+                    "min_type_coverage_pct: 0.0\n"
+                    "block_high_severity_sinks: true\n"
+                    "require_zero_leaked_secrets: true\n"
+                ),
+            )
+        if request.method == "POST" and path == "/repos/acme/app/check-runs":
             payload = json.loads(request.content.decode("utf-8"))
             posted_requests.append(
                 (request.url.path, request.headers.get("authorization", ""), payload)
@@ -555,22 +582,9 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
         _sample_pr_payload(repo="acme/app", pr_number=21, head_sha="deadbeef1234")
     )
 
-    # 1) Passing run -> conclusion: success, empty annotations
+    # 1) Webhook-verified passing run -> conclusion: success, empty annotations
     pass_summary = await evaluate_pull_request_files(
         event,
-        policy_yaml=(
-            "max_complexity_increase_pct: 50.0\n"
-            "min_maintainability_score: 0.0\n"
-            "min_type_coverage_pct: 0.0\n"
-            "block_high_severity_sinks: true\n"
-            "require_zero_leaked_secrets: true\n"
-        ),
-        prefetched_files=[
-            PrChangedFile(
-                filename="clean.py",
-                source_code="def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n",
-            )
-        ],
         transport=transport,
         record_audit=False,
     )
@@ -588,21 +602,9 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
     assert "clean.py" in pass_payload["output"]["summary"]
 
     # 2) Failing policy violation -> conclusion: failure + file/policy annotations
+    pr_mode["kind"] = "danger"
     fail_summary = await evaluate_pull_request_files(
         event,
-        policy_yaml=(
-            "max_complexity_increase_pct: 50.0\n"
-            "min_maintainability_score: 0.0\n"
-            "min_type_coverage_pct: 0.0\n"
-            "block_high_severity_sinks: true\n"
-            "require_zero_leaked_secrets: true\n"
-        ),
-        prefetched_files=[
-            PrChangedFile(
-                filename="danger.py",
-                source_code="def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n",
-            )
-        ],
         transport=transport,
         record_audit=False,
     )
@@ -620,7 +622,9 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
 
 
 async def test_check_run_publisher_hook_and_error_redacts_token():
-    # Injectable publisher hook receives payload directly
+    from app.services.receipt_store import VerificationReceipt
+
+    # Caller-supplied prefetched_files without a validated receipt cannot spoof a Check Run
     captured: list[dict[str, Any]] = []
 
     async def fake_hook(_summary, payload: dict[str, Any]) -> CheckRunPublishResult:
@@ -637,15 +641,92 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
     event = parse_pull_request_webhook(
         _sample_pr_payload(repo="acme/hook", pr_number=3, head_sha="cafe1234")
     )
-    summary = await evaluate_pull_request_files(
+    blocked_summary = await evaluate_pull_request_files(
         event,
-        prefetched_files=[],
+        policy_yaml=(
+            "max_complexity_increase_pct: 50.0\n"
+            "min_maintainability_score: 0.0\n"
+            "min_type_coverage_pct: 0.0\n"
+            "block_high_severity_sinks: true\n"
+            "require_zero_leaked_secrets: true\n"
+        ),
+        prefetched_files=[
+            PrChangedFile(
+                filename="clean.py",
+                source_code="def greet() -> str:\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n",
+            )
+        ],
         github_token="ghp_hook_token",
         check_run_publisher=fake_hook,
         record_audit=False,
     )
-    assert summary.check_run_status == "published"
-    assert summary.check_run_id == 555
+    assert blocked_summary.status == "PASSED"
+    assert blocked_summary.check_run_status == "blocked_unverified"
+    assert blocked_summary.check_run_conclusion is None
+    assert len(captured) == 0
+
+    # Structural-only (cases_run == 0) cannot publish a trusted Check Run either
+    structural_receipt = VerificationReceipt(
+        schema_version=1,
+        receipt_id="rec_struct",
+        run_id="run_struct",
+        org_id="org_default",
+        workspace_id="ws_default",
+        file_path="Ledger.java",
+        repo_full_name="acme/hook",
+        base_commit_sha="cafe1234",
+        source_sha256="a" * 64,
+        display_candidate_sha256="b" * 64,
+        candidate_sha256="b" * 64,
+        runtime="java",
+        verification_scope="structural_only",
+        outcome="insufficient",
+        cases_run=0,
+        cases_passed=0,
+        policy_passed=True,
+        created_at="2026-12-11T00:00:00+00:00",
+    )
+    blocked_struct = await publish_github_check_run(
+        blocked_summary,
+        token="ghp_hook_token",
+        allow_trusted_success=True,
+        trusted_receipts=[structural_receipt],
+        check_run_publisher=fake_hook,
+    )
+    assert blocked_struct.status == "blocked_unverified"
+    assert blocked_struct.conclusion is None
+    assert len(captured) == 0
+
+    # Valid passing receipt permits publishing and never leaks token on HTTP errors
+    passing_receipt = VerificationReceipt(
+        schema_version=1,
+        receipt_id="rec_pass",
+        run_id="run_pass",
+        org_id="org_default",
+        workspace_id="ws_default",
+        file_path="clean.py",
+        repo_full_name="acme/hook",
+        base_commit_sha="cafe1234",
+        source_sha256="a" * 64,
+        display_candidate_sha256="b" * 64,
+        candidate_sha256="b" * 64,
+        runtime="python",
+        verification_scope="independent_callable_cases",
+        outcome="pass",
+        cases_run=5,
+        cases_passed=5,
+        policy_passed=True,
+        created_at="2026-12-11T00:00:00+00:00",
+    )
+    hook_ok = await publish_github_check_run(
+        blocked_summary,
+        token="ghp_hook_token",
+        allow_trusted_success=True,
+        trusted_receipts=[passing_receipt],
+        check_run_publisher=fake_hook,
+    )
+    assert hook_ok.status == "published"
+    assert hook_ok.check_run_id == 555
     assert len(captured) == 1
 
     # Raw token is never leaked if Check Run endpoint returns error mentioning token
@@ -653,8 +734,10 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
         return httpx.Response(403, json={"message": "Forbidden with ghp_secret_leak_check"})
 
     failed_res = await publish_github_check_run(
-        summary,
+        blocked_summary,
         token="ghp_secret_leak_check",
+        allow_trusted_success=True,
+        trusted_receipts=[passing_receipt],
         transport=httpx.MockTransport(fail_transport),
     )
     assert failed_res.status == "failed"
@@ -686,5 +769,5 @@ async def test_manual_pr_check_omitting_head_sha_skips_check_run_gracefully(clie
     assert data["head_sha"] == ""
     assert data["status"] == "PASSED"
     assert data["check_run_status"] == "skipped_missing_sha"
-    assert data["check_run_conclusion"] == "success"
+    assert data["check_run_conclusion"] is None
 
