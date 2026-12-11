@@ -10,16 +10,21 @@ from pydantic import BaseModel, ConfigDict
 from app.core import is_cloud_mode
 from app.services.auth_service import (
     EmailAlreadyExistsError,
+    InvalidCredentialsError,
+    NotAuthorizedError,
     SESSION_COOKIE_NAME,
     authenticate_user,
     create_session,
     extract_session_token_candidates,
-    get_request_session_user,
+    get_request_session,
     get_session_ttl_hours,
     is_auth_required,
+    is_email_authorized,
+    is_login_gate_enabled,
     is_signup_allowed,
     register_user,
     revoke_session_token,
+    verify_active_session_login,
 )
 from app.services.oauth_service import (
     OAUTH_STATE_COOKIE_NAME,
@@ -53,6 +58,14 @@ class LoginRequest(BaseModel):
 
     email: str
     password: str
+
+
+class VerifyLoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: str | None = None
+    email: str | None = None
+    confirm: bool = False
 
 
 def _set_session_cookie(response: Response, raw_token: str) -> None:
@@ -95,6 +108,8 @@ def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
         )
     except EmailAlreadyExistsError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except NotAuthorizedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -103,13 +118,18 @@ def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
         "user": user.to_dict(),
         "session_token": raw_token,
         "expires_at": expires_at,
+        "login_verified": True,
+        "login_gate_enabled": is_login_gate_enabled(),
     }
 
 
 @router.post("/login")
 def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
-    """Verify email/password credentials and issue a new session."""
-    result = authenticate_user(email=payload.email, password=payload.password)
+    """Verify email/password credentials and issue a new verified session."""
+    try:
+        result = authenticate_user(email=payload.email, password=payload.password)
+    except NotAuthorizedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
     user, raw_token, expires_at = result
@@ -118,7 +138,60 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
         "user": user.to_dict(),
         "session_token": raw_token,
         "expires_at": expires_at,
+        "login_verified": True,
+        "login_gate_enabled": is_login_gate_enabled(),
     }
+
+
+@router.post("/verify-login")
+def verify_login(
+    payload: VerifyLoginRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    """Explicit step-up confirmation or credential verification for active sessions."""
+    active_session = get_request_session(request)
+    if active_session is not None:
+        try:
+            verified = verify_active_session_login(
+                token=active_session.token,
+                password=payload.password,
+                email=payload.email,
+                confirm=payload.confirm,
+            )
+        except InvalidCredentialsError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except NotAuthorizedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "authenticated": True,
+            "login_gate_enabled": is_login_gate_enabled(),
+            "login_verified": True,
+            "user": verified.user.to_dict(),
+        }
+
+    # No active session yet: require explicit email + password sign-in
+    if payload.email and payload.password:
+        try:
+            result = authenticate_user(email=payload.email, password=payload.password)
+        except NotAuthorizedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        if result is None:
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+        user, raw_token, expires_at = result
+        _set_session_cookie(response, raw_token)
+        return {
+            "authenticated": True,
+            "login_gate_enabled": is_login_gate_enabled(),
+            "login_verified": True,
+            "user": user.to_dict(),
+            "session_token": raw_token,
+            "expires_at": expires_at,
+        }
+
+    raise HTTPException(status_code=401, detail="Authentication required.")
 
 
 @router.post("/logout")
@@ -132,14 +205,27 @@ def logout(request: Request, response: Response) -> dict[str, Any]:
 
 @router.get("/me")
 def get_me(request: Request) -> dict[str, Any]:
-    """Return current session authentication state without throwing on anonymous access."""
-    session_user = get_request_session_user(request)
+    """Return current session authentication & login-gate state cleanly."""
+    active_session = get_request_session(request)
+    login_gate = is_login_gate_enabled()
+    if active_session is not None and not is_email_authorized(active_session.user.email):
+        return {
+            "authenticated": False,
+            "auth_required": is_auth_required(),
+            "login_gate_enabled": login_gate,
+            "login_verified": False,
+            "allow_signup": is_signup_allowed(),
+            "oauth_providers": get_configured_oauth_providers(),
+            "user": None,
+        }
     return {
-        "authenticated": session_user is not None,
+        "authenticated": active_session is not None,
         "auth_required": is_auth_required(),
+        "login_gate_enabled": login_gate,
+        "login_verified": bool(active_session.login_verified) if active_session is not None else False,
         "allow_signup": is_signup_allowed(),
         "oauth_providers": get_configured_oauth_providers(),
-        "user": session_user.to_dict() if session_user is not None else None,
+        "user": active_session.user.to_dict() if active_session is not None else None,
     }
 
 
@@ -168,8 +254,9 @@ def _clear_oauth_state_cookie(response: Response) -> None:
 def _oauth_error_response(request: Request, code: str, detail: str) -> Response:
     accept = (request.headers.get("Accept") or "").lower()
     if "application/json" in accept:
+        status_code = 403 if code == "not_authorized" else 400
         resp: Response = JSONResponse(
-            status_code=400,
+            status_code=status_code,
             content={"detail": detail, "auth_error": code},
         )
     else:
@@ -278,7 +365,10 @@ def oauth_callback(
     except OAuthCallbackError as exc:
         return _oauth_error_response(request, exc.code, exc.detail)
 
-    raw_token, _expires_at = create_session(user)
+    raw_token, _expires_at = create_session(
+        user,
+        login_verified=not is_login_gate_enabled(),
+    )
     redirect_resp = RedirectResponse(url="/", status_code=302)
     _clear_oauth_state_cookie(redirect_resp)
     _set_session_cookie(redirect_resp, raw_token)

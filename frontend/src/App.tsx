@@ -39,6 +39,8 @@ export function App() {
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [authEnabled, setAuthEnabled] = useState<boolean | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
+  const [loginGateEnabled, setLoginGateEnabled] = useState(false);
+  const [loginVerified, setLoginVerified] = useState(false);
   const [allowSignup, setAllowSignup] = useState(true);
   const [oauthProviders, setOauthProviders] = useState<OAuthProvidersStatus>({
     google: false,
@@ -128,8 +130,16 @@ export function App() {
 
   const handleAuthSuccess = useCallback((auth: AuthLoginResponse) => {
     setAuthUser(auth.user);
+    const gateActive =
+      typeof auth.login_gate_enabled === "boolean"
+        ? auth.login_gate_enabled
+        : loginGateEnabled;
+    if (typeof auth.login_gate_enabled === "boolean") {
+      setLoginGateEnabled(auth.login_gate_enabled);
+    }
+    const verified = auth.login_verified !== false;
+    setLoginVerified(verified);
     setInitialAuthError(null);
-    setEntryView("workspace");
     setWorkspaceConfig((prev) => {
       const next: WorkspaceConfig = {
         ...prev,
@@ -142,11 +152,36 @@ export function App() {
       saveWorkspaceConfig(next);
       return next;
     });
+    if (!gateActive || verified) {
+      setEntryView("workspace");
+    } else {
+      setEntryView("auth");
+    }
+  }, [loginGateEnabled]);
+
+  const handleVerifyLoginSuccess = useCallback((user: AuthUser) => {
+    setAuthUser(user);
+    setLoginVerified(true);
+    setInitialAuthError(null);
+    setWorkspaceConfig((prev) => {
+      const next: WorkspaceConfig = {
+        ...prev,
+        org_id: user.org_id,
+        workspace_id: user.workspace_id,
+      };
+      saveWorkspaceConfig(next);
+      return next;
+    });
+    setEntryView("workspace");
   }, []);
 
   const handleApiKeyAuth = useCallback(
     (apiKey: string, orgId: string, workspaceId: string) => {
+      if (loginGateEnabled) {
+        return;
+      }
       setAuthUser(null);
+      setLoginVerified(false);
       setInitialAuthError(null);
       setEntryView("workspace");
       setWorkspaceConfig((prev) => {
@@ -162,7 +197,7 @@ export function App() {
         return next;
       });
     },
-    []
+    [loginGateEnabled]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -176,6 +211,7 @@ export function App() {
       // Clear local credentials even if network request fails
     }
     setAuthUser(null);
+    setLoginVerified(false);
     setInitialAuthError(null);
     setWorkspaceConfig((prev) => {
       const next: WorkspaceConfig = {
@@ -202,12 +238,14 @@ export function App() {
 
         let gateEnabled = false;
         let requiredFlag = false;
+        let loginGateFlag = false;
 
         if (healthOutcome.status === "fulfilled" && healthOutcome.value.ok) {
           const healthData = (await healthOutcome.value.json()) as {
             cwd?: string;
             auth_enabled?: boolean;
             auth_required?: boolean;
+            login_gate_enabled?: boolean;
             allow_signup?: boolean;
           };
           setBackendOnline(true);
@@ -219,6 +257,10 @@ export function App() {
           if (typeof healthData.auth_required === "boolean") {
             setAuthRequired(healthData.auth_required);
             requiredFlag = healthData.auth_required;
+          }
+          if (typeof healthData.login_gate_enabled === "boolean") {
+            setLoginGateEnabled(healthData.login_gate_enabled);
+            loginGateFlag = healthData.login_gate_enabled;
           }
           if (typeof healthData.allow_signup === "boolean") {
             setAllowSignup(healthData.allow_signup);
@@ -232,13 +274,18 @@ export function App() {
           setAuthRequired(meData.auth_required);
           setAllowSignup(meData.allow_signup);
           requiredFlag = meData.auth_required;
+          if (typeof meData.login_gate_enabled === "boolean") {
+            setLoginGateEnabled(meData.login_gate_enabled);
+            loginGateFlag = meData.login_gate_enabled;
+          }
+          const isVerified = Boolean(meData.login_verified);
+          setLoginVerified(isVerified);
           if (meData.oauth_providers) {
             setOauthProviders(meData.oauth_providers);
           }
 
           if (meData.authenticated && meData.user) {
             setAuthUser(meData.user);
-            setEntryView("workspace");
             setWorkspaceConfig((prev) => {
               if (
                 prev.org_id === meData.user!.org_id &&
@@ -257,11 +304,18 @@ export function App() {
               saveWorkspaceConfig(next);
               return next;
             });
+            if (!loginGateFlag || isVerified) {
+              setEntryView("workspace");
+            } else {
+              setAuthInitialMode("signin");
+              setEntryView("auth");
+            }
             return;
           }
         }
 
         setAuthUser(null);
+        setLoginVerified(false);
         const currentCfg = loadWorkspaceConfig();
         if (currentCfg.session_token) {
           const cleared = { ...currentCfg, session_token: "" };
@@ -280,7 +334,7 @@ export function App() {
           return;
         }
 
-        if ((requiredFlag || gateEnabled) && currentCfg.api_key.trim()) {
+        if (!loginGateFlag && (requiredFlag || gateEnabled) && currentCfg.api_key.trim()) {
           try {
             const probe = await fetch("/api/usage", {
               signal: controller.signal,
@@ -489,7 +543,7 @@ export function App() {
       <MotionConfig reducedMotion="user">
         <LandingPage
           allowSignup={allowSignup}
-          authRequired={authRequired || Boolean(authEnabled)}
+          authRequired={authRequired || Boolean(authEnabled) || loginGateEnabled}
           onSignIn={() => {
             setAuthInitialMode("signin");
             setInitialAuthError(null);
@@ -501,7 +555,7 @@ export function App() {
             setEntryView("auth");
           }}
           onExploreDemo={
-            !(authRequired || authEnabled)
+            !(authRequired || authEnabled || loginGateEnabled)
               ? () => setEntryView("workspace")
               : undefined
           }
@@ -510,12 +564,20 @@ export function App() {
     );
   }
 
-  if (entryView === "auth") {
+  const gateBlocksWorkspace = Boolean(
+    (loginGateEnabled && (!authUser || !loginVerified)) ||
+      ((authRequired || authEnabled) && !authUser && !workspaceConfig.api_key.trim())
+  );
+
+  if (entryView === "auth" || gateBlocksWorkspace) {
     return (
       <MotionConfig reducedMotion="user">
         <AuthPage
-          authRequired={authRequired || Boolean(authEnabled)}
+          authRequired={authRequired || Boolean(authEnabled) || loginGateEnabled}
           allowSignup={allowSignup}
+          loginGateEnabled={loginGateEnabled}
+          loginVerified={loginVerified}
+          pendingUser={authUser}
           oauthProviders={oauthProviders}
           initialMode={authInitialMode}
           initialAuthError={initialAuthError}
@@ -526,9 +588,11 @@ export function App() {
             setEntryView("landing");
           }}
           onAuthSuccess={handleAuthSuccess}
+          onVerifyLoginSuccess={handleVerifyLoginSuccess}
+          onSignOut={handleSignOut}
           onApiKeyAuth={handleApiKeyAuth}
           onContinueDemo={
-            !(authRequired || authEnabled)
+            !(authRequired || authEnabled || loginGateEnabled)
               ? () => setEntryView("workspace")
               : undefined
           }

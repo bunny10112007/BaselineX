@@ -1,6 +1,8 @@
 import ast
 import io
 import json
+import subprocess
+import sys
 import threading
 from types import SimpleNamespace
 import urllib.request
@@ -237,3 +239,23 @@ async def test_shadow_mismatch_audit_persistence(client, monkeypatch):
     assert listed["gcp_configured"] is False
     assert len(listed["mismatches"]) == 1
     assert listed["mismatches"][0]["mismatch_id"] == created["mismatch_id"]
+
+def test_write_parity_and_standalone_sql_export(tmp_path):
+    from app.services.modernizer import build_golden_test_code
+
+    legacy = "CREATE TABLE counts(n INTEGER); INSERT INTO counts VALUES(1);"
+    different = legacy.replace("VALUES(1)", "VALUES(2)")
+    assert not execute_sql_parity_sync(legacy, different)["parity_verified"]
+    modern = legacy.replace("VALUES(1)", "VALUES(1::INTEGER)")
+    parity = execute_sql_parity_sync(legacy, modern)
+    assert parity["parity_verified"]
+    code = build_golden_test_code("counts.sql", "", SimpleNamespace(**parity), False, True)
+    suite = tmp_path / "tests" / "test_counts.py"
+    suite.parent.mkdir()
+    suite.write_text(code + "\ntest_golden_sql_result_set_parity()\n", encoding="utf-8")
+    target = tmp_path / "counts.sql"
+    target.write_text(modern, encoding="utf-8")
+    command = [sys.executable, "-I", "-S", str(suite)]
+    subprocess.run(command, cwd=tmp_path, check=True)
+    target.write_text(different, encoding="utf-8")
+    assert subprocess.run(command, cwd=tmp_path, capture_output=True).returncode != 0

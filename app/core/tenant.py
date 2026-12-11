@@ -85,11 +85,30 @@ def resolve_tenant_context(
 
 def _get_verified_session_user(request: Request) -> Any:
     """Return verified AuthUser bound by auth dependency or request session credentials."""
-    if getattr(request.state, "_session_checked", False):
-        return getattr(request.state, "session_user", None)
-    from app.services.auth_service import get_request_session_user
+    from app.services.auth_service import (
+        get_request_session,
+        is_email_authorized,
+        is_login_gate_enabled,
+    )
 
-    return get_request_session_user(request)
+    if getattr(request.state, "_session_checked", False):
+        user = getattr(request.state, "session_user", None)
+        if user is None:
+            return None
+        if not is_email_authorized(user.email):
+            return None
+        if is_login_gate_enabled() and not getattr(request.state, "session_login_verified", False):
+            return None
+        return user
+
+    active = get_request_session(request)
+    if active is None:
+        return None
+    if not is_email_authorized(active.user.email):
+        return None
+    if is_login_gate_enabled() and not active.login_verified:
+        return None
+    return active.user
 
 
 def get_tenant_context(request: Request) -> TenantContext:

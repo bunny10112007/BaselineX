@@ -26,6 +26,10 @@ SESSION_HEADER_NAME = "X-BaseLineX-Session"
 _AUTH_REQUIRED_ENV = "BASELINEX_AUTH_REQUIRED"
 _ALLOW_SIGNUP_ENV = "BASELINEX_ALLOW_SIGNUP"
 _SESSION_TTL_HOURS_ENV = "BASELINEX_SESSION_TTL_HOURS"
+_LOGIN_GATE_ENABLED_ENV = "BASELINEX_LOGIN_GATE_ENABLED"
+_ALLOWED_EMAILS_ENV = "BASELINEX_ALLOWED_EMAILS"
+_ALLOWED_DOMAINS_ENV = "BASELINEX_ALLOWED_DOMAINS"
+_ALLOWED_GITHUB_LOGINS_ENV = "BASELINEX_ALLOWED_GITHUB_LOGINS"
 _DEFAULT_SESSION_TTL_HOURS = 168
 
 _SCRYPT_N = 16384
@@ -43,6 +47,14 @@ _USER_PUBLIC_COLUMNS = "id, email, full_name, org_id, workspace_id, role, create
 
 class EmailAlreadyExistsError(Exception):
     """Raised when registering an email address that already exists."""
+
+
+class NotAuthorizedError(Exception):
+    """Raised when an account is rejected by configured allowlists or login policy."""
+
+
+class InvalidCredentialsError(Exception):
+    """Raised when password or credential verification fails."""
 
 
 @dataclass(frozen=True)
@@ -69,6 +81,15 @@ class AuthUser:
         }
 
 
+@dataclass(frozen=True)
+class ActiveSession:
+    """Authenticated session binding a user and step-up verification status."""
+
+    user: AuthUser
+    token: str
+    login_verified: bool
+
+
 def _parse_bool_env(name: str, default: bool) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -81,9 +102,67 @@ def _parse_bool_env(name: str, default: bool) -> bool:
     return default
 
 
+def _parse_csv_env(name: str, *, strip_at: bool = False) -> tuple[str, ...]:
+    raw = os.getenv(name) or ""
+    items: list[str] = []
+    seen: set[str] = set()
+    for part in raw.split(","):
+        cleaned = part.strip().lower()
+        if strip_at:
+            cleaned = cleaned.lstrip("@").strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            items.append(cleaned)
+    return tuple(items)
+
+
 def is_auth_required() -> bool:
     """Require authentication in public cloud mode; local dev may opt in."""
     return is_cloud_mode() or _parse_bool_env(_AUTH_REQUIRED_ENV, default=False)
+
+
+def is_login_gate_enabled() -> bool:
+    """Return True when BASELINEX_LOGIN_GATE_ENABLED requires explicit verified login."""
+    return _parse_bool_env(_LOGIN_GATE_ENABLED_ENV, default=False)
+
+
+def get_allowed_emails() -> tuple[str, ...]:
+    """Return normalized allowed email addresses from BASELINEX_ALLOWED_EMAILS."""
+    return _parse_csv_env(_ALLOWED_EMAILS_ENV)
+
+
+def get_allowed_domains() -> tuple[str, ...]:
+    """Return normalized allowed email domains from BASELINEX_ALLOWED_DOMAINS."""
+    return _parse_csv_env(_ALLOWED_DOMAINS_ENV, strip_at=True)
+
+
+def get_allowed_github_logins() -> tuple[str, ...]:
+    """Return normalized allowed GitHub handles from BASELINEX_ALLOWED_GITHUB_LOGINS."""
+    return _parse_csv_env(_ALLOWED_GITHUB_LOGINS_ENV, strip_at=True)
+
+
+def is_email_authorized(email: str) -> bool:
+    """Check an email address against BASELINEX_ALLOWED_EMAILS and BASELINEX_ALLOWED_DOMAINS."""
+    allowed_emails = get_allowed_emails()
+    allowed_domains = get_allowed_domains()
+    if not allowed_emails and not allowed_domains:
+        return True
+    cleaned = (email or "").strip().lower()
+    if "@" not in cleaned:
+        return False
+    if cleaned in allowed_emails:
+        return True
+    domain = cleaned.rsplit("@", 1)[-1]
+    return domain in allowed_domains
+
+
+def is_github_login_authorized(github_login: str | None) -> bool:
+    """Check a GitHub username against BASELINEX_ALLOWED_GITHUB_LOGINS when configured."""
+    allowed_logins = get_allowed_github_logins()
+    if not allowed_logins:
+        return True
+    cleaned = (github_login or "").strip().lstrip("@").lower()
+    return bool(cleaned and cleaned in allowed_logins)
 
 
 def is_signup_allowed() -> bool:
@@ -227,7 +306,12 @@ def derive_signup_tenant_ids(
     return org_id, workspace_id
 
 
-def create_session(user: AuthUser, ttl_hours: int | None = None) -> tuple[str, str]:
+def create_session(
+    user: AuthUser,
+    ttl_hours: int | None = None,
+    *,
+    login_verified: bool = True,
+) -> tuple[str, str]:
     """Create a persisted opaque session and return (raw_token, expires_at_iso)."""
     raw_token = secrets.token_urlsafe(32)
     token_hash = hash_session_token(raw_token)
@@ -235,6 +319,7 @@ def create_session(user: AuthUser, ttl_hours: int | None = None) -> tuple[str, s
     effective_ttl = ttl_hours if (ttl_hours is not None and ttl_hours > 0) else get_session_ttl_hours()
     expires_at = (now + timedelta(hours=effective_ttl)).isoformat()
     created_at = now.isoformat()
+    verified_flag = 1 if login_verified else 0
 
     db_path = _get_audit_db_path()
     with _sqlite_session(db_path) as conn:
@@ -242,10 +327,18 @@ def create_session(user: AuthUser, ttl_hours: int | None = None) -> tuple[str, s
             conn.execute(
                 """
                 INSERT INTO user_sessions (
-                    token_hash, user_id, org_id, workspace_id, expires_at, revoked, created_at
-                ) VALUES (?, ?, ?, ?, ?, 0, ?)
+                    token_hash, user_id, org_id, workspace_id, expires_at, revoked, login_verified, created_at
+                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?)
                 """,
-                (token_hash, user.id, user.org_id, user.workspace_id, expires_at, created_at),
+                (
+                    token_hash,
+                    user.id,
+                    user.org_id,
+                    user.workspace_id,
+                    expires_at,
+                    verified_flag,
+                    created_at,
+                ),
             )
     return raw_token, expires_at
 
@@ -258,8 +351,12 @@ def register_user(
     org_name: str | None = None,
     workspace_name: str | None = None,
 ) -> tuple[AuthUser, str, str]:
-    """Create a new user + tenant workspace and issue an initial session."""
+    """Create a new user + tenant workspace and issue an initial verified session."""
     normalized_email = normalize_email(email)
+    if not is_email_authorized(normalized_email):
+        raise NotAuthorizedError(
+            "Your email or domain is not authorized to register on this workspace."
+        )
     validated_password = validate_password_strength(password)
     cleaned_name = full_name.strip()
     if not cleaned_name:
@@ -307,12 +404,12 @@ def register_user(
     except sqlite3.IntegrityError as exc:
         raise EmailAlreadyExistsError("An account with this email already exists.") from exc
 
-    raw_token, expires_at = create_session(user)
+    raw_token, expires_at = create_session(user, login_verified=True)
     return user, raw_token, expires_at
 
 
 def authenticate_user(*, email: str, password: str) -> tuple[AuthUser, str, str] | None:
-    """Verify credentials and issue a new opaque session when valid."""
+    """Verify credentials and issue a new opaque verified session when authorized."""
     try:
         normalized_email = normalize_email(email)
     except ValueError:
@@ -330,14 +427,18 @@ def authenticate_user(*, email: str, password: str) -> tuple[AuthUser, str, str]
         return None
     if not verify_password(password, str(row["password_hash"])):
         return None
+    if not is_email_authorized(normalized_email):
+        raise NotAuthorizedError(
+            "Your email or domain is not authorized to access this workspace."
+        )
 
     user = _row_to_auth_user(row)
-    raw_token, expires_at = create_session(user)
+    raw_token, expires_at = create_session(user, login_verified=True)
     return user, raw_token, expires_at
 
 
-def get_user_by_session_token(raw_token: str) -> AuthUser | None:
-    """Resolve an active, unrevoked, non-expired session token to an AuthUser."""
+def get_session_by_token(raw_token: str) -> ActiveSession | None:
+    """Resolve an active, unrevoked, non-expired session token to an ActiveSession."""
     cleaned = (raw_token or "").strip()
     if not cleaned:
         return None
@@ -346,7 +447,7 @@ def get_user_by_session_token(raw_token: str) -> AuthUser | None:
     with _sqlite_session(db_path) as conn:
         row = conn.execute(
             f"""
-            SELECT u.{_USER_PUBLIC_COLUMNS.replace(', ', ', u.')}, s.expires_at
+            SELECT u.{_USER_PUBLIC_COLUMNS.replace(', ', ', u.')}, s.expires_at, s.login_verified
             FROM user_sessions AS s
             JOIN users AS u ON u.id = s.user_id
             WHERE s.token_hash = ? AND s.revoked = 0
@@ -364,7 +465,63 @@ def get_user_by_session_token(raw_token: str) -> AuthUser | None:
         return None
     if expires_at <= _utc_now():
         return None
-    return _row_to_auth_user(row)
+    return ActiveSession(
+        user=_row_to_auth_user(row),
+        token=cleaned,
+        login_verified=bool(row["login_verified"]),
+    )
+
+
+def get_user_by_session_token(raw_token: str) -> AuthUser | None:
+    """Resolve an active, unrevoked, non-expired session token to an AuthUser."""
+    active = get_session_by_token(raw_token)
+    return active.user if active is not None else None
+
+
+def verify_active_session_login(
+    *,
+    token: str,
+    password: str | None = None,
+    email: str | None = None,
+    confirm: bool = False,
+) -> ActiveSession:
+    """Complete explicit step-up login verification on an active session."""
+    active = get_session_by_token(token)
+    if active is None:
+        raise InvalidCredentialsError("Active session not found or expired.")
+    if not is_email_authorized(active.user.email):
+        raise NotAuthorizedError(
+            "Your email or domain is not authorized to access this workspace."
+        )
+    if email is not None and email.strip():
+        try:
+            normalized_email = normalize_email(email)
+        except ValueError as exc:
+            raise InvalidCredentialsError("Invalid email address.") from exc
+        if normalized_email != active.user.email:
+            raise NotAuthorizedError("Email does not match the active signed-in session.")
+
+    if password is not None and password != "":
+        db_path = _get_audit_db_path()
+        with _sqlite_session(db_path) as conn:
+            row = conn.execute(
+                "SELECT password_hash FROM users WHERE id = ?",
+                (active.user.id,),
+            ).fetchone()
+        if row is None or not verify_password(password, str(row["password_hash"])):
+            raise InvalidCredentialsError("Invalid password for login verification.")
+    elif not confirm:
+        raise ValueError("Provide your password or confirm login verification.")
+
+    token_hash = hash_session_token(active.token)
+    db_path = _get_audit_db_path()
+    with _sqlite_session(db_path) as conn:
+        with conn:
+            conn.execute(
+                "UPDATE user_sessions SET login_verified = 1 WHERE token_hash = ? AND revoked = 0",
+                (token_hash,),
+            )
+    return ActiveSession(user=active.user, token=active.token, login_verified=True)
 
 
 def revoke_session_token(raw_token: str | None) -> bool:
@@ -404,21 +561,41 @@ def extract_session_token_candidates(request: Request) -> list[str]:
     return candidates
 
 
+def resolve_session_from_request(request: Request) -> ActiveSession | None:
+    """Find the first active session from a request's session header/cookie/bearer."""
+    for candidate in extract_session_token_candidates(request):
+        active = get_session_by_token(candidate)
+        if active is not None:
+            return active
+    return None
+
+
 def resolve_session_user_from_request(request: Request) -> AuthUser | None:
     """Find the first active session user from a request's session header/cookie/bearer."""
-    for candidate in extract_session_token_candidates(request):
-        user = get_user_by_session_token(candidate)
-        if user is not None:
-            return user
-    return None
+    active = resolve_session_from_request(request)
+    return active.user if active is not None else None
+
+
+def get_request_session(request: Request) -> ActiveSession | None:
+    """Return cached or freshly resolved ActiveSession for the request."""
+    if getattr(request.state, "_session_checked", False):
+        cached_user: Any = getattr(request.state, "session_user", None)
+        if isinstance(cached_user, AuthUser):
+            return ActiveSession(
+                user=cached_user,
+                token=str(getattr(request.state, "session_token", "") or ""),
+                login_verified=bool(getattr(request.state, "session_login_verified", False)),
+            )
+        return None
+    active = resolve_session_from_request(request)
+    request.state.session_user = active.user if active is not None else None
+    request.state.session_token = active.token if active is not None else None
+    request.state.session_login_verified = active.login_verified if active is not None else False
+    request.state._session_checked = True
+    return active
 
 
 def get_request_session_user(request: Request) -> AuthUser | None:
     """Return cached or freshly resolved session AuthUser for the request."""
-    if getattr(request.state, "_session_checked", False):
-        cached: Any = getattr(request.state, "session_user", None)
-        return cached if isinstance(cached, AuthUser) else None
-    user = resolve_session_user_from_request(request)
-    request.state.session_user = user
-    request.state._session_checked = True
-    return user
+    active = get_request_session(request)
+    return active.user if active is not None else None
