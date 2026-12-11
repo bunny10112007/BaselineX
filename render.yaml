@@ -55,6 +55,16 @@ services:
         sync: false
       - key: BASELINEX_RUNNER_TOKEN
         sync: false
+      - key: BASELINEX_RUNNER_SIGNING_SECRET
+        sync: false
+      - key: BASELINEX_RUNNER_SIGNATURE_MAX_SKEW_S
+        value: "60"
+      - key: BASELINEX_RUNNER_MAX_CONCURRENCY_PER_TENANT
+        value: "2"
+      - key: BASELINEX_RUNNER_ACQUIRE_TIMEOUT_S
+        value: "5.0"
+      - key: BASELINEX_CONTAINER_BIN
+        value: "docker"
       - key: BASELINEX_GITHUB_WEBHOOK_SECRET
         sync: false
       - key: BASELINEX_GITHUB_TOKEN
