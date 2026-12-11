@@ -1,4 +1,5 @@
 import asyncio
+import json
 import difflib
 import os
 import re
@@ -1083,6 +1084,7 @@ def _execute_parity_sandbox_sync(
     telemetry_kind: Literal["python", "node"],
     file_path: str = "",
     repo_files: dict[str, str] | None = None,
+    baseline_repo_files: dict[str, str] | None = None,
 ) -> ParityCheckResult:
     """Shared isolated temp-directory parity runner for Python and Node/TS modules."""
     with tempfile.TemporaryDirectory(prefix=prefix) as tmp:
@@ -1133,9 +1135,25 @@ def _execute_parity_sandbox_sync(
         base_cmd, base_env = _prepare_telemetry_run(
             root, runner_bin, legacy_file, base_mem_file, sandbox_env, telemetry_kind
         )
+        baseline_cwd = run_cwd
+        baseline_root = root / "_baseline_snapshot"
+        if baseline_repo_files is not None:
+            baseline_root.mkdir()
+            for relative, content in baseline_repo_files.items():
+                destination = _resolve_sandbox_relpath(baseline_root, relative)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(content, encoding="utf-8")
+            # Runtime wrappers and the selected source are trusted supervisor inputs.
+            baseline_module_dir = baseline_root / module_dir.relative_to(root)
+            baseline_module_dir.mkdir(parents=True, exist_ok=True)
+            (baseline_module_dir / legacy_name).write_text(legacy_code, encoding="utf-8")
+            baseline_cmd, baseline_env = _prepare_telemetry_run(baseline_root, runner_bin, baseline_module_dir / legacy_name, base_mem_file, sandbox_env, telemetry_kind)
+            original_parent = _resolve_sandbox_relpath(baseline_root, file_path).parent if file_path else baseline_root
+            base_cmd, base_env = baseline_cmd, {**baseline_env, "PYTHONPATH": os.pathsep.join((str(baseline_root), str(original_parent)))}
+            baseline_cwd = str(baseline_module_dir)
         t0 = time.perf_counter()
         base_code, base_raw_out, base_out, base_err_detail = _run_subprocess(
-            base_cmd, cwd=run_cwd, timeout=15.0, env=base_env
+            base_cmd, cwd=baseline_cwd, timeout=15.0, env=base_env
         )
         base_duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         base_peak_kb = _read_peak_kb(base_mem_file)
@@ -1174,6 +1192,7 @@ def _execute_parity_sandbox_sync(
                 modern_file,
                 legacy_code,
                 env=sandbox_env,
+                baseline_repo_files=baseline_repo_files,
             )
 
         stdout_match = base_raw_out == mod_raw_out
@@ -1193,7 +1212,10 @@ def _execute_parity_sandbox_sync(
         integrity_ok = integrity_ok and inputs_intact()
         if not integrity_ok:
             test_detail = "Verification inputs were modified during execution; evidence rejected."
-        verified = integrity_ok and base_code == 0 and mod_code == 0 and stdout_match and tests_ok and fuzz_ok
+        behavior_observed = bool(base_raw_out) or (fuzz_summary is not None and fuzz_summary.fuzz_cases_run > 0)
+        if not behavior_observed:
+            test_detail = "INSUFFICIENT_EVIDENCE: no observable stdout or independent callable cases were exercised. " + test_detail
+        verified = behavior_observed and integrity_ok and base_code == 0 and mod_code == 0 and stdout_match and tests_ok and fuzz_ok
 
         return ParityCheckResult(
             baseline_exit_code=base_code,
@@ -1243,6 +1265,7 @@ def _execute_python_parity_sync(
     test_code: str,
     file_path: str = "module.py",
     repo_files: dict[str, str] | None = None,
+    baseline_repo_files: dict[str, str] | None = None,
 ) -> ParityCheckResult:
     """Executes legacy vs modernized Python code side-by-side in an isolated sandbox."""
     env = _build_safe_sandbox_env(
@@ -1265,6 +1288,7 @@ def _execute_python_parity_sync(
         telemetry_kind="python",
         file_path=file_path,
         repo_files=repo_files,
+        baseline_repo_files=baseline_repo_files,
     )
 
 
@@ -1274,6 +1298,7 @@ def _execute_node_parity_sync(
     test_code: str,
     file_path: str = "module.js",
     repo_files: dict[str, str] | None = None,
+    baseline_repo_files: dict[str, str] | None = None,
 ) -> ParityCheckResult:
     """Executes CommonJS baseline vs ESM TypeScript modernized module with Node 22+."""
     node_bin = _resolve_node_executable()
@@ -1291,6 +1316,7 @@ def _execute_node_parity_sync(
         telemetry_kind="node",
         file_path=file_path,
         repo_files=repo_files,
+        baseline_repo_files=baseline_repo_files,
     )
 
 
@@ -1401,6 +1427,7 @@ def build_golden_test_code(
     *,
     is_java: bool = False,
     is_dotnet: bool = False,
+    baseline_code: str | None = None,
 ) -> str:
     """Build a standalone runnable characterization/golden test suite for the target runtime."""
     normalized = file_path.strip().replace("\\", "/") or "module.py"
@@ -1440,41 +1467,45 @@ def build_golden_test_code(
         )
 
     if is_js:
-        escaped_path = normalized.replace("\\", "\\\\").replace('"', '\\"')
-        escaped_stdout = (
-            parity.baseline_stdout.replace("\\", "\\\\")
-            .replace('"', '\\"')
-            .replace("\r", "\\r")
-            .replace("\n", "\\n")
-        )
-        body_comment = (
-            "\n".join(f"// {line}" for line in suite_body.splitlines())
-            if suite_body
-            else "// (no inline characterization assertions generated)"
-        )
-        return (
-            "// Standalone golden regression suite generated by BaseLineX\n"
-            'import test from "node:test";\n'
-            'import assert from "node:assert/strict";\n'
-            'import { execFileSync } from "node:child_process";\n'
-            'import fs from "node:fs";\n'
-            'import path from "node:path";\n'
-            'import { fileURLToPath } from "node:url";\n\n'
-            "const __dirname = path.dirname(fileURLToPath(import.meta.url));\n"
-            'const REPO_ROOT = path.resolve(__dirname, "..");\n'
-            f'const TARGET_MODULE = path.join(REPO_ROOT, "{escaped_path}");\n'
-            f'const EXPECTED_STDOUT = "{escaped_stdout}";\n\n'
-            'test("golden runtime stdout matches verified baseline", () => {\n'
-            "  assert.equal(fs.existsSync(TARGET_MODULE), true);\n"
-            "  const stdout = execFileSync(process.execPath, [TARGET_MODULE], {\n"
-            '    encoding: "utf-8",\n'
-            "    timeout: 15000,\n"
-            "  }).trim();\n"
-            "  assert.equal(stdout, EXPECTED_STDOUT);\n"
-            "});\n\n"
-            "// Characterization assertions recorded during parity verification:\n"
-            f"{body_comment}\n"
-        )
+        suite = re.sub(r"\./modern_mod\.(?:mts|mjs|cjs|ts|js)", "./modern_mod" + (Path(normalized).suffix or ".js"), suite_body)
+        return "\n".join([
+            '// Standalone golden regression suite generated by BaseLineX',
+            'import test from "node:test";',
+            'import assert from "node:assert/strict";',
+            'import { execFileSync } from "node:child_process";',
+            'import fs from "node:fs";',
+            'import os from "node:os";',
+            'import path from "node:path";',
+            'import { fileURLToPath } from "node:url";',
+            'const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");',
+            f'const TARGET = {json.dumps(normalized)};',
+            f'const BASELINE = {json.dumps(baseline_code)};',
+            f'const EXPECTED_STDOUT = {json.dumps(parity.baseline_stdout)};',
+            'test("golden runtime stdout matches verified baseline", () => {',
+            '  const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;',
+            '  const output = execFileSync(process.execPath, [path.join(REPO_ROOT, TARGET)], { cwd: REPO_ROOT, env, timeout: 15000, encoding: "utf-8" });',
+            r'  assert.equal(output.replace(/[\r\n]+$/, ""), EXPECTED_STDOUT);',
+            '});',
+            f'const SUITE = {json.dumps(suite)};',
+            'test("exported characterization assertions execute", () => {',
+            '  assert.notEqual(BASELINE, null, "Baseline fixture missing; characterization cannot be certified");',
+            '  assert.ok(SUITE.trim(), "Characterization suite is missing");',
+            '  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "baselinex-golden-"));',
+            '  try {',
+            '    const repo = path.join(temporary, "repo");',
+            '    fs.cpSync(REPO_ROOT, repo, { recursive: true, filter: src => ![".git", "node_modules", "__pycache__"].includes(path.basename(src)) });',
+            '    if (fs.existsSync(path.join(REPO_ROOT, "node_modules"))) fs.symlinkSync(path.join(REPO_ROOT, "node_modules"), path.join(repo, "node_modules"), "junction");',
+            '    const target = path.join(repo, TARGET);',
+            '    const directory = path.dirname(target);',
+            '    fs.writeFileSync(path.join(directory, "legacy_mod.cjs"), BASELINE);',
+            '    fs.copyFileSync(target, path.join(directory, "modern_mod" + path.extname(TARGET)));',
+            '    const suite = path.join(directory, "test_parity.mjs");',
+            '    fs.writeFileSync(suite, SUITE);',
+            '    const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;',
+            '    execFileSync(process.execPath, ["--test", suite], { cwd: directory, env, timeout: 20000, stdio: "pipe" });',
+            '  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }',
+            '});',
+        ]) + "\n"
 
     lines: list[str] = [
         '"""Standalone golden regression & characterization suite generated by BaseLineX."""',
@@ -1511,7 +1542,7 @@ def build_golden_test_code(
         "        timeout=15,",
         "    )",
         "    assert proc.returncode == EXPECTED_EXIT_CODE",
-        "    observed = proc.stdout.strip() if proc.stdout.strip() else proc.stderr.strip()",
+        "    observed = proc.stdout.rstrip(\"\\r\\n\")",
         "    assert observed == EXPECTED_STDOUT",
         "",
         "",
@@ -1522,31 +1553,21 @@ def build_golden_test_code(
 
     if suite_body:
         if "legacy_mod" in suite_body:
-            cleaned_lines = [
-                ln
-                for ln in suite_body.splitlines()
-                if ln.strip() not in {"import legacy_mod", "import modern_mod"}
-            ]
-            indented = "\n".join(f"    {ln}" if ln else "" for ln in cleaned_lines)
-            lines.extend(
-                [
-                    "",
-                    'if importlib.util.find_spec("legacy_mod") is not None:',
-                    "    import legacy_mod",
-                    "    modern_mod = _load_modern_module()",
-                    indented,
-                    "",
-                ]
-            )
-        else:
-            cleaned = re.sub(
-                r"^import\s+modern_mod\s*$",
-                "modern_mod = _load_modern_module()",
-                suite_body,
-                flags=re.MULTILINE,
-            )
-            lines.extend(["", "modern_mod = _load_modern_module()", cleaned, ""])
-
+            lines.extend([
+                f"BASELINE_SOURCE = {baseline_code!r}",
+                "if BASELINE_SOURCE is None:",
+                "    raise RuntimeError('Baseline fixture missing; characterization cannot be certified')",
+                "import types",
+                "legacy_mod = types.ModuleType('legacy_mod')",
+                "legacy_mod.__file__ = str(TARGET_MODULE)",
+                "sys.path.insert(0, str(REPO_ROOT))",
+                "sys.path.insert(0, str(TARGET_MODULE.parent))",
+                "sys.modules['legacy_mod'] = legacy_mod",
+                "exec(compile(BASELINE_SOURCE, str(TARGET_MODULE), 'exec'), legacy_mod.__dict__)",
+            ])
+        lines.extend(["", "modern_mod = _load_modern_module()"])
+        cleaned_lines = [line for line in suite_body.splitlines() if not line.startswith("from __future__ import ")]
+        lines.extend(cleaned_lines)
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -1623,10 +1644,11 @@ async def _run_isolated_parity_step(
     normalized_path: str,
     repo_files: dict[str, str] | None,
     public_compiler: bool = False,
+    baseline_repo_files: dict[str, str] | None = None,
 ) -> ParityCheckResult:
     """Restore secrets strictly inside an isolated parity run and scrub all outputs immediately."""
     secret_map = dict(secret_map)
-    for sibling_path, sibling_source in (repo_files or {}).items():
+    for sibling_path, sibling_source in [*(baseline_repo_files or {}).items(), *(repo_files or {}).items()]:
         _, found, _ = redact_secrets(sibling_source, sibling_path)
         for value in found.values():
             if value not in secret_map.values():
@@ -1658,6 +1680,7 @@ async def _run_isolated_parity_step(
                 operation="parity", runtime=runtime, legacy_code=legacy_code,
                 modernized_code=exec_modernized, test_code=exec_tests,
                 file_path=normalized_path, repo_files=repo_files,
+                baseline_repo_files=baseline_repo_files,
             )
             try:
                 result = await asyncio.to_thread(runner_client.run_remote, job)
@@ -1670,6 +1693,7 @@ async def _run_isolated_parity_step(
             raw_parity = await asyncio.to_thread(
                 parity_runner, legacy_code, exec_modernized, exec_tests,
                 normalized_path, repo_files,
+                **({"baseline_repo_files": baseline_repo_files} if baseline_repo_files is not None else {}),
             )
     finally:
         exec_modernized = ""
@@ -1727,6 +1751,7 @@ async def modernize_and_verify_module(
     llm_config: LlmRuntimeConfig | None = None,
     allow_public_compiler: bool = False,
     candidate_code: str | None = None,
+    baseline_repo_files: dict[str, str] | None = None,
 ) -> ModernizationReport:
     if not legacy_code.strip():
         raise ModernizerServiceError(422, "Legacy source code cannot be empty.")
@@ -1764,7 +1789,7 @@ async def modernize_and_verify_module(
     _validate_runtime_extension_match(normalized_path, target_runtime)
     sink_findings = scan_dangerous_sinks(legacy_code, normalized_path)
     redacted_source, secret_map, secret_findings = redact_secrets(legacy_code, normalized_path)
-    for sibling_path, sibling_source in (repo_files or {}).items():
+    for sibling_path, sibling_source in [*(baseline_repo_files or {}).items(), *(repo_files or {}).items()]:
         _, sibling_map, _ = redact_secrets(sibling_source, sibling_path)
         for value in sibling_map.values():
             if value not in secret_map.values():
@@ -1835,6 +1860,7 @@ async def modernize_and_verify_module(
                 normalized_path=normalized_path,
                 repo_files=repo_files,
                 public_compiler=public_compiler,
+                baseline_repo_files=baseline_repo_files,
             )
             stdout_diff_1 = scrub_text_of_secrets(
                 _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
@@ -1862,6 +1888,7 @@ async def modernize_and_verify_module(
             )
             if (
                 not public_compiler
+                and baseline_repo_files is None
                 and not is_js
                 and not is_sql
                 and not is_java
@@ -1896,6 +1923,7 @@ async def modernize_and_verify_module(
                     normalized_path=normalized_path,
                     repo_files=repo_files,
                     public_compiler=public_compiler,
+                baseline_repo_files=baseline_repo_files,
                 )
                 stdout_diff_2 = scrub_text_of_secrets(
                     _format_stdout_diff(parity.baseline_stdout, parity.modernized_stdout),
@@ -1919,6 +1947,7 @@ async def modernize_and_verify_module(
             execution_trace: ExecutionTraceSummary | None = None
             if (
                 not public_compiler
+                and baseline_repo_files is None
                 and not is_js
                 and not is_sql
                 and not is_java
@@ -1998,6 +2027,7 @@ async def modernize_and_verify_module(
                 normalized_path,
                 safe_tests,
                 parity,
+                baseline_code=redacted_source,
                 is_js=is_js,
                 is_sql=is_sql,
                 is_java=is_java,

@@ -26,6 +26,7 @@ class RunnerRequest(BaseModel):
     test_code: str = ""
     file_path: str = Field(min_length=1, max_length=400)
     repo_files: dict[str, str] | None = None
+    baseline_repo_files: dict[str, str] | None = None
     parity_verified: bool = False
 
 

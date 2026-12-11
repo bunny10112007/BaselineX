@@ -298,6 +298,9 @@ def _settle_module(tenant, reservation, period, verified):
         conn.commit()
 
 
+_pending_reservation_cleanup = set()
+
+
 def metered_module(fn):
     import functools
     import inspect
@@ -308,7 +311,24 @@ def metered_module(fn):
         bound = inspect.signature(fn).bind(*args, **kwargs)
         tenant = bound.arguments.get("tenant") or TenantContext()
         reservation = uuid.uuid4().hex
-        period = await asyncio.to_thread(_reserve_module, tenant, reservation)
+        reservation_task = asyncio.create_task(asyncio.to_thread(_reserve_module, tenant, reservation))
+        try:
+            period = await asyncio.shield(reservation_task)
+        except asyncio.CancelledError:
+            async def release_late_reservation():
+                try:
+                    reserved_period = await reservation_task
+                except Exception:
+                    return
+                await asyncio.to_thread(_settle_module, tenant, reservation, reserved_period, False)
+            cleanup = asyncio.create_task(release_late_reservation())
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                # The event loop retains the cleanup task through completion.
+                _pending_reservation_cleanup.add(cleanup)
+                cleanup.add_done_callback(_pending_reservation_cleanup.discard)
+            raise
         verified = False
         try:
             report = await fn(*args, **kwargs)

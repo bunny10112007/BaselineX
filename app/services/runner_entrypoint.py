@@ -33,7 +33,8 @@ def main() -> int:
                 "dotnet": modernizer._execute_dotnet_parity_sync,
             }[job.runtime]
             result = runner(job.legacy_code, job.modernized_code, job.test_code,
-                            job.file_path, job.repo_files)
+                            job.file_path, job.repo_files,
+                            **({"baseline_repo_files": job.baseline_repo_files} if job.baseline_repo_files is not None and job.runtime in {"python", "node"} else {}))
         output = result.model_dump_json().encode("utf-8")
         if len(output) > MAX_RUNNER_RESPONSE:
             return 2

@@ -93,14 +93,14 @@ def _execute(job: RunnerRequest, image: str) -> bytes:
     if job.operation != "parity" or job.runtime not in {"python", "node"}:
         return _execute_container(job, image)
     from app.services.modernizer import ParityCheckResult
-    def observed(source):
-        siblings = dict(job.repo_files or {})
+    def observed(source, context):
+        siblings = dict(context or {})
         siblings[job.file_path] = source
         isolated = job.model_copy(update={"operation": "observe", "legacy_code": source, "modernized_code": source,
                                           "repo_files": siblings})
         return ParityCheckResult.model_validate_json(_execute_container(isolated, image))
-    baseline = observed(job.legacy_code)
-    candidate = observed(job.modernized_code)
+    baseline = observed(job.legacy_code, job.baseline_repo_files if job.baseline_repo_files is not None else job.repo_files)
+    candidate = observed(job.modernized_code, job.repo_files)
     suite = ParityCheckResult.model_validate_json(_execute_container(job, image))
     match = baseline.baseline_stdout == candidate.modernized_stdout
     complete = not any("...[truncated" in out for out in (baseline.baseline_stdout, candidate.modernized_stdout))

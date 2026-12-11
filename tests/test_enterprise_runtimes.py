@@ -207,7 +207,8 @@ async def test_enterprise_toolchain_execution_sandbox_env_and_zero_secret_leakag
     )
     assert run_java.status_code == 200
     j_report = run_java.json()
-    assert j_report["status"] == "VERIFIED_PARITY"
+    assert j_report["status"] == "PARITY_FAILED"
+    assert j_report["parity"]["tests_passed"] is False
     assert "executable_toolchain (javac + java)" in j_report["parity"]["test_output"]
     assert j_report["secrets_redacted_count"] == 1
     assert "ghp_1234567890abcdefghij123456" not in json.dumps(j_report)
@@ -220,7 +221,8 @@ async def test_enterprise_toolchain_execution_sandbox_env_and_zero_secret_leakag
         file_path=SAMPLE_LEGACY_CSHARP_FILE,
         target_runtime="dotnet8",
     )
-    assert dotnet_res["parity_verified"] is True
+    assert dotnet_res["parity_verified"] is False
+    assert dotnet_res["tests_passed"] is False
     assert "executable_toolchain (dotnet)" in dotnet_res["test_output"]
 
     # Every child subprocess env must strip cloud/API secrets and enforce shell=False arg vectors
@@ -512,7 +514,8 @@ def test_enterprise_toolchain_timeout_and_bounded_output(monkeypatch):
         file_path=SAMPLE_LEGACY_CSHARP_FILE,
         target_runtime="dotnet8",
     )
-    assert res_bounded["parity_verified"] is True
+    assert res_bounded["parity_verified"] is False
+    assert res_bounded["tests_passed"] is False
     assert len(res_bounded["baseline_stdout"]) <= 65_536
     assert "truncated to 64 KB" in res_bounded["baseline_stdout"]
 
