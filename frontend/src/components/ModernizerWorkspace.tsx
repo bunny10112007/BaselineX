@@ -611,6 +611,8 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
 
   const runModernize = async () => {
     if (!legacyCode.trim() || isRunning) return;
+    const publicCompiler = targetRuntime === "Python 3.14";
+    if (publicCompiler && !window.confirm("Run PUBLIC, non-sensitive code with OnlineCompiler.io? Source and output may be retained for 365 days. Never submit private repositories, personal data or credentials. Python 3.14 stdout and pytest only; no fuzzing or tracing.")) return;
     runAbortRef.current?.abort();
     const controller = new AbortController();
     runAbortRef.current = controller;
@@ -628,6 +630,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
           file_path: targetPath,
           legacy_code: legacyCode,
           target_runtime: targetRuntime,
+          allow_public_compiler: publicCompiler,
           repo_files: selectedRepoEntry && repoFilesMap ? repoFilesMap : undefined,
           policy_yaml: policyEnabled ? policyYaml : undefined,
         }),
@@ -775,6 +778,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
           >
             <option value="Python 3.12">Python 3.12</option>
             <option value="Python 3.13">Python 3.13</option>
+            <option value="Python 3.14">Python 3.14 (public compiler)</option>
             <option value="Node 22 + TypeScript">Node 22 + TypeScript</option>
             <option value="PostgreSQL 16">PostgreSQL 16</option>
             <option value="java21">Java 21 (java21)</option>
