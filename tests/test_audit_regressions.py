@@ -102,7 +102,7 @@ def test_gateway_compares_independent_jobs(monkeypatch):
     from app import runner_gateway
     from app.services.runner_client import RunnerRequest
     seen = []
-    def container(job, image):
+    def container(job, image, tenant_key=None):
         seen.append((job.legacy_code, job.modernized_code))
         # Simulate forged success from the combined suite; independent outputs differ.
         output = '999' if job.legacy_code == job.modernized_code == 'print(999)' else '1'

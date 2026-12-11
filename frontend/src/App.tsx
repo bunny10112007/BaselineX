@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
-import { BarChart3, Code2, Command, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
-import { AuditDashboard } from "./components/AuditDashboard";
+import { BarChart3, Code2, Command, FileCode2, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
+const AuditDashboard = React.lazy(() => import("./components/AuditDashboard").then(module => ({ default: module.AuditDashboard })));
 import { AuthPage } from "./components/AuthPage";
 import { LandingPage } from "./components/LandingPage";
 import { ModernizerWorkspace } from "./components/ModernizerWorkspace";
+import { OnboardingModal } from "./components/OnboardingModal";
 import { TerminalPane } from "./components/TerminalPane";
 import { WorkspaceBar } from "./components/WorkspaceBar";
 import {
@@ -37,6 +38,8 @@ export function App() {
   const [terminalWidth, setTerminalWidth] = useState(440);
   const [terminalCwd, setTerminalCwd] = useState("workspace");
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+  const [cloudMode, setCloudMode] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [authEnabled, setAuthEnabled] = useState<boolean | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const [loginGateEnabled, setLoginGateEnabled] = useState(false);
@@ -57,10 +60,8 @@ export function App() {
   const [workspaceConfig, setWorkspaceConfig] = useState<WorkspaceConfig>(() =>
     loadWorkspaceConfig()
   );
-  const [workspaceScopeKey, setWorkspaceScopeKey] = useState(() => {
-    const initial = loadWorkspaceConfig();
-    return `${initial.org_id}|${initial.workspace_id}|${initial.api_key}|${initial.session_token ?? ""}`;
-  });
+  const [scopeRevision, setScopeRevision] = useState(0);
+  const workspaceScopeKey = String(scopeRevision);
   const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>([]);
   const [terminalDraft, setTerminalDraft] = useState("");
   const [isRunningCmd, setIsRunningCmd] = useState(false);
@@ -78,12 +79,7 @@ export function App() {
   useEffect(() => {
     const onAuthRequired = () => {
       setAuthUser(null);
-      setWorkspaceConfig((prev) => {
-        if (!prev.session_token) return prev;
-        const next = { ...prev, session_token: "" };
-        saveWorkspaceConfig(next);
-        return next;
-      });
+      setLoginVerified(false);
       setAuthInitialMode("signin");
       setEntryView("auth");
     };
@@ -93,9 +89,7 @@ export function App() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setWorkspaceScopeKey(
-        `${workspaceConfig.org_id.trim() || "org_default"}|${workspaceConfig.workspace_id.trim() || "ws_default"}|${workspaceConfig.api_key.trim()}|${(workspaceConfig.session_token ?? "").trim()}`
-      );
+      setScopeRevision(value => value + 1);
     }, 300);
     return () => window.clearTimeout(timer);
   }, [workspaceConfig]);
@@ -122,12 +116,11 @@ export function App() {
           ...defaults,
           org_id: authUser.org_id,
           workspace_id: authUser.workspace_id,
-          session_token: workspaceConfig.session_token ?? "",
         }
       : defaults;
     setWorkspaceConfig(next);
     saveWorkspaceConfig(next);
-  }, [authUser, workspaceConfig.session_token]);
+  }, [authUser]);
 
   const handleAuthSuccess = useCallback((auth: AuthLoginResponse) => {
     setAuthUser(auth.user);
@@ -138,15 +131,15 @@ export function App() {
     if (typeof auth.login_gate_enabled === "boolean") {
       setLoginGateEnabled(auth.login_gate_enabled);
     }
-    const verified = auth.login_verified !== false;
+    const verified = auth.login_verified === true;
     setLoginVerified(verified);
     setInitialAuthError(null);
     setWorkspaceConfig((prev) => {
       const next: WorkspaceConfig = {
         ...prev,
+        api_key: "",
         org_id: auth.user.org_id,
         workspace_id: auth.user.workspace_id,
-        session_token: auth.session_token,
       };
       saveWorkspaceConfig(next);
       return next;
@@ -165,6 +158,7 @@ export function App() {
     setWorkspaceConfig((prev) => {
       const next: WorkspaceConfig = {
         ...prev,
+        api_key: "",
         org_id: user.org_id,
         workspace_id: user.workspace_id,
       };
@@ -176,7 +170,7 @@ export function App() {
 
   const handleApiKeyAuth = useCallback(
     (apiKey: string, orgId: string, workspaceId: string) => {
-      if (loginGateEnabled) {
+      if (authRequired || loginGateEnabled) {
         return;
       }
       setAuthUser(null);
@@ -189,13 +183,12 @@ export function App() {
           api_key: apiKey,
           org_id: orgId,
           workspace_id: workspaceId,
-          session_token: "",
         };
         saveWorkspaceConfig(next);
         return next;
       });
     },
-    [loginGateEnabled]
+    [authRequired, loginGateEnabled]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -214,7 +207,6 @@ export function App() {
     setWorkspaceConfig((prev) => {
       const next: WorkspaceConfig = {
         ...prev,
-        session_token: "",
         api_key: "",
       };
       saveWorkspaceConfig(next);
@@ -240,6 +232,7 @@ export function App() {
         if (healthOutcome.status === "fulfilled" && healthOutcome.value.ok) {
           const healthData = (await healthOutcome.value.json()) as {
             cwd?: string;
+            cloud_mode?: boolean;
             auth_enabled?: boolean;
             auth_required?: boolean;
             login_gate_enabled?: boolean;
@@ -247,6 +240,9 @@ export function App() {
           };
           setBackendOnline(true);
           if (healthData.cwd) setTerminalCwd(healthData.cwd);
+          if (typeof healthData.cloud_mode === "boolean") {
+            setCloudMode(healthData.cloud_mode);
+          }
           if (typeof healthData.auth_enabled === "boolean") {
             setAuthEnabled(healthData.auth_enabled);
             gateEnabled = healthData.auth_enabled;
@@ -275,23 +271,24 @@ export function App() {
             setLoginGateEnabled(meData.login_gate_enabled);
             loginGateFlag = meData.login_gate_enabled;
           }
-          const isVerified = Boolean(meData.login_verified);
+          const isVerified = meData.login_verified === true;
           setLoginVerified(isVerified);
           if (meData.oauth_providers) {
             setOauthProviders(meData.oauth_providers);
           }
 
-          if (meData.authenticated && meData.user) {
+          if (meData.authenticated === true && meData.user) {
             setAuthUser(meData.user);
             setWorkspaceConfig((prev) => {
               if (
-                prev.org_id === meData.user!.org_id &&
+                !prev.api_key && prev.org_id === meData.user!.org_id &&
                 prev.workspace_id === meData.user!.workspace_id
               ) {
                 return prev;
               }
               const next: WorkspaceConfig = {
                 ...prev,
+                api_key: "",
                 org_id: meData.user!.org_id,
                 workspace_id: meData.user!.workspace_id,
               };
@@ -311,12 +308,6 @@ export function App() {
         setAuthUser(null);
         setLoginVerified(false);
         const currentCfg = loadWorkspaceConfig();
-        if (currentCfg.session_token) {
-          const cleared = { ...currentCfg, session_token: "" };
-          saveWorkspaceConfig(cleared);
-          setWorkspaceConfig(cleared);
-        }
-
         const hasUrlAuthError =
           Boolean(initialAuthError) ||
           (typeof window !== "undefined" &&
@@ -328,7 +319,7 @@ export function App() {
           return;
         }
 
-        if (!loginGateFlag && (requiredFlag || gateEnabled) && currentCfg.api_key.trim()) {
+        if (!loginGateFlag && !requiredFlag && gateEnabled && currentCfg.api_key.trim()) {
           try {
             const probe = await fetch("/api/usage", {
               signal: controller.signal,
@@ -512,6 +503,7 @@ export function App() {
   const commands = [
     { label: "Open modernization workbench", detail: "Workspace", icon: Code2, run: () => setActiveView("workbench") },
     { label: "Open audit ledger & metrics", detail: "Workspace", icon: BarChart3, run: () => setActiveView("audit") },
+    { label: "Open CI & policy onboarding", detail: ".baselinex.yml", icon: FileCode2, run: () => setOnboardingOpen(true) },
     { label: terminalOpen ? "Hide terminal" : "Open terminal", detail: "Ctrl + `", icon: Terminal, run: () => setTerminalOpen(v => !v) },
     { label: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", detail: "Layout", icon: sidebarCollapsed ? PanelLeftOpen : PanelLeftClose, run: () => setSidebarCollapsed(v => !v) },
   ].filter(item => (item.label + " " + item.detail).toLowerCase().includes(commandQuery.trim().toLowerCase()));
@@ -549,7 +541,7 @@ export function App() {
             setEntryView("auth");
           }}
           onExploreDemo={
-            !(authRequired || authEnabled || loginGateEnabled)
+            authEnabled === false && !authRequired && !loginGateEnabled
               ? () => setEntryView("workspace")
               : undefined
           }
@@ -560,7 +552,8 @@ export function App() {
 
   const gateBlocksWorkspace = Boolean(
     (loginGateEnabled && (!authUser || !loginVerified)) ||
-      ((authRequired || authEnabled) && !authUser && !workspaceConfig.api_key.trim())
+      (authRequired && !authUser) ||
+      (authEnabled && !authUser && !workspaceConfig.api_key.trim())
   );
 
   if (entryView === "auth" || gateBlocksWorkspace) {
@@ -584,9 +577,9 @@ export function App() {
           onAuthSuccess={handleAuthSuccess}
           onVerifyLoginSuccess={handleVerifyLoginSuccess}
           onSignOut={handleSignOut}
-          onApiKeyAuth={handleApiKeyAuth}
+          onApiKeyAuth={authRequired || loginGateEnabled ? undefined : handleApiKeyAuth}
           onContinueDemo={
-            !(authRequired || authEnabled || loginGateEnabled)
+            authEnabled === false && !authRequired && !loginGateEnabled
               ? () => setEntryView("workspace")
               : undefined
           }
@@ -692,6 +685,17 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setOnboardingOpen(true)}
+              aria-label="Workspace onboarding and CI setup"
+              title="Download .baselinex.yml & GitHub Actions workflow"
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
+            >
+              <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="hidden sm:inline">CI Setup</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setTerminalOpen((v) => !v)}
               aria-expanded={terminalOpen}
               aria-label={terminalOpen ? "Hide terminal" : "Open terminal"}
@@ -751,10 +755,13 @@ export function App() {
           <main className="bx-main flex-1 min-w-0 flex flex-col overflow-hidden">
             {activeView === "workbench" ? (
               <ModernizerWorkspace
+                cloudMode={cloudMode}
                 onRunInTerminal={(cmd) => void handleRunTerminalCommand(cmd)}
               />
             ) : (
-              <AuditDashboard workspaceScopeKey={workspaceScopeKey} />
+              <React.Suspense fallback={<p role="status" className="p-6 text-sm text-zinc-400">Loading audit history…</p>}>
+                <AuditDashboard workspaceScopeKey={workspaceScopeKey} />
+              </React.Suspense>
             )}
           </main>
 
@@ -769,6 +776,7 @@ export function App() {
               />
               <TerminalPane
                 width={terminalWidth}
+                cloudMode={cloudMode}
                 cwd={terminalCwd}
                 entries={terminalEntries}
                 draftCommand={terminalDraft}
@@ -798,6 +806,12 @@ export function App() {
           </div>
           <div className="bx-command-hint"><span>Enter to run, Tab to navigate</span><span>Esc to close</span></div>
         </dialog>
+        <OnboardingModal
+          isOpen={onboardingOpen}
+          orgId={authUser?.org_id || workspaceConfig.org_id}
+          workspaceId={authUser?.workspace_id || workspaceConfig.workspace_id}
+          onClose={() => setOnboardingOpen(false)}
+        />
       </div>
     </MotionConfig>
   );

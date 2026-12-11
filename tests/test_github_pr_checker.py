@@ -8,7 +8,8 @@ import pytest
 
 from app.core.auth import AUTH_ERROR_DETAIL
 from app.main import app
-from app.services import github_pr_checker
+from app.services import github_pr_checker, modernizer
+from app.services.tracer import ExecutionTraceSummary
 from app.services.github_pr_checker import (
     MAX_PR_CHANGED_FILES,
     CheckRunPublishResult,
@@ -22,6 +23,12 @@ from app.services.github_pr_checker import (
     publish_github_check_run,
     verify_github_webhook_signature,
 )
+
+
+def _unchanged_file(**kwargs):
+    """Explicit identical base/head fixtures for parity-preserving PR cases."""
+    kwargs.setdefault("baseline_source", kwargs.get("source_code", ""))
+    return PrChangedFile(**kwargs)
 
 
 @pytest.fixture
@@ -52,7 +59,7 @@ def _sample_pr_payload(
             "number": pr_number,
             "html_url": f"https://github.com/{repo}/pull/{pr_number}",
             "head": {"sha": head_sha, "ref": "feat/modernize"},
-            "base": {"ref": "main"},
+            "base": {"ref": "main", "sha": "1111111111111111111111111111111111111111"},
         },
     }
     if installation_id is not None:
@@ -240,9 +247,9 @@ async def test_fetch_pr_changed_files_uses_mock_transport_and_redacts_token_on_e
 
 
 async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping(client, monkeypatch):
-    monkeypatch.setenv("BASELINEX_GITHUB_REPOSITORIES", json.dumps({"org_github/ws_pr_checks": ["org/payroll"]}))
     secret = "whsec_end_to_end"
     monkeypatch.setenv("BASELINEX_GITHUB_WEBHOOK_SECRET", secret)
+    monkeypatch.setenv("BASELINEX_GITHUB_REPOSITORIES", json.dumps({"org_github/ws_pr_checks": ["org/payroll"]}))
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -250,23 +257,20 @@ async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping
     async def fake_fetcher(_event: ParsedPullRequestEvent) -> FetchedPrFilesBundle:
         return FetchedPrFilesBundle(
             files=[
-                PrChangedFile(
+                _unchanged_file(
                     filename="services/tax.py",
                     status="modified",
                     source_code=(
                         "def compute_tax(amount):\n"
                         "    return int((amount * 10) / 100)\n\n"
                         'if __name__ == "__main__":\n'
-                        "    print(compute_tax(500))\n"), baseline_source=("def compute_tax(amount):\n"
-                        "    return int((amount * 10) / 100)\n\n"
-                        'if __name__ == "__main__":\n'
                         "    print(compute_tax(500))\n"
                     ),
                 ),
-                PrChangedFile(
+                _unchanged_file(
                     filename="queries/ledger.sql",
                     status="added",
-                    source_code="SELECT IFNULL(42, 0) AS val;\n", baseline_source="SELECT IFNULL(42, 0) AS val;\n",
+                    source_code="SELECT IFNULL(42, 0) AS val;\n",
                 ),
             ],
             policy_yaml=(
@@ -326,26 +330,55 @@ async def test_pr_checker_reports_policy_violations_and_caps_file_count(monkeypa
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
+    real_py_parity = modernizer._execute_python_parity_sync
+    real_py_trace = modernizer.capture_python_execution_trace_sync
+
+    def _fast_cap_parity(legacy_code, modernized_code, test_code, file_path="module.py", repo_files=None, baseline_repo_files=None):
+        if file_path.startswith("mods/"):
+            return modernizer.ParityCheckResult(
+                baseline_exit_code=0,
+                modernized_exit_code=0,
+                baseline_stdout="ok\n",
+                modernized_stdout="ok\n",
+                stdout_exact_match=True,
+                tests_passed=True,
+                parity_verified=True,
+                runner_backend="local_sandbox",
+            )
+        return real_py_parity(legacy_code, modernized_code, test_code, file_path, repo_files, baseline_repo_files)
+
+    def _fast_cap_trace(legacy_code, modernized_code, *, env, parity_verified=False, file_path="module.py", repo_files=None, baseline_repo_files=None):
+        if file_path.startswith("mods/"):
+            return ExecutionTraceSummary()
+        return real_py_trace(
+            legacy_code,
+            modernized_code,
+            env=env,
+            parity_verified=parity_verified,
+            file_path=file_path,
+            repo_files=repo_files,
+        )
+
+    monkeypatch.setattr(modernizer, "_execute_python_parity_sync", _fast_cap_parity)
+    monkeypatch.setattr(modernizer, "capture_python_execution_trace_sync", _fast_cap_trace)
+
     event = parse_pull_request_webhook(_sample_pr_payload(repo="acme/risk-repo", pr_number=5))
 
     # Build 23 files to verify MAX_PR_CHANGED_FILES cap (20) + HIGH severity eval() policy failure
     many_files = [
-        PrChangedFile(
+        _unchanged_file(
             filename="unsafe_eval.py",
             source_code=(
                 "def run_expr(expr):\n"
-                "    return eval(expr)\n\n"
-                'if __name__ == "__main__":\n'
-                "    print(run_expr('2 + 3'))\n"), baseline_source=("def run_expr(expr):\n"
                 "    return eval(expr)\n\n"
                 'if __name__ == "__main__":\n'
                 "    print(run_expr('2 + 3'))\n"
             ),
         )
     ] + [
-        PrChangedFile(
+        _unchanged_file(
             filename=f"mods/m_{idx:02d}.py",
-            source_code=f"def fn_{idx}():\n    return {idx}\n\nif __name__ == '__main__':\n    print(fn_{idx}())\n", baseline_source=f"def fn_{idx}():\n    return {idx}\n\nif __name__ == '__main__':\n    print(fn_{idx}())\n",
+            source_code=f"def fn_{idx}():\n    return {idx}\n\nif __name__ == '__main__':\n    print(fn_{idx}())\n",
         )
         for idx in range(MAX_PR_CHANGED_FILES + 2)
     ]
@@ -394,7 +427,8 @@ async def test_manual_pr_check_enforces_api_key_auth_and_works_in_cloud_mode(cli
         "files": [
             {
                 "filename": "handler.py",
-                "source_code": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n", "baseline_source": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n",
+                "baseline_source": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n",
+                "source_code": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n",
             }
         ],
     }
@@ -465,16 +499,16 @@ async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
     res_no_tok = await evaluate_pull_request_files(
         event_with_sha,
         prefetched_files=[
-            PrChangedFile(
+            _unchanged_file(
                 filename="ok.py",
-                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n", baseline_source="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
+                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
             )
         ],
         record_audit=False,
     )
     assert res_no_tok.status == "PASSED"
     assert res_no_tok.check_run_status == "skipped_no_token"
-    assert res_no_tok.check_run_conclusion == "success"
+    assert res_no_tok.check_run_conclusion is None
 
     # Missing head_sha skips even if token is configured
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_present_token")
@@ -487,16 +521,16 @@ async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
     res_no_sha = await evaluate_pull_request_files(
         event_no_sha,
         prefetched_files=[
-            PrChangedFile(
+            _unchanged_file(
                 filename="ok.py",
-                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n", baseline_source="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
+                source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
             )
         ],
         record_audit=False,
     )
     assert res_no_sha.status == "PASSED"
     assert res_no_sha.check_run_status == "skipped_missing_sha"
-    assert res_no_sha.check_run_conclusion == "success"
+    assert res_no_sha.check_run_conclusion is None
 
 
 async def test_check_run_publishes_success_and_failure_with_annotations_via_mock_transport(
@@ -508,9 +542,36 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     posted_requests: list[tuple[str, str, dict[str, Any]]] = []
+    pr_mode = {"kind": "clean"}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "POST" and request.url.path == "/repos/acme/app/check-runs":
+        path = request.url.path
+        if request.method == "GET" and path == "/repos/acme/app/pulls/21/files":
+            if pr_mode["kind"] == "clean":
+                return httpx.Response(200, json=[{"filename": "clean.py", "status": "modified"}])
+            return httpx.Response(200, json=[{"filename": "danger.py", "status": "modified"}])
+        if request.method == "GET" and path == "/repos/acme/app/contents/clean.py":
+            return httpx.Response(
+                200,
+                json=_b64_json("def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n"),
+            )
+        if request.method == "GET" and path == "/repos/acme/app/contents/danger.py":
+            return httpx.Response(
+                200,
+                json=_b64_json("def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n"),
+            )
+        if request.method == "GET" and path == "/repos/acme/app/contents/.baselinex.yml":
+            return httpx.Response(
+                200,
+                json=_b64_json(
+                    "max_complexity_increase_pct: 50.0\n"
+                    "min_maintainability_score: 0.0\n"
+                    "min_type_coverage_pct: 0.0\n"
+                    "block_high_severity_sinks: true\n"
+                    "require_zero_leaked_secrets: true\n"
+                ),
+            )
+        if request.method == "POST" and path == "/repos/acme/app/check-runs":
             payload = json.loads(request.content.decode("utf-8"))
             posted_requests.append(
                 (request.url.path, request.headers.get("authorization", ""), payload)
@@ -529,22 +590,9 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
         _sample_pr_payload(repo="acme/app", pr_number=21, head_sha="deadbeef1234")
     )
 
-    # 1) Passing run -> conclusion: success, empty annotations
+    # 1) Webhook-verified passing run -> conclusion: success, empty annotations
     pass_summary = await evaluate_pull_request_files(
         event,
-        policy_yaml=(
-            "max_complexity_increase_pct: 50.0\n"
-            "min_maintainability_score: 0.0\n"
-            "min_type_coverage_pct: 0.0\n"
-            "block_high_severity_sinks: true\n"
-            "require_zero_leaked_secrets: true\n"
-        ),
-        prefetched_files=[
-            PrChangedFile(
-                filename="clean.py",
-                source_code="def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n", baseline_source="def greet():\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n",
-            )
-        ],
         transport=transport,
         record_audit=False,
     )
@@ -562,21 +610,9 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
     assert "clean.py" in pass_payload["output"]["summary"]
 
     # 2) Failing policy violation -> conclusion: failure + file/policy annotations
+    pr_mode["kind"] = "danger"
     fail_summary = await evaluate_pull_request_files(
         event,
-        policy_yaml=(
-            "max_complexity_increase_pct: 50.0\n"
-            "min_maintainability_score: 0.0\n"
-            "min_type_coverage_pct: 0.0\n"
-            "block_high_severity_sinks: true\n"
-            "require_zero_leaked_secrets: true\n"
-        ),
-        prefetched_files=[
-            PrChangedFile(
-                filename="danger.py",
-                source_code="def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n", baseline_source="def run_cmd(x):\n    return eval(x)\n\nif __name__ == '__main__':\n    print(run_cmd('1+1'))\n",
-            )
-        ],
         transport=transport,
         record_audit=False,
     )
@@ -594,7 +630,9 @@ async def test_check_run_publishes_success_and_failure_with_annotations_via_mock
 
 
 async def test_check_run_publisher_hook_and_error_redacts_token():
-    # Injectable publisher hook receives payload directly
+    from app.services.receipt_store import VerificationReceipt
+
+    # Caller-supplied prefetched_files without a validated receipt cannot spoof a Check Run
     captured: list[dict[str, Any]] = []
 
     async def fake_hook(_summary, payload: dict[str, Any]) -> CheckRunPublishResult:
@@ -611,15 +649,94 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
     event = parse_pull_request_webhook(
         _sample_pr_payload(repo="acme/hook", pr_number=3, head_sha="cafe1234")
     )
-    summary = await evaluate_pull_request_files(
+    blocked_summary = await evaluate_pull_request_files(
         event,
-        prefetched_files=[],
+        policy_yaml=(
+            "max_complexity_increase_pct: 50.0\n"
+            "min_maintainability_score: 0.0\n"
+            "min_type_coverage_pct: 0.0\n"
+            "block_high_severity_sinks: true\n"
+            "require_zero_leaked_secrets: true\n"
+        ),
+        prefetched_files=[
+            _unchanged_file(
+                filename="clean.py",
+                source_code="def greet() -> str:\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n",
+            )
+        ],
         github_token="ghp_hook_token",
         check_run_publisher=fake_hook,
         record_audit=False,
     )
-    assert summary.check_run_status == "published"
-    assert summary.check_run_id == 555
+    assert blocked_summary.status == "PASSED"
+    assert blocked_summary.check_run_status == "blocked_unverified"
+    assert blocked_summary.check_run_conclusion is None
+    assert len(captured) == 0
+
+    # Structural-only (cases_run == 0) cannot publish a trusted Check Run either
+    structural_receipt = VerificationReceipt(
+        schema_version=1,
+        receipt_id="rec_struct",
+        run_id="run_struct",
+        org_id="org_default",
+        workspace_id="ws_default",
+        file_path="Ledger.java",
+        repo_full_name="acme/hook",
+        base_commit_sha="cafe1234",
+        source_sha256="a" * 64,
+        display_candidate_sha256="b" * 64,
+        candidate_sha256="b" * 64,
+        runtime="java",
+        verification_scope="structural_only",
+        outcome="insufficient",
+        cases_run=0,
+        cases_passed=0,
+        policy_passed=True,
+        created_at="2026-12-11T00:00:00+00:00",
+    )
+    blocked_struct = await publish_github_check_run(
+        blocked_summary,
+        token="ghp_hook_token",
+        allow_trusted_success=True,
+        base_commit_sha="cafe1234",
+        trusted_receipts=[structural_receipt],
+        check_run_publisher=fake_hook,
+    )
+    assert blocked_struct.status == "blocked_unverified"
+    assert blocked_struct.conclusion is None
+    assert len(captured) == 0
+
+    # Valid passing receipt permits publishing and never leaks token on HTTP errors
+    passing_receipt = VerificationReceipt(
+        schema_version=1,
+        receipt_id="rec_pass",
+        run_id="run_pass",
+        org_id="org_default",
+        workspace_id="ws_default",
+        file_path="clean.py",
+        repo_full_name="acme/hook",
+        base_commit_sha="cafe1234",
+        source_sha256="a" * 64,
+        display_candidate_sha256="b" * 64,
+        candidate_sha256="b" * 64,
+        runtime="python",
+        verification_scope="independent_callable_cases",
+        outcome="pass",
+        cases_run=5,
+        cases_passed=5,
+        policy_passed=True,
+        created_at="2026-12-11T00:00:00+00:00",
+    )
+    hook_ok = await publish_github_check_run(
+        blocked_summary,
+        token="ghp_hook_token",
+        allow_trusted_success=True,
+        base_commit_sha="cafe1234",
+        trusted_receipts=[passing_receipt],
+        check_run_publisher=fake_hook,
+    )
+    assert hook_ok.status == "published"
+    assert hook_ok.check_run_id == 555
     assert len(captured) == 1
 
     # Raw token is never leaked if Check Run endpoint returns error mentioning token
@@ -627,8 +744,11 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
         return httpx.Response(403, json={"message": "Forbidden with ghp_secret_leak_check"})
 
     failed_res = await publish_github_check_run(
-        summary,
+        blocked_summary,
         token="ghp_secret_leak_check",
+        allow_trusted_success=True,
+        base_commit_sha="cafe1234",
+        trusted_receipts=[passing_receipt],
         transport=httpx.MockTransport(fail_transport),
     )
     assert failed_res.status == "failed"
@@ -639,20 +759,19 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
 async def test_manual_pr_check_omitting_head_sha_skips_check_run_gracefully(client, monkeypatch):
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_present_but_no_sha")
-    monkeypatch.setenv("BASELINEX_API_KEYS", "operator-test-key")
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     res = await client.post(
         "/api/github/pr-check",
-        headers={"X-API-Key": "operator-test-key"},
         json={
             "repo_full_name": "acme/panel-test",
             "pr_number": 55,
             "files": [
                 {
                     "filename": "app.py",
-                    "source_code": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n", "baseline_source": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n",
+                    "baseline_source": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n",
+                    "source_code": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n",
                 }
             ],
         },
@@ -662,5 +781,5 @@ async def test_manual_pr_check_omitting_head_sha_skips_check_run_gracefully(clie
     assert data["head_sha"] == ""
     assert data["status"] == "PASSED"
     assert data["check_run_status"] == "skipped_missing_sha"
-    assert data["check_run_conclusion"] == "success"
+    assert data["check_run_conclusion"] is None
 

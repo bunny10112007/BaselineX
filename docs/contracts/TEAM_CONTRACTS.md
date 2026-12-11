@@ -4,7 +4,7 @@ Owner: Person C, integrator. A = verification, B = GitHub/publication, C = front
 
 ## 1. Current API wire contract is executable
 
-The approved current wire shapes are captured in [api-v1.json](/home/satwik/projects/hackathons/baselinex/BaselineX/docs/contracts/api-v1.json). This captures selected paths plus their transitive OpenAPI schemas; it is not a claim that all authorization, status codes or semantics are represented by OpenAPI.
+The approved current wire shapes are captured in [api-v1.json](/home/satwik/projects/hackathons/baselinex/BaselineX/docs/contracts/api-v1.json). This captures the complete published OpenAPI document; it is not a claim that all authorization, status codes or semantics are represented by OpenAPI.
 
 Run from the repository root:
 
@@ -22,7 +22,7 @@ Only C may deliberately regenerate an approved schema after A/B agree on the pay
 uv run python scripts/check_contracts.py --write
 ```
 
-Do not run `--write` merely to make a failing check pass. New routes outside the selected path set are not frozen automatically; C must include them when approving a new interface. A snapshot detects drift, not incorrect implementation.
+Do not run `--write` merely to make a failing check pass. New routes are included automatically in the full OpenAPI snapshot. A snapshot detects drift, not incorrect implementation.
 
 ## 2. Authentication and credential invariants
 
@@ -42,9 +42,9 @@ Semantic corrections must be truthful: insufficient behavior cannot be green mer
 
 SSE remains UTF-8 `event: <name>\ndata: <JSON>\n\n`. Retain `file_started`, `file_completed`, `batch_paused`, `batch_finished`. Preserve existing payload keys used by the frontend. Errors after stream start use a typed event; do not silently close as a successful batch. Disconnect handling must release job/quota resources.
 
-## 4. Target behavioral-evidence contract — proposed, not yet shipped
+## 4. Integrated behavioral-evidence contract
 
-A produces independent observations; B owns their server-side storage and publication lookup; C owns the shared model and display types. Agree on this example before implementing it:
+A produces independent observations; B owns their server-side storage and publication lookup; C owns the shared model and display types. The integrated API uses this shape:
 
 ```json
 {
@@ -73,7 +73,7 @@ A produces independent observations; B owns their server-side storage and public
 }
 ```
 
-These fields are a target agreement, not an existing response. `repo_full_name` and `base_commit_sha` may be null for local source analysis; that receipt alone cannot establish the identity of a remote revision. Server storage binds receipt IDs to the authenticated tenant. A client cannot choose result fields or repair a receipt by posting modified JSON.
+These fields are now returned and persisted by the integrated implementation. `repo_full_name` and `base_commit_sha` may be null for local source analysis; that receipt alone cannot establish the identity of a remote revision. Server storage binds receipt IDs to the authenticated tenant. A client cannot choose result fields or repair a receipt by posting modified JSON.
 
 Outcome vocabulary: `pass`, `fail`, `insufficient`, `unavailable`. Scope examples: `independent_callable_cases`, `stdout_only`, `sqlite_projection`, `structural_only`. They describe different evidence, not different spellings of the same guarantee. Explicit schema changes are approved before C regenerates the API snapshot.
 
@@ -123,3 +123,9 @@ C: frontend compiles against shared types; scope/counts/error states render hone
 ## 9. Safe handoff
 
 Each handoff includes commit SHA, owned files, contract changes, exact tests, mock/live scope and known issues. C records the integrated revision and reruns all three gate commands. Do not resolve a conflict by replacing another person's complete file. No ownership rule authorizes erasing the existing working tree.
+
+## Integration update
+
+`ManualPrFileInput.baseline_source` is additive and required for meaningful analysis of caller-supplied candidates. Missing original source produces an error result, never self-comparison. The UI supplies the original editor source and the proposed modernization together. Manual analysis never publishes a trusted Check Run. Live webhook publication requires a uniquely configured repository-to-workspace mapping through `BASELINEX_GITHUB_REPOSITORIES`, immutable base identity and passing server receipts. Snapshot hashes cover supplied context, which can be a partial changed-file set; they do not claim a complete repository checkout.
+
+Parity results may include `runner_revision`; the gateway supplies its own revision through `BASELINEX_RUNNER_REVISION`. The public API does not substitute its Render deployment commit as the runner revision.

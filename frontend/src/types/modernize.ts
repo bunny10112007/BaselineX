@@ -16,6 +16,7 @@ export interface ParityCheckResult {
   runner_backend: "local_sandbox" | "gcp_cloud_build" | "local_isolated_subprocess" | "remote_isolated_runner" | "onlinecompiler_public_python";
   verification_scope?: "executable" | "sqlite_projection" | "structural_only";
   test_output?: string;
+  runner_revision?: string | null;
   baseline_duration_ms?: number;
   modernized_duration_ms?: number;
   baseline_peak_kb?: number;
@@ -110,6 +111,57 @@ export interface ParityAttempt {
   self_heal_reason: string;
 }
 
+export type VerificationScope =
+  | "independent_callable_cases"
+  | "stdout_only"
+  | "sqlite_projection"
+  | "structural_only";
+
+export type ReceiptOutcome = "pass" | "fail" | "insufficient" | "unavailable";
+
+export interface VerificationReceipt {
+  schema_version: 1;
+  receipt_id: string;
+  run_id: string;
+  org_id: string;
+  workspace_id: string;
+  file_path: string;
+  repo_full_name?: string | null;
+  base_commit_sha?: string | null;
+  source_sha256: string;
+  display_candidate_sha256: string;
+  candidate_sha256: string;
+  tests_sha256?: string | null;
+  baseline_snapshot_sha256?: string | null;
+  candidate_snapshot_sha256?: string | null;
+  runtime: string;
+  verification_scope: VerificationScope;
+  outcome: ReceiptOutcome;
+  cases_run: number;
+  cases_passed: number;
+  policy_passed: boolean;
+  runner_revision?: string | null;
+  created_at: string;
+}
+
+export interface GitHubConnectionStatus {
+  connected: boolean;
+  login: string | null;
+}
+
+export interface ReadinessStatus {
+  key_mode: "operator_provided" | "byo_request_key" | "offline_mode";
+  key_mode_label: "Operator-provided AI key" | "BYO request key" | "Offline mode";
+  provider: string;
+  model: string;
+  ai_configured: boolean;
+  offline_mode: boolean;
+  runner_ready: boolean;
+  dedicated_runner_configured: boolean;
+  public_compiler_configured: boolean;
+  warnings: string[];
+}
+
 export interface ModernizationReport {
   run_id: string;
   org_id?: string;
@@ -136,6 +188,17 @@ export interface ModernizationReport {
   policy_evaluation?: PolicyEvaluation | null;
   gcp_sync_status: string;
   status: "VERIFIED_PARITY" | "PARITY_FAILED" | "CITATION_ERROR";
+  receipt_id?: string | null;
+  runtime?: string | null;
+  verification_scope?: VerificationScope | null;
+  outcome?: ReceiptOutcome | null;
+  cases_run?: number | null;
+  cases_passed?: number | null;
+  runner_revision?: string | null;
+  source_sha256?: string | null;
+  display_candidate_sha256?: string | null;
+  candidate_sha256?: string | null;
+  runtime_scope?: "executable" | "sqlite_projection" | "structural_only";
 }
 
 export interface AuditRunEntry {
@@ -265,6 +328,7 @@ export interface RoiEstimateResponse {
 export interface GitHubPrCheckFileInput {
   filename: string;
   source_code: string;
+  baseline_source?: string | null;
   target_runtime?: string | null;
 }
 
@@ -291,6 +355,7 @@ export interface PrFileCheckResult {
   file_path: string;
   target_runtime: string;
   run_id: string;
+  receipt_id?: string | null;
   status: "VERIFIED_PARITY" | "PARITY_FAILED" | "CITATION_ERROR" | "ERROR";
   parity_verified: boolean;
   policy_passed: boolean;
@@ -304,6 +369,7 @@ export type CheckRunPublishStatus =
   | "published"
   | "skipped_no_token"
   | "skipped_missing_sha"
+  | "blocked_unverified"
   | "failed";
 
 export interface GitHubPrCheckSummary {

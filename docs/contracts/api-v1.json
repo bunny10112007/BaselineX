@@ -1,40 +1,4654 @@
 {
-  "contract_version": 1,
+  "components": {
+    "schemas": {
+      "AdvisoryVulnerability": {
+        "additionalProperties": false,
+        "properties": {
+          "advisory_id": {
+            "title": "Advisory Id",
+            "type": "string"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "cache_hit": {
+            "default": false,
+            "title": "Cache Hit",
+            "type": "boolean"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "string"
+          },
+          "ecosystem": {
+            "enum": [
+              "npm",
+              "PyPI",
+              "Packagist",
+              "Maven"
+            ],
+            "title": "Ecosystem",
+            "type": "string"
+          },
+          "fixed_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Version"
+          },
+          "package_name": {
+            "title": "Package Name",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "CRITICAL",
+              "HIGH",
+              "MODERATE",
+              "LOW"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source": {
+            "default": "osv_live",
+            "enum": [
+              "osv_live",
+              "sqlite_cache",
+              "offline_catalog"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "advisory_id",
+          "ecosystem",
+          "package_name",
+          "current_version",
+          "severity",
+          "summary"
+        ],
+        "title": "AdvisoryVulnerability",
+        "type": "object"
+      },
+      "ApplyPatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "modernized_code": {
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Modernized Code",
+            "type": "string"
+          },
+          "policy_evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyEvaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_path": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Target Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_path",
+          "modernized_code"
+        ],
+        "title": "ApplyPatchRequest",
+        "type": "object"
+      },
+      "ApplyPatchResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applied_path": {
+            "title": "Applied Path",
+            "type": "string"
+          },
+          "backup_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Path"
+          },
+          "bytes_written": {
+            "title": "Bytes Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applied_path",
+          "bytes_written"
+        ],
+        "title": "ApplyPatchResponse",
+        "type": "object"
+      },
+      "AuditMetricsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "avg_latency_ms": {
+            "minimum": 0.0,
+            "title": "Avg Latency Ms",
+            "type": "number"
+          },
+          "citation_accuracy_rate": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Citation Accuracy Rate",
+            "type": "number"
+          },
+          "gcp_configured": {
+            "title": "Gcp Configured",
+            "type": "boolean"
+          },
+          "parity_pass_rate": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Parity Pass Rate",
+            "type": "number"
+          },
+          "regressions_caught_and_healed": {
+            "minimum": 0.0,
+            "title": "Regressions Caught And Healed",
+            "type": "integer"
+          },
+          "storage_backend": {
+            "title": "Storage Backend",
+            "type": "string"
+          },
+          "total_runs": {
+            "minimum": 0.0,
+            "title": "Total Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_runs",
+          "parity_pass_rate",
+          "citation_accuracy_rate",
+          "regressions_caught_and_healed",
+          "avg_latency_ms",
+          "storage_backend",
+          "gcp_configured"
+        ],
+        "title": "AuditMetricsResponse",
+        "type": "object"
+      },
+      "AuditRunEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "default": "local_dev",
+            "title": "Actor",
+            "type": "string"
+          },
+          "attempts_used": {
+            "minimum": 1.0,
+            "title": "Attempts Used",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "gcp_sync_status": {
+            "title": "Gcp Sync Status",
+            "type": "string"
+          },
+          "gcs_diff_uri": {
+            "title": "Gcs Diff Uri",
+            "type": "string"
+          },
+          "org_id": {
+            "default": "org_default",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "parity_verified": {
+            "title": "Parity Verified",
+            "type": "boolean"
+          },
+          "rejected_citation_count": {
+            "minimum": 0.0,
+            "title": "Rejected Citation Count",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_runtime": {
+            "title": "Target Runtime",
+            "type": "string"
+          },
+          "unified_diff": {
+            "title": "Unified Diff",
+            "type": "string"
+          },
+          "valid_citation_count": {
+            "minimum": 0.0,
+            "title": "Valid Citation Count",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "default": "ws_default",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_path",
+          "target_runtime",
+          "status",
+          "parity_verified",
+          "attempts_used",
+          "valid_citation_count",
+          "rejected_citation_count",
+          "duration_ms",
+          "gcs_diff_uri",
+          "unified_diff",
+          "gcp_sync_status",
+          "created_at"
+        ],
+        "title": "AuditRunEntry",
+        "type": "object"
+      },
+      "AuditRunsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "gcp_configured": {
+            "title": "Gcp Configured",
+            "type": "boolean"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AuditRunEntry"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "storage_backend": {
+            "title": "Storage Backend",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runs",
+          "storage_backend",
+          "gcp_configured"
+        ],
+        "title": "AuditRunsResponse",
+        "type": "object"
+      },
+      "BatchFileItem": {
+        "additionalProperties": false,
+        "properties": {
+          "relative_path": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "source_code": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Source Code",
+            "type": "string"
+          },
+          "target_runtime": {
+            "default": "Python 3.12",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Target Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relative_path"
+        ],
+        "title": "BatchFileItem",
+        "type": "object"
+      },
+      "BatchStreamRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/BatchFileItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          },
+          "policy_yaml": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Yaml"
+          },
+          "repo_files": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Files"
+          },
+          "stop_on_failure": {
+            "default": true,
+            "title": "Stop On Failure",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "BatchStreamRequest",
+        "type": "object"
+      },
+      "BlastRadiusModule": {
+        "additionalProperties": false,
+        "properties": {
+          "blast_radius_score": {
+            "minimum": 0.0,
+            "title": "Blast Radius Score",
+            "type": "integer"
+          },
+          "fan_in": {
+            "minimum": 0.0,
+            "title": "Fan In",
+            "type": "integer"
+          },
+          "line_count": {
+            "minimum": 0.0,
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "risk_score": {
+            "minimum": 0.0,
+            "title": "Risk Score",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "relative_path",
+          "fan_in",
+          "risk_score",
+          "blast_radius_score",
+          "line_count"
+        ],
+        "title": "BlastRadiusModule",
+        "type": "object"
+      },
+      "Body_upload_repository_zip_api_modernize_upload_zip_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_repository_zip_api_modernize_upload_zip_post",
+        "type": "object"
+      },
+      "CodePatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/CodeSinkFix"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "original_content": {
+            "title": "Original Content",
+            "type": "string"
+          },
+          "parity_status": {
+            "default": "not_run",
+            "title": "Parity Status",
+            "type": "string"
+          },
+          "parity_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parity Verified"
+          },
+          "patched_content": {
+            "title": "Patched Content",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "unified_diff": {
+            "title": "Unified Diff",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path",
+          "language",
+          "original_content",
+          "patched_content",
+          "unified_diff"
+        ],
+        "title": "CodePatchResult",
+        "type": "object"
+      },
+      "CodeSinkFix": {
+        "additionalProperties": false,
+        "properties": {
+          "attack_class": {
+            "title": "Attack Class",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "line": {
+            "minimum": 1.0,
+            "title": "Line",
+            "type": "integer"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "CRITICAL",
+              "HIGH",
+              "MODERATE",
+              "LOW"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path",
+          "rule_id",
+          "attack_class",
+          "severity",
+          "line",
+          "description"
+        ],
+        "title": "CodeSinkFix",
+        "type": "object"
+      },
+      "ConnectGitHubRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "github_token": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Github Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "github_token"
+        ],
+        "title": "ConnectGitHubRequest",
+        "type": "object"
+      },
+      "CreateApiKeyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "CreateApiKeyRequest",
+        "type": "object"
+      },
+      "CreateGitHubPrRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base_branch": {
+            "default": "main",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Base Branch",
+            "type": "string"
+          },
+          "github_token": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Token"
+          },
+          "include_golden_test": {
+            "default": true,
+            "title": "Include Golden Test",
+            "type": "boolean"
+          },
+          "pr_title": {
+            "anyOf": [
+              {
+                "maxLength": 250,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Title"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Id"
+          },
+          "repo_full_name": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Repo Full Name",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/ModernizeRunResponse"
+          }
+        },
+        "required": [
+          "report",
+          "repo_full_name"
+        ],
+        "title": "CreateGitHubPrRequest",
+        "type": "object"
+      },
+      "DependencyEdge": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "DependencyEdge",
+        "type": "object"
+      },
+      "ExecutionTraceSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_1_divergence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceDivergence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseline_events": {
+            "items": {
+              "$ref": "#/components/schemas/TraceEvent"
+            },
+            "title": "Baseline Events",
+            "type": "array"
+          },
+          "first_divergence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceDivergence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modernized_events": {
+            "items": {
+              "$ref": "#/components/schemas/TraceEvent"
+            },
+            "title": "Modernized Events",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "ExecutionTraceSummary",
+        "type": "object"
+      },
+      "ExportPrMarkdownRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "receipt_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Id"
+          },
+          "report": {
+            "$ref": "#/components/schemas/ModernizeRunResponse"
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "title": "ExportPrMarkdownRequest",
+        "type": "object"
+      },
+      "FuzzMismatch": {
+        "additionalProperties": false,
+        "properties": {
+          "function_name": {
+            "title": "Function Name",
+            "type": "string"
+          },
+          "inputs_repr": {
+            "title": "Inputs Repr",
+            "type": "string"
+          },
+          "legacy_output": {
+            "title": "Legacy Output",
+            "type": "string"
+          },
+          "modernized_output": {
+            "title": "Modernized Output",
+            "type": "string"
+          }
+        },
+        "required": [
+          "function_name",
+          "inputs_repr",
+          "legacy_output",
+          "modernized_output"
+        ],
+        "title": "FuzzMismatch",
+        "type": "object"
+      },
+      "FuzzSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "fuzz_cases_passed": {
+            "minimum": 0.0,
+            "title": "Fuzz Cases Passed",
+            "type": "integer"
+          },
+          "fuzz_cases_run": {
+            "minimum": 0.0,
+            "title": "Fuzz Cases Run",
+            "type": "integer"
+          },
+          "fuzz_mismatches": {
+            "items": {
+              "$ref": "#/components/schemas/FuzzMismatch"
+            },
+            "title": "Fuzz Mismatches",
+            "type": "array"
+          },
+          "worker_failed": {
+            "default": false,
+            "title": "Worker Failed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fuzz_cases_run",
+          "fuzz_cases_passed"
+        ],
+        "title": "FuzzSummary",
+        "type": "object"
+      },
+      "GitHubAutoPatchPrRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base_branch": {
+            "default": "main",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Base Branch",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "repo": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Repo",
+            "type": "string"
+          },
+          "target_paths": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Paths"
+          },
+          "use_cache": {
+            "default": true,
+            "title": "Use Cache",
+            "type": "boolean"
+          },
+          "verify_parity": {
+            "default": true,
+            "title": "Verify Parity",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "title": "GitHubAutoPatchPrRequest",
+        "type": "object"
+      },
+      "GitHubAutoPatchPrResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "default": "local_dev",
+            "title": "Actor",
+            "type": "string"
+          },
+          "base_branch": {
+            "title": "Base Branch",
+            "type": "string"
+          },
+          "base_sha": {
+            "default": "",
+            "title": "Base Sha",
+            "type": "string"
+          },
+          "branch_name": {
+            "default": "",
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "code_fixes_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Code Fixes Count",
+            "type": "integer"
+          },
+          "combined_diff": {
+            "default": "",
+            "title": "Combined Diff",
+            "type": "string"
+          },
+          "dependencies_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Dependencies Count",
+            "type": "integer"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "failed_code_files": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Failed Code Files",
+            "type": "integer"
+          },
+          "org_id": {
+            "default": "org_default",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "patched_cve_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Patched Cve Count",
+            "type": "integer"
+          },
+          "patched_files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Patched Files",
+            "type": "object"
+          },
+          "pr_markdown": {
+            "default": "",
+            "title": "Pr Markdown",
+            "type": "string"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
+          "pr_url": {
+            "default": "",
+            "title": "Pr Url",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "scanned_files": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Scanned Files",
+            "type": "integer"
+          },
+          "severity_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Severity Counts",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "opened",
+              "dry_run",
+              "skipped_no_token",
+              "no_patches_needed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verified_code_files": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Verified Code Files",
+            "type": "integer"
+          },
+          "vulnerabilities_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Vulnerabilities Count",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "default": "ws_default",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "repo",
+          "base_branch"
+        ],
+        "title": "GitHubAutoPatchPrResponse",
+        "type": "object"
+      },
+      "GitHubConnectionStatus": {
+        "additionalProperties": false,
+        "description": "Public GitHub connection status; never exposes credentials.",
+        "properties": {
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          }
+        },
+        "required": [
+          "connected"
+        ],
+        "title": "GitHubConnectionStatus",
+        "type": "object"
+      },
+      "GitHubPrCheckSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "default": "local_dev",
+            "title": "Actor",
+            "type": "string"
+          },
+          "base_ref": {
+            "default": "",
+            "title": "Base Ref",
+            "type": "string"
+          },
+          "check_run_conclusion": {
+            "anyOf": [
+              {
+                "enum": [
+                  "success",
+                  "failure"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Run Conclusion"
+          },
+          "check_run_detail": {
+            "default": "",
+            "title": "Check Run Detail",
+            "type": "string"
+          },
+          "check_run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Run Id"
+          },
+          "check_run_status": {
+            "default": "skipped_no_token",
+            "enum": [
+              "published",
+              "skipped_no_token",
+              "skipped_missing_sha",
+              "blocked_unverified",
+              "failed"
+            ],
+            "title": "Check Run Status",
+            "type": "string"
+          },
+          "check_run_url": {
+            "default": "",
+            "title": "Check Run Url",
+            "type": "string"
+          },
+          "checked_files": {
+            "minimum": 0.0,
+            "title": "Checked Files",
+            "type": "integer"
+          },
+          "failed_count": {
+            "minimum": 0.0,
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "head_ref": {
+            "default": "",
+            "title": "Head Ref",
+            "type": "string"
+          },
+          "head_sha": {
+            "default": "",
+            "title": "Head Sha",
+            "type": "string"
+          },
+          "installation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Id"
+          },
+          "org_id": {
+            "default": "org_default",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "passed_count": {
+            "minimum": 0.0,
+            "title": "Passed Count",
+            "type": "integer"
+          },
+          "policy_violations": {
+            "items": {
+              "$ref": "#/components/schemas/PrPolicyViolationSummary"
+            },
+            "title": "Policy Violations",
+            "type": "array"
+          },
+          "pr_number": {
+            "minimum": 1.0,
+            "title": "Pr Number",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/PrFileCheckResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "skipped_files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Files",
+            "type": "array"
+          },
+          "status": {
+            "default": "PASSED",
+            "enum": [
+              "PASSED",
+              "FAILED",
+              "NO_SUPPORTED_FILES"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "workspace_id": {
+            "default": "ws_default",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "pr_number",
+          "checked_files",
+          "passed_count",
+          "failed_count"
+        ],
+        "title": "GitHubPrCheckSummary",
+        "type": "object"
+      },
+      "GitHubPrResult": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "pr_number": {
+            "minimum": 1.0,
+            "title": "Pr Number",
+            "type": "integer"
+          },
+          "pr_url": {
+            "title": "Pr Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pr_url",
+          "branch_name",
+          "pr_number"
+        ],
+        "title": "GitHubPrResult",
+        "type": "object"
+      },
+      "GitHubRepoAccessResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "authorized": {
+            "title": "Authorized",
+            "type": "boolean"
+          },
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "repo_full_name": {
+            "title": "Repo Full Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_full_name",
+          "authorized",
+          "login"
+        ],
+        "title": "GitHubRepoAccessResponse",
+        "type": "object"
+      },
+      "GitHubWebhookIgnoredResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "",
+            "title": "Action",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "ignored": {
+            "const": true,
+            "default": true,
+            "title": "Ignored",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event",
+          "detail"
+        ],
+        "title": "GitHubWebhookIgnoredResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImportGitHubRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "repo_url": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Repo Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_url"
+        ],
+        "title": "ImportGitHubRequest",
+        "type": "object"
+      },
+      "LineCitation": {
+        "additionalProperties": false,
+        "properties": {
+          "end_line": {
+            "minimum": 1.0,
+            "title": "End Line",
+            "type": "integer"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "finding": {
+            "title": "Finding",
+            "type": "string"
+          },
+          "start_line": {
+            "minimum": 1.0,
+            "title": "Start Line",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_path",
+          "start_line",
+          "end_line",
+          "finding"
+        ],
+        "title": "LineCitation",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "ManifestPatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "dependencies_scanned": {
+            "minimum": 0.0,
+            "title": "Dependencies Scanned",
+            "type": "integer"
+          },
+          "ecosystem": {
+            "enum": [
+              "npm",
+              "PyPI",
+              "Packagist",
+              "Maven"
+            ],
+            "title": "Ecosystem",
+            "type": "string"
+          },
+          "manifest_path": {
+            "title": "Manifest Path",
+            "type": "string"
+          },
+          "original_content": {
+            "title": "Original Content",
+            "type": "string"
+          },
+          "patched_content": {
+            "title": "Patched Content",
+            "type": "string"
+          },
+          "patched_count": {
+            "minimum": 0.0,
+            "title": "Patched Count",
+            "type": "integer"
+          },
+          "severity_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Severity Counts",
+            "type": "object"
+          },
+          "unified_diff": {
+            "title": "Unified Diff",
+            "type": "string"
+          },
+          "vulnerabilities": {
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryVulnerability"
+            },
+            "title": "Vulnerabilities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "manifest_path",
+          "ecosystem",
+          "dependencies_scanned",
+          "original_content",
+          "patched_content",
+          "unified_diff",
+          "patched_count"
+        ],
+        "title": "ManifestPatchResult",
+        "type": "object"
+      },
+      "ManualPrCheckRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base_ref": {
+            "default": "main",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Base Ref",
+            "type": "string"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ManualPrFileInput"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "github_token": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Token"
+          },
+          "head_ref": {
+            "default": "feature",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Head Ref",
+            "type": "string"
+          },
+          "head_sha": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
+          "installation_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Id"
+          },
+          "policy_yaml": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Yaml"
+          },
+          "pr_number": {
+            "minimum": 1.0,
+            "title": "Pr Number",
+            "type": "integer"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Id"
+          },
+          "repo_full_name": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Repo Full Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_full_name",
+          "pr_number"
+        ],
+        "title": "ManualPrCheckRequest",
+        "type": "object"
+      },
+      "ManualPrFileInput": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_source": {
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Source"
+          },
+          "filename": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "source_code": {
+            "maxLength": 50000,
+            "title": "Source Code",
+            "type": "string"
+          },
+          "target_runtime": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Runtime"
+          }
+        },
+        "required": [
+          "filename",
+          "source_code"
+        ],
+        "title": "ManualPrFileInput",
+        "type": "object"
+      },
+      "ModernizeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_public_compiler": {
+            "default": false,
+            "title": "Allow Public Compiler",
+            "type": "boolean"
+          },
+          "file_path": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "File Path",
+            "type": "string"
+          },
+          "legacy_code": {
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Legacy Code",
+            "type": "string"
+          },
+          "policy_yaml": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Yaml"
+          },
+          "repo_files": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Files"
+          },
+          "target_runtime": {
+            "default": "Python 3.12",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Target Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path",
+          "legacy_code"
+        ],
+        "title": "ModernizeRequest",
+        "type": "object"
+      },
+      "ModernizeRunResponse": {
+        "additionalProperties": false,
+        "description": "Backwards-compatible ModernizationReport extended with server-issued receipt_id and evidence fields.",
+        "properties": {
+          "actor": {
+            "default": "local_dev",
+            "title": "Actor",
+            "type": "string"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/ParityAttempt"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "base_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Commit Sha"
+          },
+          "baseline_snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Snapshot Sha256"
+          },
+          "candidate_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Sha256"
+          },
+          "candidate_snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Snapshot Sha256"
+          },
+          "cases_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cases Passed"
+          },
+          "cases_run": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cases Run"
+          },
+          "characterization_tests": {
+            "title": "Characterization Tests",
+            "type": "string"
+          },
+          "display_candidate_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Candidate Sha256"
+          },
+          "duration_ms": {
+            "default": 0.0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "execution_trace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionTraceSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "gcp_sync_status": {
+            "title": "Gcp Sync Status",
+            "type": "string"
+          },
+          "golden_test_code": {
+            "default": "",
+            "title": "Golden Test Code",
+            "type": "string"
+          },
+          "golden_test_filename": {
+            "default": "",
+            "title": "Golden Test Filename",
+            "type": "string"
+          },
+          "migration_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Migration Notes",
+            "type": "array"
+          },
+          "modernized_code": {
+            "title": "Modernized Code",
+            "type": "string"
+          },
+          "module_summary": {
+            "title": "Module Summary",
+            "type": "string"
+          },
+          "org_id": {
+            "default": "org_default",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "insufficient",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "parity": {
+            "$ref": "#/components/schemas/ParityCheckResult"
+          },
+          "policy_evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyEvaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy_passed": {
+            "default": true,
+            "title": "Policy Passed",
+            "type": "boolean"
+          },
+          "quality_scorecard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityScorecard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Id"
+          },
+          "rejected_citations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rejected Citations",
+            "type": "array"
+          },
+          "repo_full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Full Name"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "runner_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runner Revision"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "secrets_redacted_count": {
+            "default": 0,
+            "title": "Secrets Redacted Count",
+            "type": "integer"
+          },
+          "security_findings": {
+            "items": {
+              "$ref": "#/components/schemas/SecurityFinding"
+            },
+            "title": "Security Findings",
+            "type": "array"
+          },
+          "source_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sha256"
+          },
+          "status": {
+            "enum": [
+              "VERIFIED_PARITY",
+              "PARITY_FAILED",
+              "CITATION_ERROR"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_runtime": {
+            "title": "Target Runtime",
+            "type": "string"
+          },
+          "tests_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tests Sha256"
+          },
+          "unified_diff": {
+            "title": "Unified Diff",
+            "type": "string"
+          },
+          "valid_citations": {
+            "items": {
+              "$ref": "#/components/schemas/LineCitation"
+            },
+            "title": "Valid Citations",
+            "type": "array"
+          },
+          "verification_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "independent_callable_cases",
+                  "stdout_only",
+                  "sqlite_projection",
+                  "structural_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Scope"
+          },
+          "workspace_id": {
+            "default": "ws_default",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_path",
+          "target_runtime",
+          "module_summary",
+          "valid_citations",
+          "rejected_citations",
+          "unified_diff",
+          "modernized_code",
+          "characterization_tests",
+          "migration_notes",
+          "parity",
+          "gcp_sync_status",
+          "status"
+        ],
+        "title": "ModernizeRunResponse",
+        "type": "object"
+      },
+      "ParityAttempt": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_number": {
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Attempt Number",
+            "type": "integer"
+          },
+          "parity_verified": {
+            "title": "Parity Verified",
+            "type": "boolean"
+          },
+          "pytest_output": {
+            "title": "Pytest Output",
+            "type": "string"
+          },
+          "self_heal_reason": {
+            "title": "Self Heal Reason",
+            "type": "string"
+          },
+          "stdout_diff": {
+            "title": "Stdout Diff",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_number",
+          "parity_verified",
+          "stdout_diff",
+          "pytest_output",
+          "self_heal_reason"
+        ],
+        "title": "ParityAttempt",
+        "type": "object"
+      },
+      "ParityCheckResult": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_duration_ms": {
+            "default": 0.0,
+            "title": "Baseline Duration Ms",
+            "type": "number"
+          },
+          "baseline_exit_code": {
+            "title": "Baseline Exit Code",
+            "type": "integer"
+          },
+          "baseline_peak_kb": {
+            "default": 0,
+            "title": "Baseline Peak Kb",
+            "type": "integer"
+          },
+          "baseline_stdout": {
+            "title": "Baseline Stdout",
+            "type": "string"
+          },
+          "fuzz_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FuzzSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modernized_duration_ms": {
+            "default": 0.0,
+            "title": "Modernized Duration Ms",
+            "type": "number"
+          },
+          "modernized_exit_code": {
+            "title": "Modernized Exit Code",
+            "type": "integer"
+          },
+          "modernized_peak_kb": {
+            "default": 0,
+            "title": "Modernized Peak Kb",
+            "type": "integer"
+          },
+          "modernized_stdout": {
+            "title": "Modernized Stdout",
+            "type": "string"
+          },
+          "parity_verified": {
+            "title": "Parity Verified",
+            "type": "boolean"
+          },
+          "runner_backend": {
+            "enum": [
+              "local_sandbox",
+              "gcp_cloud_build",
+              "local_isolated_subprocess",
+              "remote_isolated_runner",
+              "onlinecompiler_public_python"
+            ],
+            "title": "Runner Backend",
+            "type": "string"
+          },
+          "runner_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runner Revision"
+          },
+          "stdout_exact_match": {
+            "title": "Stdout Exact Match",
+            "type": "boolean"
+          },
+          "test_output": {
+            "default": "",
+            "title": "Test Output",
+            "type": "string"
+          },
+          "tests_passed": {
+            "title": "Tests Passed",
+            "type": "boolean"
+          },
+          "verification_scope": {
+            "default": "executable",
+            "enum": [
+              "executable",
+              "sqlite_projection",
+              "structural_only"
+            ],
+            "title": "Verification Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseline_exit_code",
+          "modernized_exit_code",
+          "baseline_stdout",
+          "modernized_stdout",
+          "stdout_exact_match",
+          "tests_passed",
+          "parity_verified",
+          "runner_backend"
+        ],
+        "title": "ParityCheckResult",
+        "type": "object"
+      },
+      "PolicyConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "block_high_severity_sinks": {
+            "default": true,
+            "title": "Block High Severity Sinks",
+            "type": "boolean"
+          },
+          "max_complexity_increase_pct": {
+            "default": 0.0,
+            "maximum": 10000.0,
+            "minimum": -100.0,
+            "title": "Max Complexity Increase Pct",
+            "type": "number"
+          },
+          "min_maintainability_score": {
+            "default": 65.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Min Maintainability Score",
+            "type": "number"
+          },
+          "min_type_coverage_pct": {
+            "default": 50.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Min Type Coverage Pct",
+            "type": "number"
+          },
+          "require_zero_leaked_secrets": {
+            "default": true,
+            "title": "Require Zero Leaked Secrets",
+            "type": "boolean"
+          }
+        },
+        "title": "PolicyConfig",
+        "type": "object"
+      },
+      "PolicyEvaluation": {
+        "additionalProperties": false,
+        "properties": {
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/PolicyConfig"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyViolation"
+            },
+            "title": "Violations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "passed",
+          "policy"
+        ],
+        "title": "PolicyEvaluation",
+        "type": "object"
+      },
+      "PolicyViolation": {
+        "additionalProperties": false,
+        "properties": {
+          "actual": {
+            "default": "",
+            "title": "Actual",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "severity": {
+            "default": "BLOCKING",
+            "enum": [
+              "BLOCKING",
+              "WARNING"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "threshold": {
+            "default": "",
+            "title": "Threshold",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "message"
+        ],
+        "title": "PolicyViolation",
+        "type": "object"
+      },
+      "PrFileCheckResult": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "gcp_sync_status": {
+            "default": "skipped",
+            "title": "Gcp Sync Status",
+            "type": "string"
+          },
+          "parity_verified": {
+            "title": "Parity Verified",
+            "type": "boolean"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "policy_passed": {
+            "title": "Policy Passed",
+            "type": "boolean"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Id"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "VERIFIED_PARITY",
+              "PARITY_FAILED",
+              "CITATION_ERROR",
+              "ERROR"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_runtime": {
+            "title": "Target Runtime",
+            "type": "string"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyViolation"
+            },
+            "title": "Violations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file_path",
+          "target_runtime",
+          "run_id",
+          "status",
+          "parity_verified",
+          "policy_passed",
+          "passed"
+        ],
+        "title": "PrFileCheckResult",
+        "type": "object"
+      },
+      "PrMarkdownExport": {
+        "additionalProperties": false,
+        "properties": {
+          "golden_test_code": {
+            "default": "",
+            "title": "Golden Test Code",
+            "type": "string"
+          },
+          "golden_test_filename": {
+            "default": "",
+            "title": "Golden Test Filename",
+            "type": "string"
+          },
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "patch": {
+            "title": "Patch",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "markdown",
+          "patch"
+        ],
+        "title": "PrMarkdownExport",
+        "type": "object"
+      },
+      "PrPolicyViolationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "actual": {
+            "default": "",
+            "title": "Actual",
+            "type": "string"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "severity": {
+            "default": "BLOCKING",
+            "enum": [
+              "BLOCKING",
+              "WARNING"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "threshold": {
+            "default": "",
+            "title": "Threshold",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path",
+          "rule",
+          "message"
+        ],
+        "title": "PrPolicyViolationSummary",
+        "type": "object"
+      },
+      "QualityScorecard": {
+        "additionalProperties": false,
+        "properties": {
+          "after_complexity": {
+            "minimum": 1.0,
+            "title": "After Complexity",
+            "type": "integer"
+          },
+          "after_maintainability": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "After Maintainability",
+            "type": "number"
+          },
+          "after_type_coverage_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "After Type Coverage Pct",
+            "type": "number"
+          },
+          "before_complexity": {
+            "minimum": 1.0,
+            "title": "Before Complexity",
+            "type": "integer"
+          },
+          "before_maintainability": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Before Maintainability",
+            "type": "number"
+          },
+          "before_type_coverage_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Before Type Coverage Pct",
+            "type": "number"
+          },
+          "complexity_delta_pct": {
+            "title": "Complexity Delta Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "before_complexity",
+          "after_complexity",
+          "complexity_delta_pct",
+          "before_type_coverage_pct",
+          "after_type_coverage_pct",
+          "before_maintainability",
+          "after_maintainability"
+        ],
+        "title": "QualityScorecard",
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "org_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Name"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "workspace_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Name"
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "full_name"
+        ],
+        "title": "RegisterRequest",
+        "type": "object"
+      },
+      "RepoFileEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dependencies",
+            "type": "array"
+          },
+          "imports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Imports",
+            "type": "array"
+          },
+          "language": {
+            "enum": [
+              "python",
+              "javascript",
+              "java",
+              "csharp"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "line_count": {
+            "minimum": 0.0,
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "modernization_order": {
+            "minimum": 1.0,
+            "title": "Modernization Order",
+            "type": "integer"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "risk_findings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Risk Findings",
+            "type": "array"
+          },
+          "risk_score": {
+            "minimum": 0.0,
+            "title": "Risk Score",
+            "type": "integer"
+          },
+          "source_code": {
+            "title": "Source Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relative_path",
+          "language",
+          "line_count",
+          "imports",
+          "dependencies",
+          "risk_score",
+          "risk_findings",
+          "modernization_order",
+          "source_code"
+        ],
+        "title": "RepoFileEntry",
+        "type": "object"
+      },
+      "RepoScanResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "dependency_edges": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyEdge"
+            },
+            "title": "Dependency Edges",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RepoFileEntry"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "repo_id": {
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "skipped_files": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Skipped Files",
+            "type": "integer"
+          },
+          "total_files": {
+            "minimum": 0.0,
+            "title": "Total Files",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repo_id",
+          "total_files",
+          "files",
+          "dependency_edges"
+        ],
+        "title": "RepoScanResponse",
+        "type": "object"
+      },
+      "RoiEstimateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "hourly_rate_usd": {
+            "default": 95.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 2000.0,
+            "title": "Hourly Rate Usd",
+            "type": "number"
+          },
+          "repo_scan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoScanResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "RoiEstimateRequest",
+        "type": "object"
+      },
+      "RoiEstimateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "estimated_engineering_cost_saved_usd": {
+            "minimum": 0.0,
+            "title": "Estimated Engineering Cost Saved Usd",
+            "type": "number"
+          },
+          "estimated_manual_hours_saved": {
+            "minimum": 0.0,
+            "title": "Estimated Manual Hours Saved",
+            "type": "number"
+          },
+          "hourly_rate_usd": {
+            "exclusiveMinimum": 0.0,
+            "title": "Hourly Rate Usd",
+            "type": "number"
+          },
+          "projected_compute_delta_pct": {
+            "title": "Projected Compute Delta Pct",
+            "type": "number"
+          },
+          "source": {
+            "enum": [
+              "repo_scan",
+              "audit_history",
+              "combined"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "telemetry_runs_sampled": {
+            "minimum": 0.0,
+            "title": "Telemetry Runs Sampled",
+            "type": "integer"
+          },
+          "top_blast_radius_modules": {
+            "items": {
+              "$ref": "#/components/schemas/BlastRadiusModule"
+            },
+            "title": "Top Blast Radius Modules",
+            "type": "array"
+          },
+          "total_files_analyzed": {
+            "minimum": 0.0,
+            "title": "Total Files Analyzed",
+            "type": "integer"
+          },
+          "total_loc_analyzed": {
+            "minimum": 0.0,
+            "title": "Total Loc Analyzed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estimated_manual_hours_saved",
+          "estimated_engineering_cost_saved_usd",
+          "hourly_rate_usd",
+          "projected_compute_delta_pct",
+          "total_files_analyzed",
+          "total_loc_analyzed",
+          "telemetry_runs_sampled",
+          "source"
+        ],
+        "title": "RoiEstimateResponse",
+        "type": "object"
+      },
+      "SecurityAutoPatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "maxLength": 100000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SecurityFileInput"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "use_cache": {
+            "default": true,
+            "title": "Use Cache",
+            "type": "boolean"
+          },
+          "use_llm": {
+            "default": false,
+            "title": "Use Llm",
+            "type": "boolean"
+          },
+          "verify_parity": {
+            "default": true,
+            "title": "Verify Parity",
+            "type": "boolean"
+          }
+        },
+        "title": "SecurityAutoPatchRequest",
+        "type": "object"
+      },
+      "SecurityAutoPatchResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "default": "local_dev",
+            "title": "Actor",
+            "type": "string"
+          },
+          "cache_hits": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
+          "code_fixes_count": {
+            "minimum": 0.0,
+            "title": "Code Fixes Count",
+            "type": "integer"
+          },
+          "code_results": {
+            "items": {
+              "$ref": "#/components/schemas/CodePatchResult"
+            },
+            "title": "Code Results",
+            "type": "array"
+          },
+          "combined_diff": {
+            "default": "",
+            "title": "Combined Diff",
+            "type": "string"
+          },
+          "dependencies_count": {
+            "minimum": 0.0,
+            "title": "Dependencies Count",
+            "type": "integer"
+          },
+          "failed_code_files": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Failed Code Files",
+            "type": "integer"
+          },
+          "manifest_results": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestPatchResult"
+            },
+            "title": "Manifest Results",
+            "type": "array"
+          },
+          "offline_fallback": {
+            "default": false,
+            "title": "Offline Fallback",
+            "type": "boolean"
+          },
+          "org_id": {
+            "default": "org_default",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "patched_dependencies_count": {
+            "minimum": 0.0,
+            "title": "Patched Dependencies Count",
+            "type": "integer"
+          },
+          "patched_files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Patched Files",
+            "type": "object"
+          },
+          "scanned_files": {
+            "minimum": 0.0,
+            "title": "Scanned Files",
+            "type": "integer"
+          },
+          "severity_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Severity Counts",
+            "type": "object"
+          },
+          "verified_code_files": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Verified Code Files",
+            "type": "integer"
+          },
+          "vulnerabilities_count": {
+            "minimum": 0.0,
+            "title": "Vulnerabilities Count",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "default": "ws_default",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scanned_files",
+          "dependencies_count",
+          "vulnerabilities_count",
+          "patched_dependencies_count",
+          "code_fixes_count"
+        ],
+        "title": "SecurityAutoPatchResponse",
+        "type": "object"
+      },
+      "SecurityFileInput": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "content"
+        ],
+        "title": "SecurityFileInput",
+        "type": "object"
+      },
+      "SecurityFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "secret_redacted",
+              "dangerous_sink"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "line": {
+            "minimum": 1.0,
+            "title": "Line",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "HIGH",
+              "MEDIUM"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "severity",
+          "line",
+          "file_path",
+          "rule_id",
+          "message"
+        ],
+        "title": "SecurityFinding",
+        "type": "object"
+      },
+      "SecurityScanResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "default": "local_dev",
+            "title": "Actor",
+            "type": "string"
+          },
+          "cache_hits": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
+          "code_results": {
+            "items": {
+              "$ref": "#/components/schemas/CodePatchResult"
+            },
+            "title": "Code Results",
+            "type": "array"
+          },
+          "code_sinks_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Code Sinks Count",
+            "type": "integer"
+          },
+          "combined_diff": {
+            "default": "",
+            "title": "Combined Diff",
+            "type": "string"
+          },
+          "dependencies_count": {
+            "minimum": 0.0,
+            "title": "Dependencies Count",
+            "type": "integer"
+          },
+          "manifest_results": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestPatchResult"
+            },
+            "title": "Manifest Results",
+            "type": "array"
+          },
+          "offline_fallback": {
+            "default": false,
+            "title": "Offline Fallback",
+            "type": "boolean"
+          },
+          "org_id": {
+            "default": "org_default",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "scanned_files": {
+            "minimum": 0.0,
+            "title": "Scanned Files",
+            "type": "integer"
+          },
+          "severity_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Severity Counts",
+            "type": "object"
+          },
+          "vulnerabilities_count": {
+            "minimum": 0.0,
+            "title": "Vulnerabilities Count",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "default": "ws_default",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scanned_files",
+          "dependencies_count",
+          "vulnerabilities_count"
+        ],
+        "title": "SecurityScanResponse",
+        "type": "object"
+      },
+      "ShadowMismatchRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "default": "local_dev",
+            "title": "Actor",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "function_name": {
+            "title": "Function Name",
+            "type": "string"
+          },
+          "gcp_sync_status": {
+            "title": "Gcp Sync Status",
+            "type": "string"
+          },
+          "inputs_repr": {
+            "title": "Inputs Repr",
+            "type": "string"
+          },
+          "legacy_output": {
+            "title": "Legacy Output",
+            "type": "string"
+          },
+          "mismatch_id": {
+            "title": "Mismatch Id",
+            "type": "string"
+          },
+          "modernized_output": {
+            "title": "Modernized Output",
+            "type": "string"
+          },
+          "org_id": {
+            "default": "org_default",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "storage_backend": {
+            "default": "local_sqlite_fallback",
+            "title": "Storage Backend",
+            "type": "string"
+          },
+          "workspace_id": {
+            "default": "ws_default",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mismatch_id",
+          "file_path",
+          "function_name",
+          "inputs_repr",
+          "legacy_output",
+          "modernized_output",
+          "error",
+          "gcp_sync_status",
+          "created_at"
+        ],
+        "title": "ShadowMismatchRecord",
+        "type": "object"
+      },
+      "ShadowMismatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Error",
+            "type": "string"
+          },
+          "file_path": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "File Path",
+            "type": "string"
+          },
+          "function_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Function Name",
+            "type": "string"
+          },
+          "inputs_repr": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Inputs Repr",
+            "type": "string"
+          },
+          "legacy_output": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Legacy Output",
+            "type": "string"
+          },
+          "modernized_output": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Modernized Output",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path",
+          "function_name"
+        ],
+        "title": "ShadowMismatchRequest",
+        "type": "object"
+      },
+      "ShadowMismatchesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "gcp_configured": {
+            "title": "Gcp Configured",
+            "type": "boolean"
+          },
+          "mismatches": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowMismatchRecord"
+            },
+            "title": "Mismatches",
+            "type": "array"
+          },
+          "storage_backend": {
+            "title": "Storage Backend",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mismatches",
+          "storage_backend",
+          "gcp_configured"
+        ],
+        "title": "ShadowMismatchesResponse",
+        "type": "object"
+      },
+      "ShadowWrapperBundle": {
+        "additionalProperties": false,
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "python",
+              "javascript"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "wrapper_code": {
+            "title": "Wrapper Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "wrapper_code",
+          "language"
+        ],
+        "title": "ShadowWrapperBundle",
+        "type": "object"
+      },
+      "ShadowWrapperRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "file_path": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "File Path",
+            "type": "string"
+          },
+          "legacy_code": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Legacy Code",
+            "type": "string"
+          },
+          "modernized_code": {
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Modernized Code",
+            "type": "string"
+          },
+          "target_runtime": {
+            "default": "Python 3.12",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Target Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path",
+          "modernized_code"
+        ],
+        "title": "ShadowWrapperRequest",
+        "type": "object"
+      },
+      "TerminalExecRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "cwd": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cwd"
+          },
+          "session_id": {
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "command"
+        ],
+        "title": "TerminalExecRequest",
+        "type": "object"
+      },
+      "TerminalExecResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "default": false,
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "cwd": {
+            "title": "Cwd",
+            "type": "string"
+          },
+          "exit_code": {
+            "title": "Exit Code",
+            "type": "integer"
+          },
+          "filter_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Reason"
+          },
+          "stderr": {
+            "title": "Stderr",
+            "type": "string"
+          },
+          "stdout": {
+            "title": "Stdout",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "cwd",
+          "stdout",
+          "stderr",
+          "exit_code"
+        ],
+        "title": "TerminalExecResponse",
+        "type": "object"
+      },
+      "TraceDivergence": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_line": {
+            "minimum": 0.0,
+            "title": "Baseline Line",
+            "type": "integer"
+          },
+          "baseline_locals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Baseline Locals",
+            "type": "object"
+          },
+          "function_name": {
+            "title": "Function Name",
+            "type": "string"
+          },
+          "modernized_line": {
+            "minimum": 0.0,
+            "title": "Modernized Line",
+            "type": "integer"
+          },
+          "modernized_locals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Modernized Locals",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "step_index": {
+            "minimum": 0.0,
+            "title": "Step Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step_index",
+          "function_name",
+          "baseline_line",
+          "modernized_line",
+          "reason"
+        ],
+        "title": "TraceDivergence",
+        "type": "object"
+      },
+      "TraceEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "event_type": {
+            "enum": [
+              "call",
+              "line",
+              "return",
+              "exception"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "function_name": {
+            "title": "Function Name",
+            "type": "string"
+          },
+          "line_no": {
+            "minimum": 1.0,
+            "title": "Line No",
+            "type": "integer"
+          },
+          "locals_snapshot": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Locals Snapshot",
+            "type": "object"
+          }
+        },
+        "required": [
+          "line_no",
+          "function_name",
+          "event_type"
+        ],
+        "title": "TraceEvent",
+        "type": "object"
+      },
+      "UsageSummaryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "monthly_module_quota": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Module Quota"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "parity_runs": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Parity Runs",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "pr_checks": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Pr Checks",
+            "type": "integer"
+          },
+          "quota_exceeded": {
+            "default": false,
+            "title": "Quota Exceeded",
+            "type": "boolean"
+          },
+          "remaining_modules": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Modules"
+          },
+          "unlimited": {
+            "default": true,
+            "title": "Unlimited",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "default": "",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "verified_modules": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Verified Modules",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceUsageEntry"
+            },
+            "title": "Workspaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "org_id",
+          "period"
+        ],
+        "title": "UsageSummaryResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VerificationReceipt": {
+        "additionalProperties": false,
+        "description": "Immutable server-issued verification receipt matching TEAM_CONTRACTS Section 4.",
+        "properties": {
+          "base_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Commit Sha"
+          },
+          "baseline_snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Snapshot Sha256"
+          },
+          "candidate_sha256": {
+            "title": "Candidate Sha256",
+            "type": "string"
+          },
+          "candidate_snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Snapshot Sha256"
+          },
+          "cases_passed": {
+            "minimum": 0.0,
+            "title": "Cases Passed",
+            "type": "integer"
+          },
+          "cases_run": {
+            "minimum": 0.0,
+            "title": "Cases Run",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_candidate_sha256": {
+            "title": "Display Candidate Sha256",
+            "type": "string"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "fail",
+              "insufficient",
+              "unavailable"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "policy_passed": {
+            "title": "Policy Passed",
+            "type": "boolean"
+          },
+          "receipt_id": {
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "repo_full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Full Name"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "runner_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runner Revision"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "tests_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tests Sha256"
+          },
+          "verification_scope": {
+            "enum": [
+              "independent_callable_cases",
+              "stdout_only",
+              "sqlite_projection",
+              "structural_only"
+            ],
+            "title": "Verification Scope",
+            "type": "string"
+          },
+          "workspace_id": {
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "run_id",
+          "org_id",
+          "workspace_id",
+          "file_path",
+          "source_sha256",
+          "display_candidate_sha256",
+          "candidate_sha256",
+          "runtime",
+          "verification_scope",
+          "outcome",
+          "cases_run",
+          "cases_passed",
+          "policy_passed",
+          "created_at"
+        ],
+        "title": "VerificationReceipt",
+        "type": "object"
+      },
+      "VerifyLoginRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "title": "VerifyLoginRequest",
+        "type": "object"
+      },
+      "WorkspaceUsageEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "parity_runs": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Parity Runs",
+            "type": "integer"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "pr_checks": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Pr Checks",
+            "type": "integer"
+          },
+          "updated_at": {
+            "default": "",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "verified_modules": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Verified Modules",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "workspace_id",
+          "period"
+        ],
+        "title": "WorkspaceUsageEntry",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "BaseLineX API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
   "paths": {
-    "/api/github/connection": {
-      "delete": {
+    "/api/audit/metrics": {
+      "get": {
+        "operationId": "get_audit_metrics_api_audit_metrics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitHubConnectionResponse"
+                  "$ref": "#/components/schemas/AuditMetricsResponse"
                 }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Audit Metrics",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/audit/roi-estimate": {
+      "post": {
+        "operationId": "estimate_migration_roi_api_audit_roi_estimate_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hourly_rate_usd",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 2000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Hourly Rate Usd"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RepoScanResponse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RoiEstimateRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
               }
             }
           }
         },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoiEstimateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estimate Migration Roi",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/audit/runs": {
+      "get": {
+        "operationId": "list_audit_runs_api_audit_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditRunsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Audit Runs",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/audit/shadow-mismatch": {
+      "post": {
+        "operationId": "log_shadow_mismatch_api_audit_shadow_mismatch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShadowMismatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowMismatchRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Log Shadow Mismatch",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/audit/shadow-mismatches": {
+      "get": {
+        "operationId": "list_shadow_mismatches_api_audit_shadow_mismatches_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowMismatchesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Shadow Mismatches",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/auth/api-keys": {
+      "get": {
+        "description": "List non-secret metadata for API keys belonging to the caller's tenant.",
+        "operationId": "list_api_keys_api_auth_api_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Api Keys Api Auth Api Keys Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Api Keys",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "description": "Generate a tenant-scoped blx_live_ API key and return the raw secret once.",
+        "operationId": "create_api_key_api_auth_api_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Api Key Api Auth Api Keys Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Api Key",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/api-keys/{key_id}": {
+      "delete": {
+        "description": "Revoke a tenant-scoped API key owned by the caller's org/workspace.",
+        "operationId": "revoke_api_key_api_auth_api_keys__key_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Api Key Api Auth Api Keys  Key Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Api Key",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "description": "Verify email/password credentials and issue a new verified session.",
+        "operationId": "login_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Login Api Auth Login Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "description": "Revoke any presented session token and clear the session cookie.",
+        "operationId": "logout_api_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Logout Api Auth Logout Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "description": "Return current session authentication & login-gate state cleanly.",
+        "operationId": "get_me_api_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Me Api Auth Me Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/oauth/{provider}/callback": {
+      "get": {
+        "description": "Handle OAuth2 callback, verify CSRF state, link/provision user, and set session.",
+        "operationId": "oauth_callback_api_auth_oauth__provider__callback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Oauth Callback",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/oauth/{provider}/start": {
+      "get": {
+        "description": "Initiate OAuth2 Authorization Code redirect for Google or GitHub.",
+        "operationId": "oauth_start_api_auth_oauth__provider__start_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Oauth Start",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "description": "Create a user account and tenant workspace, issuing an HttpOnly session cookie.",
+        "operationId": "register_api_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Register Api Auth Register Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/verify-login": {
+      "post": {
+        "description": "Explicit step-up confirmation or credential verification for active sessions.",
+        "operationId": "verify_login_api_auth_verify_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Verify Login Api Auth Verify Login Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/github/connection": {
+      "delete": {
+        "description": "Disconnect the authenticated user's GitHub token.",
+        "operationId": "disconnect_github_account_api_github_connection_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubConnectionStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disconnect Github Account",
         "tags": [
           "github"
         ]
       },
       "get": {
+        "description": "Return strict {connected, login} status for the authenticated user session.",
+        "operationId": "get_github_connection_api_github_connection_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitHubConnectionResponse"
+                  "$ref": "#/components/schemas/GitHubConnectionStatus"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           }
         },
+        "summary": "Get Github Connection",
         "tags": [
           "github"
         ]
       },
       "post": {
+        "description": "Verify and store an encrypted GitHub token for the authenticated session user.",
+        "operationId": "connect_github_account_api_github_connection_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -50,10 +4664,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitHubConnectionResponse"
+                  "$ref": "#/components/schemas/GitHubConnectionStatus"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -62,9 +4677,11 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Connect Github Account",
         "tags": [
           "github"
         ]
@@ -72,6 +4689,8 @@
     },
     "/api/github/pr-check": {
       "post": {
+        "description": "Manual/CI trigger to verify changed PR files against parity and .baselinex.yml policy.",
+        "operationId": "trigger_manual_pr_check_api_github_pr_check_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -90,7 +4709,8 @@
                   "$ref": "#/components/schemas/GitHubPrCheckSummary"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -99,26 +4719,47 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Trigger Manual Pr Check",
         "tags": [
           "github"
         ]
       }
     },
-    "/api/github/repositories": {
+    "/api/github/repos/{owner}/{repo}/access": {
       "get": {
+        "description": "Recheck repository access using the authenticated user's connected GitHub token.",
+        "operationId": "check_github_repo_access_api_github_repos__owner___repo__access_get",
         "parameters": [
           {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "title": "Owner",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "title": "Repo",
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
-            "name": "page",
+            "name": "require_push",
             "required": false,
             "schema": {
-              "default": 1,
-              "maximum": 100,
-              "minimum": 1,
-              "type": "integer"
+              "default": false,
+              "title": "Require Push",
+              "type": "boolean"
             }
           }
         ],
@@ -127,10 +4768,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitHubRepositoriesResponse"
+                  "$ref": "#/components/schemas/GitHubRepoAccessResponse"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -139,16 +4781,155 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Check Github Repo Access",
         "tags": [
           "github"
         ]
       }
     },
+    "/api/github/webhook": {
+      "post": {
+        "description": "Verify GitHub X-Hub-Signature-256 and evaluate opened/synchronized PRs.",
+        "operationId": "handle_github_webhook_api_github_webhook_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GitHubPrCheckSummary"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GitHubWebhookIgnoredResponse"
+                    }
+                  ],
+                  "title": "Response Handle Github Webhook Api Github Webhook Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Handle Github Webhook",
+        "tags": [
+          "github"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Health Api Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/modernize/apply": {
+      "post": {
+        "operationId": "apply_modernized_patch_api_modernize_apply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyPatchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Modernized Patch",
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
     "/api/modernize/batch-stream": {
       "post": {
+        "description": "Modernize repository files sequentially in topological order and stream SSE progress.",
+        "operationId": "stream_batch_modernization_api_modernize_batch_stream_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -165,7 +4946,8 @@
               "application/json": {
                 "schema": {}
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -174,9 +4956,11 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Stream Batch Modernization",
         "tags": [
           "modernize"
         ]
@@ -184,6 +4968,7 @@
     },
     "/api/modernize/create-github-pr": {
       "post": {
+        "operationId": "create_live_github_pr_api_modernize_create_github_pr_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -202,7 +4987,8 @@
                   "$ref": "#/components/schemas/GitHubPrResult"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -211,9 +4997,11 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Create Live Github Pr",
         "tags": [
           "modernize"
         ]
@@ -221,6 +5009,7 @@
     },
     "/api/modernize/export-pr-markdown": {
       "post": {
+        "operationId": "export_pr_markdown_api_modernize_export_pr_markdown_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -239,7 +5028,8 @@
                   "$ref": "#/components/schemas/PrMarkdownExport"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -248,9 +5038,144 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Export Pr Markdown",
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/import-github": {
+      "post": {
+        "operationId": "import_public_github_repository_api_modernize_import_github_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportGitHubRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoScanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Public Github Repository",
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/policy-default": {
+      "get": {
+        "operationId": "get_default_policy_yaml_api_modernize_policy_default_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Get Default Policy Yaml Api Modernize Policy Default Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Default Policy Yaml",
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/readiness": {
+      "get": {
+        "description": "Return non-secret active AI key mode and runner readiness state.",
+        "operationId": "get_modernize_readiness_api_modernize_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Modernize Readiness Api Modernize Readiness Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Modernize Readiness",
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/receipts/{receipt_id}": {
+      "get": {
+        "description": "Fetch a server-stored verification receipt scoped strictly to the authenticated tenant.",
+        "operationId": "get_verification_receipt_api_modernize_receipts__receipt_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "receipt_id",
+            "required": true,
+            "schema": {
+              "title": "Receipt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Verification Receipt",
         "tags": [
           "modernize"
         ]
@@ -258,6 +5183,7 @@
     },
     "/api/modernize/run": {
       "post": {
+        "operationId": "run_modernization_api_modernize_run_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -273,10 +5199,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ModernizationReport"
+                  "$ref": "#/components/schemas/ModernizeRunResponse"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -285,9 +5212,147 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Run Modernization",
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/sample": {
+      "get": {
+        "operationId": "get_sample_legacy_module_api_modernize_sample_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "py",
+              "enum": [
+                "py",
+                "js",
+                "sql",
+                "java",
+                "cs"
+              ],
+              "title": "Lang",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Get Sample Legacy Module Api Modernize Sample Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Sample Legacy Module",
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/shadow-wrapper": {
+      "post": {
+        "operationId": "create_shadow_wrapper_api_modernize_shadow_wrapper_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShadowWrapperRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowWrapperBundle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Shadow Wrapper",
+        "tags": [
+          "modernize"
+        ]
+      }
+    },
+    "/api/modernize/upload-zip": {
+      "post": {
+        "operationId": "upload_repository_zip_api_modernize_upload_zip_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_repository_zip_api_modernize_upload_zip_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoScanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Repository Zip",
         "tags": [
           "modernize"
         ]
@@ -295,6 +5360,7 @@
     },
     "/api/security/auto-patch": {
       "post": {
+        "operationId": "auto_patch_security_findings_api_security_auto_patch_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -313,7 +5379,8 @@
                   "$ref": "#/components/schemas/SecurityAutoPatchResponse"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -322,16 +5389,176 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Auto Patch Security Findings",
         "tags": [
           "security"
         ]
       }
     },
+    "/api/security/github-autopatch-pr": {
+      "post": {
+        "operationId": "github_security_autopatch_pr_api_security_github_autopatch_pr_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubAutoPatchPrRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAutoPatchPrResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Github Security Autopatch Pr",
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/api/security/sample": {
+      "get": {
+        "operationId": "get_vulnerable_manifest_sample_api_security_sample_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ecosystem",
+            "required": false,
+            "schema": {
+              "default": "npm",
+              "enum": [
+                "npm",
+                "PyPI",
+                "Packagist",
+                "Maven"
+              ],
+              "title": "Ecosystem",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Get Vulnerable Manifest Sample Api Security Sample Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vulnerable Manifest Sample",
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/api/security/scan": {
+      "post": {
+        "operationId": "scan_security_advisories_api_security_scan_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityScanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Scan Security Advisories",
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/api/terminal/exec": {
+      "post": {
+        "operationId": "execute_terminal_command_api_terminal_exec_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalExecRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalExecResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Terminal Command",
+        "tags": [
+          "terminal"
+        ]
+      }
+    },
     "/api/usage": {
       "get": {
+        "description": "Return billing-period usage counters and monthly quota status for the scoped tenant.",
+        "operationId": "get_tenant_usage_api_usage_get",
         "parameters": [
           {
             "in": "query",
@@ -345,7 +5572,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "title": "Org Id"
             }
           },
           {
@@ -360,7 +5588,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "title": "Workspace Id"
             }
           },
           {
@@ -375,7 +5604,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "title": "Period"
             }
           }
         ],
@@ -387,7 +5617,8 @@
                   "$ref": "#/components/schemas/UsageSummaryResponse"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -396,1867 +5627,35 @@
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
         },
+        "summary": "Get Tenant Usage",
         "tags": [
           "usage"
         ]
       }
-    }
-  },
-  "schemas": {
-    "AdvisoryVulnerability": {
-      "additionalProperties": false,
-      "properties": {
-        "advisory_id": {
-          "type": "string"
-        },
-        "aliases": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "cache_hit": {
-          "default": false,
-          "type": "boolean"
-        },
-        "current_version": {
-          "type": "string"
-        },
-        "ecosystem": {
-          "enum": [
-            "npm",
-            "PyPI",
-            "Packagist",
-            "Maven"
-          ],
-          "type": "string"
-        },
-        "fixed_version": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "package_name": {
-          "type": "string"
-        },
-        "severity": {
-          "enum": [
-            "CRITICAL",
-            "HIGH",
-            "MODERATE",
-            "LOW"
-          ],
-          "type": "string"
-        },
-        "source": {
-          "default": "osv_live",
-          "enum": [
-            "osv_live",
-            "sqlite_cache",
-            "offline_catalog"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "advisory_id",
-        "ecosystem",
-        "package_name",
-        "current_version",
-        "severity",
-        "summary"
-      ],
-      "type": "object"
     },
-    "BatchFileItem": {
-      "additionalProperties": false,
-      "properties": {
-        "relative_path": {
-          "maxLength": 400,
-          "minLength": 1,
-          "type": "string"
-        },
-        "source_code": {
-          "maxLength": 50000,
-          "minLength": 1,
-          "type": "string"
-        },
-        "target_runtime": {
-          "default": "Python 3.12",
-          "maxLength": 64,
-          "minLength": 2,
-          "type": "string"
-        }
-      },
-      "required": [
-        "relative_path",
-        "source_code"
-      ],
-      "type": "object"
-    },
-    "BatchStreamRequest": {
-      "additionalProperties": false,
-      "properties": {
-        "files": {
-          "items": {
-            "$ref": "#/components/schemas/BatchFileItem"
-          },
-          "maxItems": 100,
-          "minItems": 1,
-          "type": "array"
-        },
-        "policy_yaml": {
-          "anyOf": [
-            {
-              "maxLength": 20000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "repo_files": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "stop_on_failure": {
-          "default": true,
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "files"
-      ],
-      "type": "object"
-    },
-    "CodePatchResult": {
-      "additionalProperties": false,
-      "properties": {
-        "file_path": {
-          "type": "string"
-        },
-        "findings": {
-          "items": {
-            "$ref": "#/components/schemas/CodeSinkFix"
-          },
-          "type": "array"
-        },
-        "language": {
-          "type": "string"
-        },
-        "original_content": {
-          "type": "string"
-        },
-        "parity_status": {
-          "default": "not_run",
-          "type": "string"
-        },
-        "parity_verified": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "patched_content": {
-          "type": "string"
-        },
-        "run_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "unified_diff": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "file_path",
-        "language",
-        "original_content",
-        "patched_content",
-        "unified_diff"
-      ],
-      "type": "object"
-    },
-    "CodeSinkFix": {
-      "additionalProperties": false,
-      "properties": {
-        "attack_class": {
-          "type": "string"
-        },
-        "file_path": {
-          "type": "string"
-        },
-        "line": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "rule_id": {
-          "type": "string"
-        },
-        "severity": {
-          "enum": [
-            "CRITICAL",
-            "HIGH",
-            "MODERATE",
-            "LOW"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "file_path",
-        "rule_id",
-        "attack_class",
-        "severity",
-        "line",
-        "description"
-      ],
-      "type": "object"
-    },
-    "ConnectGitHubRequest": {
-      "additionalProperties": false,
-      "properties": {
-        "token": {
-          "maxLength": 400,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "token"
-      ],
-      "type": "object"
-    },
-    "ConnectedGitHubRepository": {
-      "additionalProperties": false,
-      "properties": {
-        "default_branch": {
-          "type": "string"
-        },
-        "full_name": {
-          "type": "string"
-        },
-        "private": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "full_name",
-        "default_branch",
-        "private"
-      ],
-      "type": "object"
-    },
-    "CreateGitHubPrRequest": {
-      "additionalProperties": false,
-      "properties": {
-        "base_branch": {
-          "default": "main",
-          "maxLength": 120,
-          "minLength": 1,
-          "type": "string"
-        },
-        "github_token": {
-          "anyOf": [
-            {
-              "maxLength": 400,
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "include_golden_test": {
-          "default": true,
-          "type": "boolean"
-        },
-        "pr_title": {
-          "anyOf": [
-            {
-              "maxLength": 250,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "repo_full_name": {
-          "maxLength": 200,
-          "minLength": 3,
-          "type": "string"
-        },
-        "report": {
-          "$ref": "#/components/schemas/ModernizationReport"
-        }
-      },
-      "required": [
-        "report",
-        "repo_full_name"
-      ],
-      "type": "object"
-    },
-    "ExecutionTraceSummary": {
-      "additionalProperties": false,
-      "properties": {
-        "attempt_1_divergence": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/TraceDivergence"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "baseline_events": {
-          "items": {
-            "$ref": "#/components/schemas/TraceEvent"
-          },
-          "type": "array"
-        },
-        "first_divergence": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/TraceDivergence"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "modernized_events": {
-          "items": {
-            "$ref": "#/components/schemas/TraceEvent"
-          },
-          "type": "array"
-        },
-        "truncated": {
-          "default": false,
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
-    "ExportPrMarkdownRequest": {
-      "additionalProperties": false,
-      "properties": {
-        "report": {
-          "$ref": "#/components/schemas/ModernizationReport"
-        }
-      },
-      "required": [
-        "report"
-      ],
-      "type": "object"
-    },
-    "FuzzMismatch": {
-      "additionalProperties": false,
-      "properties": {
-        "function_name": {
-          "type": "string"
-        },
-        "inputs_repr": {
-          "type": "string"
-        },
-        "legacy_output": {
-          "type": "string"
-        },
-        "modernized_output": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "function_name",
-        "inputs_repr",
-        "legacy_output",
-        "modernized_output"
-      ],
-      "type": "object"
-    },
-    "FuzzSummary": {
-      "additionalProperties": false,
-      "properties": {
-        "fuzz_cases_passed": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "fuzz_cases_run": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "fuzz_mismatches": {
-          "items": {
-            "$ref": "#/components/schemas/FuzzMismatch"
-          },
-          "type": "array"
-        },
-        "worker_failed": {
-          "default": false,
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "fuzz_cases_run",
-        "fuzz_cases_passed"
-      ],
-      "type": "object"
-    },
-    "GitHubConnectionResponse": {
-      "additionalProperties": false,
-      "properties": {
-        "connected": {
-          "type": "boolean"
-        },
-        "login": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "connected"
-      ],
-      "type": "object"
-    },
-    "GitHubPrCheckSummary": {
-      "additionalProperties": false,
-      "properties": {
-        "actor": {
-          "default": "local_dev",
-          "type": "string"
-        },
-        "base_ref": {
-          "default": "",
-          "type": "string"
-        },
-        "check_run_conclusion": {
-          "anyOf": [
-            {
-              "enum": [
-                "success",
-                "failure"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "check_run_detail": {
-          "default": "",
-          "type": "string"
-        },
-        "check_run_id": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "check_run_status": {
-          "default": "skipped_no_token",
-          "enum": [
-            "published",
-            "skipped_no_token",
-            "skipped_missing_sha",
-            "failed"
-          ],
-          "type": "string"
-        },
-        "check_run_url": {
-          "default": "",
-          "type": "string"
-        },
-        "checked_files": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "failed_count": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "head_ref": {
-          "default": "",
-          "type": "string"
-        },
-        "head_sha": {
-          "default": "",
-          "type": "string"
-        },
-        "installation_id": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "org_id": {
-          "default": "org_default",
-          "type": "string"
-        },
-        "passed_count": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "policy_violations": {
-          "items": {
-            "$ref": "#/components/schemas/PrPolicyViolationSummary"
-          },
-          "type": "array"
-        },
-        "pr_number": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "repo": {
-          "type": "string"
-        },
-        "results": {
-          "items": {
-            "$ref": "#/components/schemas/PrFileCheckResult"
-          },
-          "type": "array"
-        },
-        "skipped_files": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "status": {
-          "default": "PASSED",
-          "enum": [
-            "PASSED",
-            "FAILED",
-            "NO_SUPPORTED_FILES"
-          ],
-          "type": "string"
-        },
-        "truncated": {
-          "default": false,
-          "type": "boolean"
-        },
-        "workspace_id": {
-          "default": "ws_default",
-          "type": "string"
-        }
-      },
-      "required": [
-        "repo",
-        "pr_number",
-        "checked_files",
-        "passed_count",
-        "failed_count"
-      ],
-      "type": "object"
-    },
-    "GitHubPrResult": {
-      "additionalProperties": false,
-      "properties": {
-        "branch_name": {
-          "type": "string"
-        },
-        "pr_number": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "pr_url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "pr_url",
-        "branch_name",
-        "pr_number"
-      ],
-      "type": "object"
-    },
-    "GitHubRepositoriesResponse": {
-      "additionalProperties": false,
-      "properties": {
-        "has_more": {
-          "type": "boolean"
-        },
-        "page": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "repositories": {
-          "items": {
-            "$ref": "#/components/schemas/ConnectedGitHubRepository"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "repositories",
-        "page",
-        "has_more"
-      ],
-      "type": "object"
-    },
-    "HTTPValidationError": {
-      "properties": {
-        "detail": {
-          "items": {
-            "$ref": "#/components/schemas/ValidationError"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "LineCitation": {
-      "additionalProperties": false,
-      "properties": {
-        "end_line": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "file_path": {
-          "type": "string"
-        },
-        "finding": {
-          "type": "string"
-        },
-        "start_line": {
-          "minimum": 1.0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "file_path",
-        "start_line",
-        "end_line",
-        "finding"
-      ],
-      "type": "object"
-    },
-    "ManifestPatchResult": {
-      "additionalProperties": false,
-      "properties": {
-        "dependencies_scanned": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "ecosystem": {
-          "enum": [
-            "npm",
-            "PyPI",
-            "Packagist",
-            "Maven"
-          ],
-          "type": "string"
-        },
-        "manifest_path": {
-          "type": "string"
-        },
-        "original_content": {
-          "type": "string"
-        },
-        "patched_content": {
-          "type": "string"
-        },
-        "patched_count": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "severity_counts": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "type": "object"
-        },
-        "unified_diff": {
-          "type": "string"
-        },
-        "vulnerabilities": {
-          "items": {
-            "$ref": "#/components/schemas/AdvisoryVulnerability"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "manifest_path",
-        "ecosystem",
-        "dependencies_scanned",
-        "original_content",
-        "patched_content",
-        "unified_diff",
-        "patched_count"
-      ],
-      "type": "object"
-    },
-    "ManualPrCheckRequest": {
-      "additionalProperties": false,
-      "properties": {
-        "base_ref": {
-          "default": "main",
-          "maxLength": 120,
-          "minLength": 1,
-          "type": "string"
-        },
-        "files": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/components/schemas/ManualPrFileInput"
-              },
-              "maxItems": 20,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "github_token": {
-          "anyOf": [
-            {
-              "maxLength": 400,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "head_ref": {
-          "default": "feature",
-          "maxLength": 120,
-          "minLength": 1,
-          "type": "string"
-        },
-        "head_sha": {
-          "anyOf": [
-            {
-              "maxLength": 120,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "installation_id": {
-          "anyOf": [
-            {
-              "minimum": 1.0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "policy_yaml": {
-          "anyOf": [
-            {
-              "maxLength": 20000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "pr_number": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "repo_full_name": {
-          "maxLength": 200,
-          "minLength": 3,
-          "type": "string"
-        }
-      },
-      "required": [
-        "repo_full_name",
-        "pr_number"
-      ],
-      "type": "object"
-    },
-    "ManualPrFileInput": {
-      "additionalProperties": false,
-      "properties": {
-        "baseline_source": {
-          "anyOf": [
-            {
-              "maxLength": 50000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "filename": {
-          "maxLength": 400,
-          "minLength": 1,
-          "type": "string"
-        },
-        "source_code": {
-          "maxLength": 50000,
-          "type": "string"
-        },
-        "target_runtime": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "filename",
-        "source_code"
-      ],
-      "type": "object"
-    },
-    "ModernizationReport": {
-      "additionalProperties": false,
-      "properties": {
-        "actor": {
-          "default": "local_dev",
-          "type": "string"
-        },
-        "attempts": {
-          "items": {
-            "$ref": "#/components/schemas/ParityAttempt"
-          },
-          "type": "array"
-        },
-        "characterization_tests": {
-          "type": "string"
-        },
-        "duration_ms": {
-          "default": 0.0,
-          "type": "number"
-        },
-        "execution_trace": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/ExecutionTraceSummary"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "file_path": {
-          "type": "string"
-        },
-        "gcp_sync_status": {
-          "type": "string"
-        },
-        "golden_test_code": {
-          "default": "",
-          "type": "string"
-        },
-        "golden_test_filename": {
-          "default": "",
-          "type": "string"
-        },
-        "migration_notes": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "modernized_code": {
-          "type": "string"
-        },
-        "module_summary": {
-          "type": "string"
-        },
-        "org_id": {
-          "default": "org_default",
-          "type": "string"
-        },
-        "parity": {
-          "$ref": "#/components/schemas/ParityCheckResult"
-        },
-        "policy_evaluation": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/PolicyEvaluation"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "quality_scorecard": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/QualityScorecard"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "rejected_citations": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "run_id": {
-          "type": "string"
-        },
-        "secrets_redacted_count": {
-          "default": 0,
-          "type": "integer"
-        },
-        "security_findings": {
-          "items": {
-            "$ref": "#/components/schemas/SecurityFinding"
-          },
-          "type": "array"
-        },
-        "status": {
-          "enum": [
-            "VERIFIED_PARITY",
-            "PARITY_FAILED",
-            "CITATION_ERROR"
-          ],
-          "type": "string"
-        },
-        "target_runtime": {
-          "type": "string"
-        },
-        "unified_diff": {
-          "type": "string"
-        },
-        "valid_citations": {
-          "items": {
-            "$ref": "#/components/schemas/LineCitation"
-          },
-          "type": "array"
-        },
-        "workspace_id": {
-          "default": "ws_default",
-          "type": "string"
-        }
-      },
-      "required": [
-        "run_id",
-        "file_path",
-        "target_runtime",
-        "module_summary",
-        "valid_citations",
-        "rejected_citations",
-        "unified_diff",
-        "modernized_code",
-        "characterization_tests",
-        "migration_notes",
-        "parity",
-        "gcp_sync_status",
-        "status"
-      ],
-      "type": "object"
-    },
-    "ModernizeRequest": {
-      "additionalProperties": false,
-      "properties": {
-        "allow_public_compiler": {
-          "default": false,
-          "type": "boolean"
-        },
-        "file_path": {
-          "maxLength": 400,
-          "minLength": 1,
-          "type": "string"
-        },
-        "legacy_code": {
-          "maxLength": 50000,
-          "minLength": 1,
-          "type": "string"
-        },
-        "policy_yaml": {
-          "anyOf": [
-            {
-              "maxLength": 20000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "repo_files": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "target_runtime": {
-          "default": "Python 3.12",
-          "maxLength": 64,
-          "minLength": 2,
-          "type": "string"
-        }
-      },
-      "required": [
-        "file_path",
-        "legacy_code"
-      ],
-      "type": "object"
-    },
-    "ParityAttempt": {
-      "additionalProperties": false,
-      "properties": {
-        "attempt_number": {
-          "maximum": 2.0,
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "parity_verified": {
-          "type": "boolean"
-        },
-        "pytest_output": {
-          "type": "string"
-        },
-        "self_heal_reason": {
-          "type": "string"
-        },
-        "stdout_diff": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "attempt_number",
-        "parity_verified",
-        "stdout_diff",
-        "pytest_output",
-        "self_heal_reason"
-      ],
-      "type": "object"
-    },
-    "ParityCheckResult": {
-      "additionalProperties": false,
-      "properties": {
-        "baseline_duration_ms": {
-          "default": 0.0,
-          "type": "number"
-        },
-        "baseline_exit_code": {
-          "type": "integer"
-        },
-        "baseline_peak_kb": {
-          "default": 0,
-          "type": "integer"
-        },
-        "baseline_stdout": {
-          "type": "string"
-        },
-        "fuzz_summary": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/FuzzSummary"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "modernized_duration_ms": {
-          "default": 0.0,
-          "type": "number"
-        },
-        "modernized_exit_code": {
-          "type": "integer"
-        },
-        "modernized_peak_kb": {
-          "default": 0,
-          "type": "integer"
-        },
-        "modernized_stdout": {
-          "type": "string"
-        },
-        "parity_verified": {
-          "type": "boolean"
-        },
-        "runner_backend": {
-          "enum": [
-            "local_sandbox",
-            "gcp_cloud_build",
-            "local_isolated_subprocess",
-            "remote_isolated_runner",
-            "onlinecompiler_public_python"
-          ],
-          "type": "string"
-        },
-        "stdout_exact_match": {
-          "type": "boolean"
-        },
-        "test_output": {
-          "default": "",
-          "type": "string"
-        },
-        "tests_passed": {
-          "type": "boolean"
-        },
-        "verification_scope": {
-          "default": "executable",
-          "enum": [
-            "executable",
-            "sqlite_projection",
-            "structural_only"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "baseline_exit_code",
-        "modernized_exit_code",
-        "baseline_stdout",
-        "modernized_stdout",
-        "stdout_exact_match",
-        "tests_passed",
-        "parity_verified",
-        "runner_backend"
-      ],
-      "type": "object"
-    },
-    "PolicyConfig": {
-      "additionalProperties": false,
-      "properties": {
-        "block_high_severity_sinks": {
-          "default": true,
-          "type": "boolean"
-        },
-        "max_complexity_increase_pct": {
-          "default": 0.0,
-          "maximum": 10000.0,
-          "minimum": -100.0,
-          "type": "number"
-        },
-        "min_maintainability_score": {
-          "default": 65.0,
-          "maximum": 100.0,
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "min_type_coverage_pct": {
-          "default": 50.0,
-          "maximum": 100.0,
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "require_zero_leaked_secrets": {
-          "default": true,
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
-    "PolicyEvaluation": {
-      "additionalProperties": false,
-      "properties": {
-        "passed": {
-          "type": "boolean"
-        },
-        "policy": {
-          "$ref": "#/components/schemas/PolicyConfig"
-        },
-        "violations": {
-          "items": {
-            "$ref": "#/components/schemas/PolicyViolation"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "passed",
-        "policy"
-      ],
-      "type": "object"
-    },
-    "PolicyViolation": {
-      "additionalProperties": false,
-      "properties": {
-        "actual": {
-          "default": "",
-          "type": "string"
-        },
-        "message": {
-          "type": "string"
-        },
-        "rule": {
-          "type": "string"
-        },
-        "severity": {
-          "default": "BLOCKING",
-          "enum": [
-            "BLOCKING",
-            "WARNING"
-          ],
-          "type": "string"
-        },
-        "threshold": {
-          "default": "",
-          "type": "string"
-        }
-      },
-      "required": [
-        "rule",
-        "message"
-      ],
-      "type": "object"
-    },
-    "PrFileCheckResult": {
-      "additionalProperties": false,
-      "properties": {
-        "detail": {
-          "default": "",
-          "type": "string"
-        },
-        "file_path": {
-          "type": "string"
-        },
-        "gcp_sync_status": {
-          "default": "skipped",
-          "type": "string"
-        },
-        "parity_verified": {
-          "type": "boolean"
-        },
-        "passed": {
-          "type": "boolean"
-        },
-        "policy_passed": {
-          "type": "boolean"
-        },
-        "run_id": {
-          "type": "string"
-        },
-        "status": {
-          "enum": [
-            "VERIFIED_PARITY",
-            "PARITY_FAILED",
-            "CITATION_ERROR",
-            "ERROR"
-          ],
-          "type": "string"
-        },
-        "target_runtime": {
-          "type": "string"
-        },
-        "violations": {
-          "items": {
-            "$ref": "#/components/schemas/PolicyViolation"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "file_path",
-        "target_runtime",
-        "run_id",
-        "status",
-        "parity_verified",
-        "policy_passed",
-        "passed"
-      ],
-      "type": "object"
-    },
-    "PrMarkdownExport": {
-      "additionalProperties": false,
-      "properties": {
-        "golden_test_code": {
-          "default": "",
-          "type": "string"
-        },
-        "golden_test_filename": {
-          "default": "",
-          "type": "string"
-        },
-        "markdown": {
-          "type": "string"
-        },
-        "patch": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "title",
-        "markdown",
-        "patch"
-      ],
-      "type": "object"
-    },
-    "PrPolicyViolationSummary": {
-      "additionalProperties": false,
-      "properties": {
-        "actual": {
-          "default": "",
-          "type": "string"
-        },
-        "file_path": {
-          "type": "string"
-        },
-        "message": {
-          "type": "string"
-        },
-        "rule": {
-          "type": "string"
-        },
-        "severity": {
-          "default": "BLOCKING",
-          "enum": [
-            "BLOCKING",
-            "WARNING"
-          ],
-          "type": "string"
-        },
-        "threshold": {
-          "default": "",
-          "type": "string"
-        }
-      },
-      "required": [
-        "file_path",
-        "rule",
-        "message"
-      ],
-      "type": "object"
-    },
-    "QualityScorecard": {
-      "additionalProperties": false,
-      "properties": {
-        "after_complexity": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "after_maintainability": {
-          "maximum": 100.0,
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "after_type_coverage_pct": {
-          "maximum": 100.0,
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "before_complexity": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "before_maintainability": {
-          "maximum": 100.0,
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "before_type_coverage_pct": {
-          "maximum": 100.0,
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "complexity_delta_pct": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "before_complexity",
-        "after_complexity",
-        "complexity_delta_pct",
-        "before_type_coverage_pct",
-        "after_type_coverage_pct",
-        "before_maintainability",
-        "after_maintainability"
-      ],
-      "type": "object"
-    },
-    "SecurityAutoPatchRequest": {
-      "additionalProperties": false,
-      "properties": {
-        "content": {
-          "anyOf": [
-            {
-              "maxLength": 100000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "filename": {
-          "anyOf": [
-            {
-              "maxLength": 400,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "files": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/components/schemas/SecurityFileInput"
-              },
-              "maxItems": 50,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "use_cache": {
-          "default": true,
-          "type": "boolean"
-        },
-        "use_llm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "verify_parity": {
-          "default": true,
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
-    "SecurityAutoPatchResponse": {
-      "additionalProperties": false,
-      "properties": {
-        "actor": {
-          "default": "local_dev",
-          "type": "string"
-        },
-        "cache_hits": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "code_fixes_count": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "code_results": {
-          "items": {
-            "$ref": "#/components/schemas/CodePatchResult"
-          },
-          "type": "array"
-        },
-        "combined_diff": {
-          "default": "",
-          "type": "string"
-        },
-        "dependencies_count": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "failed_code_files": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "manifest_results": {
-          "items": {
-            "$ref": "#/components/schemas/ManifestPatchResult"
-          },
-          "type": "array"
-        },
-        "offline_fallback": {
-          "default": false,
-          "type": "boolean"
-        },
-        "org_id": {
-          "default": "org_default",
-          "type": "string"
-        },
-        "patched_dependencies_count": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "patched_files": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "scanned_files": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "severity_counts": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "type": "object"
-        },
-        "verified_code_files": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "vulnerabilities_count": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "workspace_id": {
-          "default": "ws_default",
-          "type": "string"
-        }
-      },
-      "required": [
-        "scanned_files",
-        "dependencies_count",
-        "vulnerabilities_count",
-        "patched_dependencies_count",
-        "code_fixes_count"
-      ],
-      "type": "object"
-    },
-    "SecurityFileInput": {
-      "additionalProperties": false,
-      "properties": {
-        "content": {
-          "maxLength": 100000,
-          "minLength": 1,
-          "type": "string"
-        },
-        "filename": {
-          "maxLength": 400,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "filename",
-        "content"
-      ],
-      "type": "object"
-    },
-    "SecurityFinding": {
-      "additionalProperties": false,
-      "properties": {
-        "category": {
-          "enum": [
-            "secret_redacted",
-            "dangerous_sink"
-          ],
-          "type": "string"
-        },
-        "file_path": {
-          "type": "string"
-        },
-        "line": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "message": {
-          "type": "string"
-        },
-        "rule_id": {
-          "type": "string"
-        },
-        "severity": {
-          "enum": [
-            "HIGH",
-            "MEDIUM"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "category",
-        "severity",
-        "line",
-        "file_path",
-        "rule_id",
-        "message"
-      ],
-      "type": "object"
-    },
-    "TraceDivergence": {
-      "additionalProperties": false,
-      "properties": {
-        "baseline_line": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "baseline_locals": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "function_name": {
-          "type": "string"
-        },
-        "modernized_line": {
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "modernized_locals": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "step_index": {
-          "minimum": 0.0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "step_index",
-        "function_name",
-        "baseline_line",
-        "modernized_line",
-        "reason"
-      ],
-      "type": "object"
-    },
-    "TraceEvent": {
-      "additionalProperties": false,
-      "properties": {
-        "event_type": {
-          "enum": [
-            "call",
-            "line",
-            "return",
-            "exception"
-          ],
-          "type": "string"
-        },
-        "function_name": {
-          "type": "string"
-        },
-        "line_no": {
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "locals_snapshot": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        }
-      },
-      "required": [
-        "line_no",
-        "function_name",
-        "event_type"
-      ],
-      "type": "object"
-    },
-    "UsageSummaryResponse": {
-      "additionalProperties": false,
-      "properties": {
-        "monthly_module_quota": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "org_id": {
-          "type": "string"
-        },
-        "parity_runs": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "period": {
-          "type": "string"
-        },
-        "pr_checks": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "quota_exceeded": {
-          "default": false,
-          "type": "boolean"
-        },
-        "remaining_modules": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "unlimited": {
-          "default": true,
-          "type": "boolean"
-        },
-        "updated_at": {
-          "default": "",
-          "type": "string"
-        },
-        "verified_modules": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "workspace_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "workspaces": {
-          "items": {
-            "$ref": "#/components/schemas/WorkspaceUsageEntry"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "org_id",
-        "period"
-      ],
-      "type": "object"
-    },
-    "ValidationError": {
-      "properties": {
-        "ctx": {
-          "type": "object"
-        },
-        "input": {},
-        "loc": {
-          "items": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
+    "/health": {
+      "get": {
+        "operationId": "root_health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Root Health Health Get",
+                  "type": "object"
+                }
               }
-            ]
-          },
-          "type": "array"
+            },
+            "description": "Successful Response"
+          }
         },
-        "msg": {
-          "type": "string"
-        },
-        "type": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "loc",
-        "msg",
-        "type"
-      ],
-      "type": "object"
-    },
-    "WorkspaceUsageEntry": {
-      "additionalProperties": false,
-      "properties": {
-        "org_id": {
-          "type": "string"
-        },
-        "parity_runs": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "period": {
-          "type": "string"
-        },
-        "pr_checks": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "updated_at": {
-          "default": "",
-          "type": "string"
-        },
-        "verified_modules": {
-          "default": 0,
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "workspace_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "org_id",
-        "workspace_id",
-        "period"
-      ],
-      "type": "object"
+        "summary": "Root Health"
+      }
     }
   }
 }

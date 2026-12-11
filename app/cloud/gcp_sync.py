@@ -1,15 +1,13 @@
 import atexit
 import os
-import sqlite3
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
-from contextlib import closing, contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
+from app.core.db import _get_audit_db_path, _sqlite_session, database_session, storage_backend, storage_exists
 from app.core.tenant import (
     DEFAULT_ACTOR,
     DEFAULT_ORG_ID,
@@ -19,7 +17,6 @@ from app.core.tenant import (
 )
 from app.services.security_gate import scrub_text_of_secrets
 
-DEFAULT_AUDIT_DB = ".baselinex-artifacts/audit.db"
 GCP_SYNC_TIMEOUT_SEC = 5.0
 _MAX_INLINE_FIRESTORE_DIFF_CHARS = 200_000
 
@@ -51,191 +48,6 @@ def _get_firestore_client(firestore_mod: Any, project_id: str) -> Any:
             client = cls(project=project_id)
             _FIRESTORE_CLIENTS[key] = client
         return client
-
-
-def _get_audit_db_path() -> Path:
-    raw = os.getenv("BASELINEX_AUDIT_DB", "").strip() or DEFAULT_AUDIT_DB
-    return Path(raw)
-
-
-@contextmanager
-def _sqlite_session(db_path: Path) -> Iterator[sqlite3.Connection]:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(str(db_path), timeout=10.0)) as conn:
-        conn.row_factory = sqlite3.Row
-        with conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS modernization_runs (
-                    run_id TEXT PRIMARY KEY,
-                    org_id TEXT NOT NULL DEFAULT 'org_default',
-                    workspace_id TEXT NOT NULL DEFAULT 'ws_default',
-                    actor TEXT NOT NULL DEFAULT 'local_dev',
-                    file_path TEXT NOT NULL,
-                    target_runtime TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    parity_verified INTEGER NOT NULL,
-                    attempts_used INTEGER NOT NULL,
-                    valid_citation_count INTEGER NOT NULL,
-                    rejected_citation_count INTEGER NOT NULL,
-                    duration_ms REAL NOT NULL,
-                    baseline_duration_ms REAL NOT NULL DEFAULT 0.0,
-                    modernized_duration_ms REAL NOT NULL DEFAULT 0.0,
-                    lines_of_code INTEGER NOT NULL DEFAULT 0,
-                    gcs_diff_uri TEXT NOT NULL,
-                    unified_diff TEXT NOT NULL,
-                    gcp_sync_status TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            existing_cols = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(modernization_runs)").fetchall()
-            }
-            for col_name, col_def in (
-                ("org_id", "TEXT NOT NULL DEFAULT 'org_default'"),
-                ("workspace_id", "TEXT NOT NULL DEFAULT 'ws_default'"),
-                ("actor", "TEXT NOT NULL DEFAULT 'local_dev'"),
-                ("baseline_duration_ms", "REAL NOT NULL DEFAULT 0.0"),
-                ("modernized_duration_ms", "REAL NOT NULL DEFAULT 0.0"),
-                ("lines_of_code", "INTEGER NOT NULL DEFAULT 0"),
-            ):
-                if col_name not in existing_cols:
-                    conn.execute(
-                        f"ALTER TABLE modernization_runs ADD COLUMN {col_name} {col_def}"
-                    )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_runs_tenant ON modernization_runs (org_id, workspace_id, created_at DESC)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS shadow_mismatches (
-                    mismatch_id TEXT PRIMARY KEY,
-                    org_id TEXT NOT NULL DEFAULT 'org_default',
-                    workspace_id TEXT NOT NULL DEFAULT 'ws_default',
-                    actor TEXT NOT NULL DEFAULT 'local_dev',
-                    file_path TEXT NOT NULL,
-                    function_name TEXT NOT NULL,
-                    inputs_repr TEXT NOT NULL,
-                    legacy_output TEXT NOT NULL,
-                    modernized_output TEXT NOT NULL,
-                    error TEXT NOT NULL,
-                    gcp_sync_status TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            shadow_cols = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(shadow_mismatches)").fetchall()
-            }
-            for col_name, col_def in (
-                ("org_id", "TEXT NOT NULL DEFAULT 'org_default'"),
-                ("workspace_id", "TEXT NOT NULL DEFAULT 'ws_default'"),
-                ("actor", "TEXT NOT NULL DEFAULT 'local_dev'"),
-            ):
-                if col_name not in shadow_cols:
-                    conn.execute(
-                        f"ALTER TABLE shadow_mismatches ADD COLUMN {col_name} {col_def}"
-                    )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_shadow_tenant ON shadow_mismatches (org_id, workspace_id, created_at DESC)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS tenant_usage_monthly (
-                    org_id TEXT NOT NULL DEFAULT 'org_default',
-                    workspace_id TEXT NOT NULL DEFAULT 'ws_default',
-                    period TEXT NOT NULL,
-                    verified_modules INTEGER NOT NULL DEFAULT 0,
-                    parity_runs INTEGER NOT NULL DEFAULT 0,
-                    pr_checks INTEGER NOT NULL DEFAULT 0,
-                    updated_at TEXT NOT NULL,
-                    PRIMARY KEY (org_id, workspace_id, period)
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_usage_tenant_period ON tenant_usage_monthly (org_id, workspace_id, period DESC)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS security_advisory_cache (
-                    ecosystem TEXT NOT NULL,
-                    package_name TEXT NOT NULL,
-                    package_version TEXT NOT NULL,
-                    advisories_json TEXT NOT NULL,
-                    fetched_at_epoch REAL NOT NULL,
-                    PRIMARY KEY (ecosystem, package_name, package_version)
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_sec_cache_fetched ON security_advisory_cache (fetched_at_epoch DESC)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id TEXT PRIMARY KEY,
-                    email TEXT NOT NULL UNIQUE,
-                    password_hash TEXT NOT NULL,
-                    full_name TEXT NOT NULL,
-                    org_id TEXT NOT NULL,
-                    workspace_id TEXT NOT NULL,
-                    role TEXT NOT NULL DEFAULT 'member',
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_users_org_ws ON users (org_id, workspace_id)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS user_sessions (
-                    token_hash TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL,
-                    org_id TEXT NOT NULL,
-                    workspace_id TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    revoked INTEGER NOT NULL DEFAULT 0,
-                    login_verified INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            session_cols = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(user_sessions)").fetchall()
-            }
-            if "login_verified" not in session_cols:
-                conn.execute(
-                    "ALTER TABLE user_sessions ADD COLUMN login_verified INTEGER NOT NULL DEFAULT 1"
-                )
-            if "identity_verified" not in session_cols:
-                conn.execute(
-                    "ALTER TABLE user_sessions ADD COLUMN identity_verified INTEGER NOT NULL DEFAULT 0"
-                )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, revoked, expires_at DESC)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS user_oauth_identities (
-                    provider TEXT NOT NULL,
-                    provider_subject TEXT NOT NULL,
-                    user_id TEXT NOT NULL,
-                    email TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    PRIMARY KEY (provider, provider_subject)
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_oauth_user_id ON user_oauth_identities (user_id)"
-            )
-        yield conn
 
 
 def _build_tenant_where_clause(
@@ -357,16 +169,35 @@ def _normalize_audit_record(
 
 def _save_to_sqlite(record: dict[str, Any]) -> None:
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO modernization_runs (
+                INSERT INTO modernization_runs (
                     run_id, org_id, workspace_id, actor, file_path, target_runtime, status, parity_verified,
                     attempts_used, valid_citation_count, rejected_citation_count,
                     duration_ms, baseline_duration_ms, modernized_duration_ms, lines_of_code,
                     gcs_diff_uri, unified_diff, gcp_sync_status, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (run_id) DO UPDATE SET
+                    org_id = excluded.org_id,
+                    workspace_id = excluded.workspace_id,
+                    actor = excluded.actor,
+                    file_path = excluded.file_path,
+                    target_runtime = excluded.target_runtime,
+                    status = excluded.status,
+                    parity_verified = excluded.parity_verified,
+                    attempts_used = excluded.attempts_used,
+                    valid_citation_count = excluded.valid_citation_count,
+                    rejected_citation_count = excluded.rejected_citation_count,
+                    duration_ms = excluded.duration_ms,
+                    baseline_duration_ms = excluded.baseline_duration_ms,
+                    modernized_duration_ms = excluded.modernized_duration_ms,
+                    lines_of_code = excluded.lines_of_code,
+                    gcs_diff_uri = excluded.gcs_diff_uri,
+                    unified_diff = excluded.unified_diff,
+                    gcp_sync_status = excluded.gcp_sync_status,
+                    created_at = excluded.created_at
                 """,
                 (
                     record["run_id"],
@@ -399,10 +230,10 @@ def _load_from_sqlite(
     workspace_id: str | None = DEFAULT_WORKSPACE_ID,
 ) -> list[dict[str, Any]]:
     db_path = _get_audit_db_path()
-    if not db_path.is_file():
+    if not storage_exists(db_path):
         return []
     where_sql, params = _build_tenant_where_clause(org_id, workspace_id)
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         rows = conn.execute(
             f"""
             SELECT run_id, org_id, workspace_id, actor, file_path, target_runtime, status, parity_verified,
@@ -472,7 +303,8 @@ def sync_modernization_audit_to_gcp(
             created_at=created_at,
         )
         _save_to_sqlite(record)
-        return {"backend": "offline_local_only", "status": "skipped", "gcs_uri": ""}
+        return {"backend": "postgresql" if storage_backend() == "postgresql" else "offline_local_only",
+                "status": "skipped", "gcs_uri": ""}
 
     def _upload_and_write() -> tuple[str, dict[str, Any]]:
         from google.cloud import firestore, storage
@@ -575,10 +407,10 @@ def _compute_sqlite_metrics(
     workspace_id: str | None = DEFAULT_WORKSPACE_ID,
 ) -> dict[str, Any]:
     db_path = _get_audit_db_path()
-    if not db_path.is_file():
+    if not storage_exists(db_path):
         return compute_audit_metrics([])
     where_sql, params = _build_tenant_where_clause(org_id, workspace_id)
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         row = conn.execute(
             f"""
             SELECT
@@ -678,7 +510,7 @@ def fetch_audit_runs(
 
     return (
         _load_from_sqlite(limit=limit, org_id=org_id, workspace_id=workspace_id),
-        "local_sqlite_fallback",
+        storage_backend(),
         bool(project_id),
     )
 
@@ -715,7 +547,7 @@ def fetch_audit_metrics(
 
     return (
         _compute_sqlite_metrics(org_id=org_id, workspace_id=workspace_id),
-        "local_sqlite_fallback",
+        storage_backend(),
         bool(project_id),
     )
 
@@ -756,14 +588,26 @@ def compute_audit_metrics(runs: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _save_shadow_to_sqlite(record: dict[str, Any]) -> None:
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO shadow_mismatches (
+                INSERT INTO shadow_mismatches (
                     mismatch_id, org_id, workspace_id, actor, file_path, function_name, inputs_repr,
                     legacy_output, modernized_output, error, gcp_sync_status, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (mismatch_id) DO UPDATE SET
+                    org_id = excluded.org_id,
+                    workspace_id = excluded.workspace_id,
+                    actor = excluded.actor,
+                    file_path = excluded.file_path,
+                    function_name = excluded.function_name,
+                    inputs_repr = excluded.inputs_repr,
+                    legacy_output = excluded.legacy_output,
+                    modernized_output = excluded.modernized_output,
+                    error = excluded.error,
+                    gcp_sync_status = excluded.gcp_sync_status,
+                    created_at = excluded.created_at
                 """,
                 (
                     record["mismatch_id"],
@@ -808,7 +652,7 @@ def record_shadow_mismatch(payload: dict[str, Any]) -> dict[str, Any]:
         os.getenv("BASELINEX_SHADOW_COLLECTION", "").strip()
         or f"{os.getenv('BASELINEX_FIRESTORE_COLLECTION', '').strip() or 'modernization_runs'}_shadow_mismatches"
     )
-    backend = "local_sqlite_fallback"
+    backend = storage_backend()
 
     if project_id:
         def _write_firestore() -> None:
@@ -877,10 +721,10 @@ def fetch_shadow_mismatches(
             pass
 
     db_path = _get_audit_db_path()
-    if not db_path.is_file():
-        return [], "local_sqlite_fallback", bool(project_id)
+    if not storage_exists(db_path):
+        return [], storage_backend(), bool(project_id)
     where_sql, params = _build_tenant_where_clause(org_id, workspace_id)
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         rows = conn.execute(
             f"""
             SELECT mismatch_id, org_id, workspace_id, actor, file_path, function_name, inputs_repr,
@@ -892,7 +736,7 @@ def fetch_shadow_mismatches(
             """,
             (*params, limit),
         ).fetchall()
-    return [dict(row) for row in rows], "local_sqlite_fallback", bool(project_id)
+    return [dict(row) for row in rows], storage_backend(), bool(project_id)
 
 
 def fetch_roi_audit_telemetry(
@@ -945,11 +789,11 @@ def fetch_roi_audit_telemetry(
             pass
 
     db_path = _get_audit_db_path()
-    if not db_path.is_file():
+    if not storage_exists(db_path):
         return empty
 
     where_sql, params = _build_tenant_where_clause(org_id, workspace_id)
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         row = conn.execute(
             f"""
             SELECT

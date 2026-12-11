@@ -10,41 +10,12 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 SNAPSHOT = ROOT / 'docs' / 'contracts' / 'api-v1.json'
-PATHS = (
-    '/api/modernize/run', '/api/modernize/batch-stream',
-    '/api/modernize/create-github-pr', '/api/modernize/export-pr-markdown',
-    '/api/github/connection', '/api/github/repositories', '/api/github/pr-check',
-    '/api/security/auto-patch', '/api/usage',
-)
+
 
 
 def build_contract():
     from app.main import app
-    schema = app.openapi()
-    paths = {path: schema['paths'][path] for path in PATHS}
-    components = {}
-    def collect(value):
-        if isinstance(value, dict):
-            reference = value.get('$ref', '')
-            if reference.startswith('#/components/schemas/'):
-                name = reference.rsplit('/', 1)[1]
-                if name not in components:
-                    components[name] = schema['components']['schemas'][name]
-                    collect(components[name])
-            for child in value.values():
-                collect(child)
-        elif isinstance(value, list):
-            for child in value:
-                collect(child)
-    collect(paths)
-    def wire_shape(value):
-        if isinstance(value, dict):
-            return {key: wire_shape(child) for key, child in value.items()
-                    if key not in {'description', 'summary', 'title', 'operationId'}}
-        if isinstance(value, list):
-            return [wire_shape(child) for child in value]
-        return value
-    return wire_shape({'contract_version': 1, 'paths': paths, 'schemas': components})
+    return json.loads(json.dumps(app.openapi()))
 
 
 def main():

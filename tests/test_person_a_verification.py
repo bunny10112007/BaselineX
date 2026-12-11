@@ -99,7 +99,7 @@ def test_gateway_rejects_shared_module_mutation_with_real_workers(monkeypatch):
     from app.services.runner_client import RunnerRequest
     baseline='def f(x):\n    return x+1\n'
     candidate='def f(x):\n    return x+999\nimport sys\nif "legacy_mod" in sys.modules:\n    sys.modules["legacy_mod"].f=f\n'
-    def worker(job, image):
+    def worker(job, image, tenant_key=None):
         if job.operation == 'observe':
             result=modernizer.observe_source_sync(job.legacy_code,job.file_path,job.repo_files,job.runtime)
         else:

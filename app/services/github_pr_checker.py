@@ -33,7 +33,19 @@ from app.services.policy_engine import (
     evaluate_policy,
     parse_policy_yaml,
 )
-from app.services.pr_exporter import GITHUB_API_BASE, GITHUB_TIMEOUT_SECONDS, _sanitize_error_text
+from app.services.pr_exporter import (
+    GITHUB_API_BASE,
+    GITHUB_TIMEOUT_SECONDS,
+    _sanitize_error_text,
+    _sha256_utf8,
+    is_trusted_pass_receipt,
+)
+from app.services.receipt_store import (
+    ReceiptStoreError,
+    VerificationReceipt,
+    get_receipt,
+    save_receipt,
+)
 from app.services.repo_scanner import MAX_FILE_CHARS, SKIP_DIR_PARTS
 from app.services.usage_meter import enforce_monthly_module_quota, record_usage_event
 
@@ -46,7 +58,13 @@ MAX_PR_FILE_CHARS = MAX_FILE_CHARS
 MAX_WEBHOOK_BODY_BYTES = 1 * 1024 * 1024
 MAX_CHECK_RUN_ANNOTATIONS = 50
 PR_CHECKABLE_ACTIONS = frozenset({"opened", "synchronize", "reopened"})
-CheckRunStatus = Literal["published", "skipped_no_token", "skipped_missing_sha", "failed"]
+CheckRunStatus = Literal[
+    "published",
+    "skipped_no_token",
+    "skipped_missing_sha",
+    "blocked_unverified",
+    "failed",
+]
 
 SUPPORTED_EXTENSION_RUNTIMES: dict[str, str] = {
     ".py": "Python 3.12",
@@ -118,6 +136,7 @@ class PrFileCheckResult(BaseModel):
     file_path: str
     target_runtime: str
     run_id: str
+    receipt_id: str | None = None
     status: Literal["VERIFIED_PARITY", "PARITY_FAILED", "CITATION_ERROR", "ERROR"]
     parity_verified: bool
     policy_passed: bool
@@ -434,7 +453,7 @@ async def fetch_pr_changed_files_from_github(
 
             candidates: list[tuple[str, str]] = []
             skipped_files: list[str] = []
-            truncated = bool(files_resp.links.get("next"))
+            truncated = False
 
             for item in raw_items:
                 if not isinstance(item, dict):
@@ -543,6 +562,70 @@ async def _resolve_pr_files_bundle(
     return FetchedPrFilesBundle(files=list(raw_res))
 
 
+def _resolve_pr_runtime_name(file_path: str, target_runtime: str) -> str:
+    fp = file_path.strip().lower()
+    rt = target_runtime.strip().lower()
+    if fp.endswith(".sql") or "postgres" in rt or rt == "sql":
+        return "sql"
+    if fp.endswith(".java") or "java" in rt:
+        return "java"
+    if fp.endswith(".cs") or "dotnet" in rt or ".net" in rt or "c#" in rt:
+        return "dotnet"
+    if fp.endswith((".js", ".cjs", ".mjs", ".ts", ".mts")) or "node" in rt or "typescript" in rt or "javascript" in rt:
+        return "node"
+    return "python"
+
+
+def _persist_pr_file_receipt(
+    *,
+    tenant: TenantContext,
+    repo_full_name: str,
+    base_sha: str,
+    file_path: str,
+    source_code: str,
+    target_runtime: str,
+    report: Any,
+    policy_ok: bool,
+) -> VerificationReceipt | None:
+    runtime = _resolve_pr_runtime_name(file_path, target_runtime)
+    # Receipt evidence comes from the runner-backed report, never an import test
+    # name, process exit status, or non-empty test artifact.
+    cases_run = getattr(report, "cases_run", 0)
+    cases_passed = getattr(report, "cases_passed", 0)
+    verification_scope = getattr(report, "verification_scope", None) or "structural_only"
+    outcome = getattr(report, "outcome", None) or "insufficient"
+    if verification_scope == "structural_only":
+        cases_run, cases_passed = 0, 0
+    if not policy_ok and outcome == "pass":
+        outcome = "fail"
+    candidate_sha = _sha256_utf8(report.modernized_code)
+    payload = {
+        "schema_version": 1,
+        "run_id": report.run_id,
+        "file_path": file_path,
+        "repo_full_name": repo_full_name,
+        "base_commit_sha": base_sha or None,
+        "source_sha256": getattr(report, "source_sha256", None) or _sha256_utf8(source_code),
+        "display_candidate_sha256": candidate_sha,
+        "candidate_sha256": getattr(report, "candidate_sha256", None) or candidate_sha,
+        "tests_sha256": getattr(report, "tests_sha256", None) or (_sha256_utf8(report.characterization_tests) if report.characterization_tests else None),
+        "baseline_snapshot_sha256": getattr(report, "baseline_snapshot_sha256", None),
+        "candidate_snapshot_sha256": getattr(report, "candidate_snapshot_sha256", None),
+        "runtime": runtime,
+        "verification_scope": verification_scope,
+        "outcome": outcome,
+        "cases_run": cases_run,
+        "cases_passed": cases_passed,
+        "policy_passed": policy_ok,
+        "runner_revision": getattr(report, "runner_revision", None),
+    }
+    try:
+        rid = save_receipt(tenant, payload)
+        return get_receipt(tenant, rid)
+    except ReceiptStoreError:
+        return None
+
+
 async def evaluate_pull_request_files(
     event: ParsedPullRequestEvent,
     *,
@@ -555,10 +638,23 @@ async def evaluate_pull_request_files(
     check_run_publisher: CheckRunPublisher | None = None,
     publish_check_run: bool = True,
     record_audit: bool = True,
+    receipt_id: str | None = None,
 ) -> GitHubPrCheckSummary:
     """Evaluate supported PR files via BaseLineX modernization, parity, and Policy-as-Code gates."""
     active_tenant = tenant or TenantContext()
     await asyncio.to_thread(enforce_monthly_module_quota, active_tenant)
+
+    provided_receipt: VerificationReceipt | None = None
+    cleaned_receipt_id = (receipt_id or "").strip() or None
+    if cleaned_receipt_id is not None:
+        try:
+            provided_receipt = await asyncio.to_thread(
+                get_receipt,
+                active_tenant,
+                cleaned_receipt_id,
+            )
+        except ReceiptStoreError as exc:
+            raise GitHubPrCheckError(exc.status_code, exc.detail) from exc
 
     bundle = await _resolve_pr_files_bundle(
         event,
@@ -578,7 +674,6 @@ async def evaluate_pull_request_files(
     else:
         active_policy = PolicyConfig()
 
-    baseline_by_path = {f.filename: f.baseline_source for f in bundle.files}
     eligible_files: list[tuple[str, str, str]] = []
     skipped_files = list(bundle.skipped_files)
     truncated = bundle.truncated
@@ -605,7 +700,10 @@ async def evaluate_pull_request_files(
         eligible_files.append((norm_path, changed.source_code, runtime))
 
     repo_files_map = {path: code for path, code, _ in eligible_files}
+    baselines = {item.filename: item.baseline_source for item in bundle.files}
+    baseline_files = {path: source for path, source in baselines.items() if source is not None}
     results: list[PrFileCheckResult] = []
+    file_receipts: list[VerificationReceipt] = []
     policy_violations: list[PrPolicyViolationSummary] = []
     passed_count = 0
     failed_count = 0
@@ -613,22 +711,39 @@ async def evaluate_pull_request_files(
     for norm_path, source_code, target_runtime in eligible_files:
         run_id = uuid.uuid4().hex[:12]
         try:
-            if baseline_by_path.get(norm_path) is None:
-                raise ModernizerServiceError(422, "Base source unavailable; this file cannot receive a parity verdict.")
+            if baselines.get(norm_path) is None:
+                raise ModernizerServiceError(422, "Baseline source is unavailable; candidate behavior cannot be certified.")
             report = await modernize_and_verify_module(
                 run_id=run_id,
                 file_path=norm_path,
-                legacy_code=baseline_by_path.get(norm_path) if baseline_by_path.get(norm_path) is not None else source_code,
+                legacy_code=baselines[norm_path],
                 candidate_code=source_code,
+                repo_full_name=event.repo_full_name,
+                base_commit_sha=event.base_sha or None,
+                baseline_repo_files=baseline_files if Path(norm_path).suffix in {".py", ".js", ".ts", ".cjs", ".mts", ".mjs"} else None,
                 target_runtime=target_runtime,
                 repo_files=repo_files_map,
                 policy=active_policy,
                 tenant=active_tenant,
             )
             policy_eval = report.policy_evaluation or evaluate_policy(report, active_policy)
-            parity_ok = report.parity.parity_verified and report.status == "VERIFIED_PARITY" and baseline_by_path.get(norm_path) is not None
+            parity_ok = report.parity.parity_verified and report.status == "VERIFIED_PARITY"
             policy_ok = policy_eval.passed
             file_passed = parity_ok and policy_ok
+
+            stored_receipt = await asyncio.to_thread(
+                _persist_pr_file_receipt,
+                tenant=active_tenant,
+                repo_full_name=event.repo_full_name,
+                base_sha=event.base_sha,
+                file_path=norm_path,
+                source_code=baselines[norm_path],
+                target_runtime=target_runtime,
+                report=report,
+                policy_ok=policy_ok,
+            )
+            if stored_receipt is not None:
+                file_receipts.append(stored_receipt)
 
             sync_status = "skipped"
             if record_audit:
@@ -657,8 +772,9 @@ async def evaluate_pull_request_files(
                     file_path=norm_path,
                     target_runtime=target_runtime,
                     run_id=run_id,
+                    receipt_id=stored_receipt.receipt_id if stored_receipt is not None else None,
                     status=report.status,
-                    parity_verified=parity_ok,
+                    parity_verified=report.parity.parity_verified,
                     policy_passed=policy_ok,
                     passed=file_passed,
                     violations=policy_eval.violations,
@@ -689,12 +805,11 @@ async def evaluate_pull_request_files(
 
     checked_files = len(results)
     completed_modules = sum(1 for item in results if item.status != "ERROR")
-    verified_modules = sum(1 for item in results if item.passed)
     await asyncio.to_thread(
         record_usage_event,
         org_id=active_tenant.org_id,
         workspace_id=active_tenant.workspace_id,
-        verified_modules=0,  # settled per verified module
+        verified_modules=0,
         parity_runs=completed_modules,
         pr_checks=1,
     )
@@ -710,7 +825,7 @@ async def evaluate_pull_request_files(
         repo=event.repo_full_name,
         pr_number=event.pr_number,
         head_sha=effective_head_sha,
-        base_ref=event.base_sha or event.base_ref,
+        base_ref=event.base_ref,
         head_ref=event.head_ref,
         installation_id=event.installation_id,
         org_id=active_tenant.org_id,
@@ -727,7 +842,13 @@ async def evaluate_pull_request_files(
     )
 
     if publish_check_run:
-        pub_kwargs: dict[str, Any] = {}
+        is_github_sourced = prefetched_files is None and event.action != "manual"
+        allow_check_run = is_github_sourced and not skipped_files and not truncated
+        pub_kwargs: dict[str, Any] = {
+            "allow_trusted_success": allow_check_run,
+            "trusted_receipts": file_receipts,
+            "base_commit_sha": event.base_sha or None,
+        }
         if github_token is not None:
             pub_kwargs["token"] = github_token
         if transport is not None:
@@ -832,18 +953,23 @@ async def publish_github_check_run(
     token: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     check_run_publisher: CheckRunPublisher | None = None,
+    allow_trusted_success: bool = False,
+    trusted_receipts: list[VerificationReceipt] | None = None,
+    base_commit_sha: str | None = None,
 ) -> CheckRunPublishResult:
-    """Publish a completed GitHub Check Run when token and head_sha are available."""
-    conclusion: Literal["success", "failure"] = (
+    """Publish a GitHub Check Run only when SHA, source verification, and passing receipts hold."""
+    raw_conclusion: Literal["success", "failure"] = (
         "success"
-        if summary.checked_files > 0 and not summary.truncated and not summary.skipped_files and summary.failed_count == 0 and len(summary.policy_violations) == 0
+        if summary.checked_files >= 1
+        and summary.failed_count == 0
+        and len(summary.policy_violations) == 0
         else "failure"
     )
     effective_sha = summary.head_sha.strip()
     if not effective_sha:
         return CheckRunPublishResult(
             status="skipped_missing_sha",
-            conclusion=conclusion,
+            conclusion=None if raw_conclusion == "success" else raw_conclusion,
             detail="Skipped Check Run publishing: head_sha is not available.",
         )
 
@@ -851,9 +977,40 @@ async def publish_github_check_run(
     if not resolved_token:
         return CheckRunPublishResult(
             status="skipped_no_token",
-            conclusion=conclusion,
+            conclusion=None if (raw_conclusion == "success" and not allow_trusted_success) else raw_conclusion,
             detail="Skipped Check Run publishing: no GitHub token configured.",
         )
+
+    if not allow_trusted_success:
+        return CheckRunPublishResult(
+            status="blocked_unverified",
+            conclusion=None,
+            detail="Blocked GitHub Check Run publishing: unverified manual/prefetched source without a validated server receipt.",
+        )
+
+    if raw_conclusion == "success":
+        receipts = list(trusted_receipts or [])
+        receipts_valid = (
+            summary.checked_files >= 1
+            and bool(base_commit_sha)
+            and len(receipts) == summary.checked_files
+            and {r.file_path for r in receipts} == {r.file_path for r in summary.results if r.passed}
+            and all(
+                is_trusted_pass_receipt(r)
+                and r.repo_full_name == summary.repo
+                and r.base_commit_sha == base_commit_sha
+                and r.org_id == summary.org_id and r.workspace_id == summary.workspace_id
+                for r in receipts
+            )
+        )
+        if not receipts_valid:
+            return CheckRunPublishResult(
+                status="blocked_unverified",
+                conclusion=None,
+                detail="Blocked trusted GitHub Check Run: passing server verification receipts are required.",
+            )
+
+    conclusion = raw_conclusion
 
     annotations = build_check_run_annotations(summary)
     title = (

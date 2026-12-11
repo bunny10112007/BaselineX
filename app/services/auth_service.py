@@ -13,8 +13,8 @@ from typing import Any
 
 from fastapi import Request
 
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
 from app.core import is_cloud_mode
+from app.core.db import _get_audit_db_path, database_session
 from app.core.tenant import (
     DEFAULT_WORKSPACE_ID,
     validate_tenant_identifier,
@@ -22,6 +22,7 @@ from app.core.tenant import (
 
 SESSION_COOKIE_NAME = "baselinex_session"
 SESSION_HEADER_NAME = "X-BaseLineX-Session"
+API_KEY_PREFIX = "blx_live_"
 
 _AUTH_REQUIRED_ENV = "BASELINEX_AUTH_REQUIRED"
 _ALLOW_SIGNUP_ENV = "BASELINEX_ALLOW_SIGNUP"
@@ -88,6 +89,32 @@ class ActiveSession:
     user: AuthUser
     token: str
     login_verified: bool
+
+
+@dataclass(frozen=True)
+class TenantApiKeyRecord:
+    """Non-secret metadata for a tenant-scoped workspace API key."""
+
+    id: str
+    key_prefix: str
+    label: str
+    org_id: str
+    workspace_id: str
+    created_by: str
+    revoked: bool
+    created_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "key_prefix": self.key_prefix,
+            "label": self.label,
+            "org_id": self.org_id,
+            "workspace_id": self.workspace_id,
+            "created_by": self.created_by,
+            "revoked": self.revoked,
+            "created_at": self.created_at,
+        }
 
 
 def _parse_bool_env(name: str, default: bool) -> bool:
@@ -310,7 +337,7 @@ def has_identity_allowlist() -> bool:
 
 def user_identity_is_safe(user: AuthUser, *, identity_verified: bool = False) -> bool:
     """Reject legacy shared scopes and unverified allowlisted identities."""
-    with _sqlite_session(_get_audit_db_path()) as conn:
+    with database_session(_get_audit_db_path()) as conn:
         collision = conn.execute(
             "SELECT 1 FROM users WHERE org_id = ? AND workspace_id = ? AND id != ? LIMIT 1",
             (user.org_id, user.workspace_id, user.id),
@@ -340,7 +367,7 @@ def create_session(
     verified_flag = 1 if login_verified else 0
 
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             conn.execute(
                 """
@@ -370,7 +397,7 @@ def register_user(
     org_name: str | None = None,
     workspace_name: str | None = None,
 ) -> tuple[AuthUser, str, str]:
-    """Create a new user + tenant workspace and issue an initial verified session."""
+    """Create a new user + tenant workspace and issue an initial session."""
     normalized_email = normalize_email(email)
     if has_identity_allowlist():
         raise NotAuthorizedError("Verified OAuth sign-in is required when identity allowlists are configured.")
@@ -403,7 +430,7 @@ def register_user(
 
     db_path = _get_audit_db_path()
     try:
-        with _sqlite_session(db_path) as conn:
+        with database_session(db_path) as conn:
             with conn:
                 conn.execute(
                     """
@@ -425,7 +452,7 @@ def register_user(
     except sqlite3.IntegrityError as exc:
         raise EmailAlreadyExistsError("An account with this email already exists.") from exc
 
-    raw_token, expires_at = create_session(user, login_verified=True)
+    raw_token, expires_at = create_session(user, login_verified=False)
     return user, raw_token, expires_at
 
 
@@ -439,7 +466,7 @@ def authenticate_user(*, email: str, password: str) -> tuple[AuthUser, str, str]
         return None
 
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         row = conn.execute(
             f"SELECT {_USER_PUBLIC_COLUMNS}, password_hash FROM users WHERE email = ?",
             (normalized_email,),
@@ -467,7 +494,7 @@ def get_session_by_token(raw_token: str) -> ActiveSession | None:
         return None
     token_hash = hash_session_token(cleaned)
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         row = conn.execute(
             f"""
             SELECT u.{_USER_PUBLIC_COLUMNS.replace(', ', ', u.')}, s.expires_at, s.login_verified, s.identity_verified
@@ -528,7 +555,7 @@ def verify_active_session_login(
 
     if password is not None and password != "":
         db_path = _get_audit_db_path()
-        with _sqlite_session(db_path) as conn:
+        with database_session(db_path) as conn:
             row = conn.execute(
                 "SELECT password_hash FROM users WHERE id = ?",
                 (active.user.id,),
@@ -540,12 +567,14 @@ def verify_active_session_login(
 
     token_hash = hash_session_token(active.token)
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
-            conn.execute(
-                "UPDATE user_sessions SET login_verified = 1 WHERE token_hash = ? AND revoked = 0",
-                (token_hash,),
+            updated = conn.execute(
+                "UPDATE user_sessions SET login_verified = 1 WHERE token_hash = ? AND revoked = 0 AND expires_at > ?",
+                (token_hash, _utc_now().isoformat()),
             )
+            if updated.rowcount != 1:
+                raise InvalidCredentialsError("Active session not found or expired.")
     return ActiveSession(user=active.user, token=active.token, login_verified=True)
 
 
@@ -556,7 +585,7 @@ def revoke_session_token(raw_token: str | None) -> bool:
         return False
     token_hash = hash_session_token(cleaned)
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             cur = conn.execute(
                 "UPDATE user_sessions SET revoked = 1 WHERE token_hash = ? AND revoked = 0",
@@ -624,3 +653,138 @@ def get_request_session_user(request: Request) -> AuthUser | None:
     """Return cached or freshly resolved session AuthUser for the request."""
     active = get_request_session(request)
     return active.user if active is not None else None
+
+
+def hash_api_key(raw_key: str) -> str:
+    """Hash a raw workspace API key with SHA-256 before persistence or lookup."""
+    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+
+def _row_to_api_key_record(row: Any) -> TenantApiKeyRecord:
+    return TenantApiKeyRecord(
+        id=str(row["id"]),
+        key_prefix=str(row["key_prefix"]),
+        label=str(row["label"]),
+        org_id=str(row["org_id"]),
+        workspace_id=str(row["workspace_id"]),
+        created_by=str(row["created_by"]),
+        revoked=bool(row["revoked"]),
+        created_at=str(row["created_at"]),
+    )
+
+
+def create_tenant_api_key(
+    *,
+    label: str,
+    org_id: str,
+    workspace_id: str,
+    created_by: str,
+) -> tuple[TenantApiKeyRecord, str]:
+    """Generate a tenant-scoped blx_live_ API key, storing only its SHA-256 hash and short prefix."""
+    cleaned_label = (label or "").strip()
+    if not cleaned_label:
+        raise ValueError("API key label must not be empty.")
+    if len(cleaned_label) > 80 or any(ord(ch) < 32 for ch in cleaned_label):
+        raise ValueError("API key label contains invalid characters or exceeds 80 chars.")
+
+    clean_org = validate_tenant_identifier(org_id, "org_id")
+    clean_ws = validate_tenant_identifier(workspace_id, "workspace_id")
+    clean_actor = (created_by or "").strip() or "local_dev"
+
+    raw_key = f"{API_KEY_PREFIX}{secrets.token_urlsafe(32)}"
+    key_hash = hash_api_key(raw_key)
+    key_prefix = f"{raw_key[:16]}..."
+    created_at = _utc_now().isoformat()
+    record = TenantApiKeyRecord(
+        id=f"key_{uuid.uuid4().hex[:16]}",
+        key_prefix=key_prefix,
+        label=cleaned_label,
+        org_id=clean_org,
+        workspace_id=clean_ws,
+        created_by=clean_actor,
+        revoked=False,
+        created_at=created_at,
+    )
+
+    db_path = _get_audit_db_path()
+    with database_session(db_path) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO api_keys (
+                    id, key_hash, key_prefix, label, org_id, workspace_id, created_by, revoked, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+                """,
+                (
+                    record.id,
+                    key_hash,
+                    record.key_prefix,
+                    record.label,
+                    record.org_id,
+                    record.workspace_id,
+                    record.created_by,
+                    record.created_at,
+                ),
+            )
+    return record, raw_key
+
+
+def list_tenant_api_keys(*, org_id: str, workspace_id: str) -> list[TenantApiKeyRecord]:
+    """List non-secret API key metadata scoped to a single org/workspace."""
+    clean_org = validate_tenant_identifier(org_id, "org_id")
+    clean_ws = validate_tenant_identifier(workspace_id, "workspace_id")
+    db_path = _get_audit_db_path()
+    with database_session(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, key_prefix, label, org_id, workspace_id, created_by, revoked, created_at
+            FROM api_keys
+            WHERE org_id = ? AND workspace_id = ?
+            ORDER BY created_at DESC
+            """,
+            (clean_org, clean_ws),
+        ).fetchall()
+    return [_row_to_api_key_record(row) for row in rows]
+
+
+def revoke_tenant_api_key(*, key_id: str, org_id: str, workspace_id: str) -> bool:
+    """Revoke an API key only if it belongs to the caller's org/workspace."""
+    cleaned_id = (key_id or "").strip()
+    if not cleaned_id:
+        return False
+    clean_org = validate_tenant_identifier(org_id, "org_id")
+    clean_ws = validate_tenant_identifier(workspace_id, "workspace_id")
+    db_path = _get_audit_db_path()
+    with database_session(db_path) as conn:
+        with conn:
+            cur = conn.execute(
+                """
+                UPDATE api_keys
+                SET revoked = 1
+                WHERE id = ? AND org_id = ? AND workspace_id = ? AND revoked = 0
+                """,
+                (cleaned_id, clean_org, clean_ws),
+            )
+        return cur.rowcount > 0
+
+
+def resolve_tenant_api_key(raw_key: str) -> TenantApiKeyRecord | None:
+    """Resolve an active, unrevoked blx_live_ API key to its bound tenant metadata."""
+    cleaned = (raw_key or "").strip()
+    if not cleaned.startswith(API_KEY_PREFIX) or len(cleaned) < len(API_KEY_PREFIX) + 16:
+        return None
+    key_hash = hash_api_key(cleaned)
+    db_path = _get_audit_db_path()
+    with database_session(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT id, key_prefix, label, org_id, workspace_id, created_by, revoked, created_at
+            FROM api_keys
+            WHERE key_hash = ? AND revoked = 0
+            LIMIT 1
+            """,
+            (key_hash,),
+        ).fetchone()
+    if row is None:
+        return None
+    return _row_to_api_key_record(row)

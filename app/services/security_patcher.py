@@ -22,7 +22,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.security_gate import prepare_deployable_code
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+from app.core.db import _get_audit_db_path, database_session
 from app.core.tenant import (
     DEFAULT_ACTOR,
     DEFAULT_ORG_ID,
@@ -812,7 +812,7 @@ def _read_cached_advisories(dep: ParsedDependency, ttl_seconds: int) -> list[dic
         return None
     norm_name = _normalize_pkg_name(dep.ecosystem, dep.name)
     now_epoch = time.time()
-    with _sqlite_session(_get_audit_db_path()) as conn:
+    with database_session(_get_audit_db_path()) as conn:
         row = conn.execute(
             """
             SELECT advisories_json, fetched_at_epoch
@@ -837,7 +837,7 @@ def _write_cached_advisories(dep: ParsedDependency, raw_vulns: list[dict[str, An
     norm_name = _normalize_pkg_name(dep.ecosystem, dep.name)
     now_epoch = time.time()
     payload_json = json.dumps(raw_vulns)
-    with _sqlite_session(_get_audit_db_path()) as conn:
+    with database_session(_get_audit_db_path()) as conn:
         with conn:
             conn.execute(
                 """
@@ -1644,16 +1644,8 @@ def extract_security_files_from_zip(zip_bytes: bytes) -> list[tuple[str, str]]:
                             continue
                         if len(extracted) >= MAX_SECURITY_FILES:
                             break
-                        if info.file_size > MAX_UNCOMPRESSED_BYTES - total_uncompressed:
-                            raise SecurityPatchError(413, "Uncompressed archive exceeds the 30 MB safety limit.")
-                        chunks = []
-                        with zf.open(info) as member:
-                            while chunk := member.read(65536):
-                                total_uncompressed += len(chunk)
-                                if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
-                                    raise SecurityPatchError(413, "Uncompressed archive exceeds the 30 MB safety limit.")
-                                chunks.append(chunk)
-                        raw = b"".join(chunks)
+                        raw = zf.read(info)
+                        total_uncompressed += len(raw)
                         if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                             raise SecurityPatchError(
                                 413, "Uncompressed archive exceeds the 30 MB safety limit."
@@ -1883,7 +1875,7 @@ async def run_security_auto_patch(
             record_usage_event,
             org_id=active_tenant.org_id,
             workspace_id=active_tenant.workspace_id,
-            verified_modules=0,  # settled per verified module
+            verified_modules=0,
             parity_runs=max(1, verified_code_files + failed_code_files),
         )
 

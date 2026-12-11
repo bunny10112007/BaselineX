@@ -381,3 +381,56 @@ def test_cloud_rechecks_endpoint_before_outbound_request(monkeypatch):
             user_prompt="usr", plan_schema_cls=ModernizationPlan,
             transport=httpx.MockTransport(lambda _: pytest.fail("Outbound call must be blocked")),
         )
+
+
+@pytest.mark.parametrize("provider", ["gemini", "openai_compatible"])
+def test_readiness_tracks_operator_key_independently_of_model_overrides(monkeypatch, provider):
+    monkeypatch.delenv("BASELINEX_OFFLINE_MODE", raising=False)
+    monkeypatch.setenv("BASELINEX_LLM_PROVIDER", provider)
+    monkeypatch.setenv("BASELINEX_LLM_BASE_URL", "https://llm.example/v1")
+    monkeypatch.setenv("BASELINEX_LLM_API_KEY", "operator-secret")
+    for header_model in (None, "user-selected-model"):
+        config = resolve_llm_config(header_model=header_model)
+        readiness = llm_provider.get_llm_readiness_status(config)
+        assert readiness["key_mode"] == "operator_provided"
+        assert readiness["ai_configured"] is True
+        assert "operator-secret" not in json.dumps(readiness)
+        assert "_api_key_source" not in config.model_dump()
+    # Even an identical key explicitly supplied by the user is a request key.
+    byo_config = resolve_llm_config(header_api_key="operator-secret")
+    assert llm_provider.get_llm_readiness_status(byo_config)["key_mode"] == "byo_request_key"
+
+
+@pytest.mark.parametrize(
+    "runner_url, token, valid",
+    [
+        ("", "", False),
+        ("http://runner.example", "x" * 32, False),
+        ("https://runner.example", "short", False),
+        ("https://runner.example/jobs", "x" * 32, False),
+        ("https://runner.example?token=secret", "x" * 32, False),
+        ("https://user:secret@runner.example", "x" * 32, False),
+        ("https://runner.example:443", "x" * 32, True),
+    ],
+)
+def test_readiness_uses_execution_runner_validation(monkeypatch, runner_url, token, valid):
+    monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
+    monkeypatch.setenv("BASELINEX_RUNNER_URL", runner_url)
+    monkeypatch.setenv("BASELINEX_RUNNER_TOKEN", token)
+    readiness = llm_provider.get_llm_readiness_status(resolve_llm_config())
+    assert readiness["runner_ready"] is valid
+    assert readiness["dedicated_runner_configured"] is valid
+    assert any("runner" in warning.lower() for warning in readiness["warnings"]) is (not valid)
+    assert "secret" not in json.dumps(readiness)
+
+
+def test_readiness_distinguishes_operator_and_user_keyless_endpoints(monkeypatch):
+    monkeypatch.delenv("BASELINEX_OFFLINE_MODE", raising=False)
+    monkeypatch.setenv("BASELINEX_LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("BASELINEX_LLM_BASE_URL", "https://operator.example/v1")
+    operator = llm_provider.get_llm_readiness_status(resolve_llm_config(header_model="user-model"))
+    assert operator["key_mode"] == "operator_provided"
+    assert operator["key_mode_label"] == "Operator-provided AI endpoint"
+    user = llm_provider.get_llm_readiness_status(resolve_llm_config(header_base_url="http://localhost:11434/v1"))
+    assert user["key_mode"] == "byo_request_key"
+    assert user["key_mode_label"] == "User-provided AI endpoint"

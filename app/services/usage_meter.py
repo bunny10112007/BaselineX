@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+from app.core.db import _get_audit_db_path, database_session, postgres_url, storage_exists
 from app.core.tenant import (
     DEFAULT_ORG_ID,
     DEFAULT_WORKSPACE_ID,
@@ -122,7 +122,7 @@ def record_usage_event(
     now_iso = datetime.now(timezone.utc).isoformat()
 
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         with conn:
             conn.execute(
                 """
@@ -189,14 +189,14 @@ def fetch_usage_summary(
 
     db_path = _get_audit_db_path()
     rows: list[WorkspaceUsageEntry] = []
-    if db_path.is_file():
+    if storage_exists(db_path):
         clauses = ["org_id = ?", "period = ?"]
         params: list[str] = [resolved_org, active_period]
         if resolved_ws is not None:
             clauses.append("workspace_id = ?")
             params.append(resolved_ws)
         where_sql = "WHERE " + " AND ".join(clauses)
-        with _sqlite_session(db_path) as conn:
+        with database_session(db_path) as conn:
             db_rows = conn.execute(
                 f"""
                 SELECT org_id, workspace_id, period, verified_modules, parity_runs, pr_checks, updated_at
@@ -269,33 +269,63 @@ def enforce_monthly_module_quota(
     return summary
 
 
-# Reservations and successful-module settlement share one SQLite write transaction.
-# Leases survive process crashes and expire after the bounded execution window.
+# Reservations and successful-module settlement share a database transaction.
+# PostgreSQL locks each tenant/period; SQLite locks its single writer database.
+def _lock_module_usage(conn, tenant, period):
+    if postgres_url():
+        import hashlib
+        import json
+        key = json.dumps([tenant.org_id, tenant.workspace_id, period], separators=(",", ":"))
+        lock_id = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big", signed=True)
+        conn.execute("SELECT pg_advisory_xact_lock(?)", (lock_id,))
+    else:
+        conn.execute("BEGIN IMMEDIATE")
+
+
 def _reserve_module(tenant, reservation):
     import time
-    with _sqlite_session(_get_audit_db_path()) as conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS module_reservations (id TEXT PRIMARY KEY, org_id TEXT, workspace_id TEXT, period TEXT, expires REAL)")
-        conn.commit()
-        conn.execute("BEGIN IMMEDIATE")
+    period = current_billing_period()
+    with database_session(_get_audit_db_path()) as conn:
+        _lock_module_usage(conn, tenant, period)
         conn.execute("DELETE FROM module_reservations WHERE expires < ?", (time.time(),))
-        period = current_billing_period()
-        used = conn.execute("SELECT COALESCE(SUM(verified_modules),0) FROM tenant_usage_monthly WHERE org_id=? AND workspace_id=? AND period=?", (tenant.org_id, tenant.workspace_id, period)).fetchone()[0]
-        active = conn.execute("SELECT COUNT(*) FROM module_reservations WHERE org_id=? AND workspace_id=? AND period=?", (tenant.org_id, tenant.workspace_id, period)).fetchone()[0]
+        scope = (tenant.org_id, tenant.workspace_id, period)
+        used = conn.execute(
+            "SELECT COALESCE(SUM(verified_modules),0) AS used FROM tenant_usage_monthly "
+            "WHERE org_id=? AND workspace_id=? AND period=?", scope,
+        ).fetchone()["used"]
+        active = conn.execute(
+            "SELECT COUNT(*) AS active FROM module_reservations "
+            "WHERE org_id=? AND workspace_id=? AND period=?", scope,
+        ).fetchone()["active"]
         quota = get_monthly_module_quota()
         if quota is not None and used + active >= quota:
-            raise QuotaExceededError(org_id=tenant.org_id, workspace_id=tenant.workspace_id, used=used + active, quota=quota, period=period)
-        conn.execute("INSERT INTO module_reservations VALUES (?,?,?,?,?)", (reservation,tenant.org_id,tenant.workspace_id,period,time.time()+3600))
-        conn.commit()
-        return period
+            raise QuotaExceededError(org_id=tenant.org_id, workspace_id=tenant.workspace_id,
+                                     used=used + active, quota=quota, period=period)
+        conn.execute("INSERT INTO module_reservations (id,org_id,workspace_id,period,expires) VALUES (?,?,?,?,?)",
+                     (reservation, *scope, time.time()+3600))
+    return period
 
 
 def _settle_module(tenant, reservation, period, verified):
-    with _sqlite_session(_get_audit_db_path()) as conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with database_session(_get_audit_db_path()) as conn:
+        _lock_module_usage(conn, tenant, period)
+        # Settlement is idempotent: replaying it cannot charge twice or charge a
+        # reservation belonging to another tenant.
+        existing = conn.execute(
+            "SELECT id FROM module_reservations WHERE id=? AND org_id=? AND workspace_id=? AND period=?",
+            (reservation, tenant.org_id, tenant.workspace_id, period),
+        ).fetchone()
+        if existing is None:
+            return
         if verified:
-            conn.execute("INSERT INTO tenant_usage_monthly (org_id,workspace_id,period,verified_modules,parity_runs,pr_checks,updated_at) VALUES (?,?,?,1,0,0,?) ON CONFLICT(org_id,workspace_id,period) DO UPDATE SET verified_modules=verified_modules+1", (tenant.org_id,tenant.workspace_id,period,datetime.now(timezone.utc).isoformat()))
-        conn.execute("DELETE FROM module_reservations WHERE id=?", (reservation,))
-        conn.commit()
+            conn.execute(
+                "INSERT INTO tenant_usage_monthly (org_id,workspace_id,period,verified_modules,parity_runs,pr_checks,updated_at) "
+                "VALUES (?,?,?,1,0,0,?) ON CONFLICT(org_id,workspace_id,period) DO UPDATE SET "
+                "verified_modules=tenant_usage_monthly.verified_modules+1, updated_at=excluded.updated_at",
+                (tenant.org_id,tenant.workspace_id,period,datetime.now(timezone.utc).isoformat()),
+            )
+        conn.execute("DELETE FROM module_reservations WHERE id=? AND org_id=? AND workspace_id=? AND period=?",
+                     (reservation, tenant.org_id, tenant.workspace_id, period))
 
 
 _pending_reservation_cleanup = set()
@@ -335,5 +365,8 @@ def metered_module(fn):
             verified = report.status == "VERIFIED_PARITY" and report.parity.parity_verified and (report.policy_evaluation is None or report.policy_evaluation.passed)
             return report
         finally:
-            await asyncio.shield(asyncio.to_thread(_settle_module, tenant, reservation, period, verified))
+            settlement = asyncio.create_task(asyncio.to_thread(_settle_module, tenant, reservation, period, verified))
+            _pending_reservation_cleanup.add(settlement)
+            settlement.add_done_callback(_pending_reservation_cleanup.discard)
+            await asyncio.shield(settlement)
     return wrapped

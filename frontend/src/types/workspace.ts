@@ -34,8 +34,8 @@ export interface OAuthProvidersStatus {
 export interface AuthStatusResponse {
   authenticated: boolean;
   auth_required: boolean;
-  login_gate_enabled?: boolean;
-  login_verified?: boolean;
+  login_gate_enabled: boolean;
+  login_verified: boolean;
   allow_signup: boolean;
   oauth_providers?: OAuthProvidersStatus;
   user: AuthUser | null;
@@ -43,17 +43,37 @@ export interface AuthStatusResponse {
 
 export interface AuthLoginResponse {
   user: AuthUser;
-  session_token: string;
   expires_at: string;
-  login_verified?: boolean;
-  login_gate_enabled?: boolean;
+  login_verified: boolean;
+  login_gate_enabled: boolean;
+}
+
+export interface TenantApiKeyRecord {
+  id: string;
+  key_prefix: string;
+  label: string;
+  org_id: string;
+  workspace_id: string;
+  created_by: string;
+  revoked: boolean;
+  created_at: string;
+}
+
+export interface ListTenantApiKeysResponse {
+  org_id: string;
+  workspace_id: string;
+  api_keys: TenantApiKeyRecord[];
+}
+
+export interface CreateTenantApiKeyResponse {
+  api_key: TenantApiKeyRecord;
+  raw_key: string;
 }
 
 export interface WorkspaceConfig {
   org_id: string;
   workspace_id: string;
   api_key: string;
-  session_token?: string;
   llm_provider?: LlmProviderType;
   llm_model?: string;
   llm_base_url?: string;
@@ -65,13 +85,14 @@ export function getDefaultWorkspaceConfig(): WorkspaceConfig {
     org_id: DEFAULT_ORG_ID,
     workspace_id: DEFAULT_WORKSPACE_ID,
     api_key: "",
-    session_token: "",
     llm_provider: "gemini",
     llm_model: "",
     llm_base_url: "",
     llm_api_key: "",
   };
 }
+
+let volatileKeys = { api_key: "", llm_api_key: "" };
 
 export function loadWorkspaceConfig(): WorkspaceConfig {
   const fallback = getDefaultWorkspaceConfig();
@@ -80,10 +101,17 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
   }
   try {
     const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) return { ...fallback, ...volatileKeys };
     const parsed = JSON.parse(raw) as Partial<WorkspaceConfig> | null;
     if (!parsed || typeof parsed !== "object") return fallback;
+    // Scrub credentials saved by older clients on their first read.
+    if ("api_key" in parsed || "session_token" in parsed || "llm_api_key" in parsed) {
+      const safe = { ...parsed } as Record<string, unknown>;
+      for (const field of ["api_key", "session_token", "llm_api_key"]) delete safe[field];
+      window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(safe));
+    }
     return {
+      ...volatileKeys,
       org_id:
         typeof parsed.org_id === "string" && parsed.org_id.trim()
           ? parsed.org_id.trim()
@@ -92,13 +120,10 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
         typeof parsed.workspace_id === "string" && parsed.workspace_id.trim()
           ? parsed.workspace_id.trim()
           : DEFAULT_WORKSPACE_ID,
-      api_key: typeof parsed.api_key === "string" ? parsed.api_key : "",
-      session_token: typeof parsed.session_token === "string" ? parsed.session_token : "",
       llm_provider:
         parsed.llm_provider === "openai_compatible" ? "openai_compatible" : "gemini",
       llm_model: typeof parsed.llm_model === "string" ? parsed.llm_model : "",
       llm_base_url: typeof parsed.llm_base_url === "string" ? parsed.llm_base_url : "",
-      llm_api_key: typeof parsed.llm_api_key === "string" ? parsed.llm_api_key : "",
     };
   } catch {
     return fallback;
@@ -108,7 +133,9 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
 export function saveWorkspaceConfig(config: WorkspaceConfig): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(config));
+    const { api_key, llm_api_key, ...preferences } = config;
+    volatileKeys = { api_key, llm_api_key: llm_api_key ?? "" };
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(preferences));
     window.dispatchEvent(new Event(WORKSPACE_CHANGE_EVENT));
   } catch {
     // Ignore private browsing or storage quota errors
@@ -127,11 +154,6 @@ export function buildWorkspaceHeaders(
   if (trimmedKey) {
     headers.set("X-API-Key", trimmedKey);
   }
-  const sessionToken = (active.session_token ?? "").trim();
-  if (sessionToken) {
-    headers.set("X-BaseLineX-Session", sessionToken);
-  }
-
   const provider = active.llm_provider ?? "gemini";
   const llmModel = (active.llm_model ?? "").trim();
   const llmBaseUrl = (active.llm_base_url ?? "").trim();

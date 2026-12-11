@@ -23,3 +23,7 @@ The public API sends parity and trace jobs to an operator-configured HTTPS gatew
 Python and Node parity requests now collect baseline and candidate observations in separate disposable containers. The trusted gateway compares those observations and also requires the original characterization/fuzz suite to pass. Source/test mutation is rejected by the worker. This needs deployment testing on the actual gVisor host; mocked transport tests do not establish isolation.
 
 The job image now includes Java 21 and the .NET 8 SDK. Structural fallback is explicitly unverified. SQL remains a SQLite projection, not PostgreSQL execution. Native toolchain checks currently compare program output; they do not prove all methods equivalent.
+
+## Service configuration details
+
+Use the same high-entropy `BASELINEX_RUNNER_TOKEN` on gateway and public API. HMAC signing uses that token unless `BASELINEX_RUNNER_SIGNING_SECRET` is set; a separate signing secret must match on both services. The URL must be an HTTPS origin without a path/query or embedded credentials. Set `BASELINEX_RUNNER_REVISION` on the gateway to its executing build/commit identity. Run one Uvicorn gateway worker on each dedicated Docker host because startup orphan cleanup operates on that host’s runner-labelled containers. A caller disconnect does not free its concurrency slot until execution actually ends.

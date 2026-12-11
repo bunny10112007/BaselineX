@@ -58,7 +58,7 @@ interface AuthPageProps {
   onAuthSuccess: (auth: AuthLoginResponse) => void;
   onVerifyLoginSuccess?: (user: AuthUser) => void;
   onSignOut?: () => void;
-  onApiKeyAuth: (apiKey: string, orgId: string, workspaceId: string) => void;
+  onApiKeyAuth?: (apiKey: string, orgId: string, workspaceId: string) => void;
   onContinueDemo?: () => void;
 }
 
@@ -202,8 +202,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         );
         return;
       }
-      if (onVerifyLoginSuccess && body?.user) {
+      if (onVerifyLoginSuccess && body?.authenticated === true && body.login_verified === true && body.user) {
+        setVerifyPassword("");
         onVerifyLoginSuccess(body.user as AuthUser);
+      } else {
+        setVerifyError("Login verification was not confirmed.");
       }
     } catch {
       setVerifyError("Network error while confirming login verification.");
@@ -313,7 +316,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         );
         return;
       }
-      onApiKeyAuth(cleanedKey, cleanOrg, cleanWs);
+      onApiKeyAuth?.(cleanedKey, cleanOrg, cleanWs);
     } catch {
       setApiKeyError("Network error while verifying API key.");
     } finally {
@@ -675,7 +678,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             )}
 
             {/* Collapsible API Key Sign-In (disabled when strict Login Gate requires user verification) */}
-            {!loginGateEnabled && (
+            {onApiKeyAuth && !loginGateEnabled && (
             <div className="pt-3 border-t border-white/[0.08]">
               <button
                 type="button"

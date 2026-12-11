@@ -1,14 +1,22 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.auth import require_api_key
-from app.core.github_access import require_server_github_access, webhook_repository_tenant
-from app.core.tenant import TenantContext, get_tenant_context
+from app.core.github_access import require_github_session_user, verify_github_repo_access, webhook_repository_tenant
+from app.core.tenant import TenantContext, get_tenant_context, resolve_tenant_context
 from app.services import github_pr_checker
+from app.services.github_connection import (
+    GitHubConnectionError,
+    GitHubConnectionStatus,
+    connect_user_github_account,
+    disconnect_user_github_connection,
+    get_user_github_connection_status,
+)
 from app.services.github_pr_checker import (
     GITHUB_REPO_RE,
     MAX_PR_CHANGED_FILES,
@@ -53,6 +61,7 @@ class ManualPrCheckRequest(BaseModel):
     installation_id: int | None = Field(default=None, ge=1)
     github_token: str | None = Field(default=None, max_length=400)
     policy_yaml: str | None = Field(default=None, max_length=20_000)
+    receipt_id: str | None = Field(default=None, max_length=128)
     files: list[ManualPrFileInput] | None = Field(default=None, max_length=MAX_PR_CHANGED_FILES)
 
     @field_validator("repo_full_name")
@@ -82,6 +91,28 @@ class ManualPrCheckRequest(BaseModel):
         if not cleaned or any(ch.isspace() for ch in cleaned) or ".." in cleaned:
             raise ValueError("Git ref must not be blank, contain spaces, or contain '..'.")
         return cleaned
+
+
+def _resolve_webhook_tenant(
+    request: Request,
+    query_org_id: str | None,
+    query_workspace_id: str | None,
+) -> TenantContext:
+    header_tenant = get_tenant_context(request)
+    if query_org_id is None and query_workspace_id is None:
+        return header_tenant
+    try:
+        return resolve_tenant_context(
+            org_id=query_org_id if query_org_id is not None else header_tenant.org_id,
+            workspace_id=(
+                query_workspace_id
+                if query_workspace_id is not None
+                else header_tenant.workspace_id
+            ),
+            actor=header_tenant.actor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post(
@@ -136,12 +167,112 @@ async def handle_github_webhook(
     try:
         parsed_event = github_pr_checker.parse_pull_request_webhook(payload)
         tenant = webhook_repository_tenant(parsed_event.repo_full_name)
+        if ((org_id is not None and org_id != tenant.org_id)
+                or (workspace_id is not None and workspace_id != tenant.workspace_id)):
+            raise HTTPException(403, "Webhook workspace does not match repository authorization.")
         return await github_pr_checker.evaluate_pull_request_files(
             parsed_event,
             tenant=tenant,
         )
     except GitHubPrCheckError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+class ConnectGitHubRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    github_token: str = Field(min_length=1, max_length=400)
+
+    @field_validator("github_token")
+    @classmethod
+    def _validate_token(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("github_token must not be blank.")
+        return cleaned
+
+
+class GitHubRepoAccessResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    repo_full_name: str
+    authorized: bool
+    login: str
+
+
+@router.get("/connection", response_model=GitHubConnectionStatus)
+async def get_github_connection(request: Request) -> GitHubConnectionStatus:
+    """Return strict {connected, login} status for the authenticated user session."""
+    user, tenant = require_github_session_user(request)
+    try:
+        return await asyncio.to_thread(
+            get_user_github_connection_status,
+            user.id,
+            org_id=tenant.org_id,
+            workspace_id=tenant.workspace_id,
+        )
+    except GitHubConnectionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.post("/connection", response_model=GitHubConnectionStatus)
+async def connect_github_account(
+    req: ConnectGitHubRequest,
+    request: Request,
+) -> GitHubConnectionStatus:
+    """Verify and store an encrypted GitHub token for the authenticated session user."""
+    user, tenant = require_github_session_user(request)
+    transport = getattr(request.app.state, "github_http_transport", None)
+    try:
+        return await connect_user_github_account(
+            user_id=user.id,
+            org_id=tenant.org_id,
+            workspace_id=tenant.workspace_id,
+            github_token=req.github_token,
+            transport=transport,
+        )
+    except GitHubConnectionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.delete("/connection", response_model=GitHubConnectionStatus)
+async def disconnect_github_account(request: Request) -> GitHubConnectionStatus:
+    """Disconnect the authenticated user's GitHub token."""
+    user, tenant = require_github_session_user(request)
+    try:
+        return await asyncio.to_thread(
+            disconnect_user_github_connection,
+            user.id,
+            org_id=tenant.org_id,
+            workspace_id=tenant.workspace_id,
+        )
+    except GitHubConnectionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.get("/repos/{owner}/{repo}/access", response_model=GitHubRepoAccessResponse)
+async def check_github_repo_access(
+    owner: str,
+    repo: str,
+    request: Request,
+    require_push: bool = Query(default=False),
+) -> GitHubRepoAccessResponse:
+    """Recheck repository access using the authenticated user's connected GitHub token."""
+    user, tenant = require_github_session_user(request)
+    repo_full_name = f"{owner.strip()}/{repo.strip()}"
+    transport = getattr(request.app.state, "github_http_transport", None)
+    _token, login = await verify_github_repo_access(
+        user,
+        tenant,
+        repo_full_name,
+        require_push=require_push,
+        transport=transport,
+    )
+    return GitHubRepoAccessResponse(
+        repo_full_name=repo_full_name,
+        authorized=True,
+        login=login,
+    )
 
 
 @router.post(
@@ -155,8 +286,20 @@ async def trigger_manual_pr_check(
     tenant: TenantContext = Depends(get_tenant_context),
 ) -> GitHubPrCheckSummary:
     """Manual/CI trigger to verify changed PR files against parity and .baselinex.yml policy."""
-    if not (req.github_token or "").strip():
-        require_server_github_access(request, req.repo_full_name, tenant)
+    transport = getattr(request.app.state, "github_http_transport", None)
+    resolved_token = req.github_token
+    if req.files is None and resolved_token is None:
+        session_user = getattr(request.state, "session_user", None)
+        if session_user is not None:
+            user, locked_tenant = require_github_session_user(request)
+            tenant = locked_tenant
+            resolved_token, _ = await verify_github_repo_access(
+                user,
+                tenant,
+                req.repo_full_name,
+                transport=transport,
+            )
+
     event = ParsedPullRequestEvent(
         action="manual",
         installation_id=req.installation_id,
@@ -185,74 +328,9 @@ async def trigger_manual_pr_check(
             tenant=tenant,
             policy_yaml=req.policy_yaml,
             prefetched_files=prefetched,
-            github_token=req.github_token,
+            github_token=resolved_token,
+            receipt_id=req.receipt_id,
+            transport=transport,
         )
     except GitHubPrCheckError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-
-
-# Repository connection is separate from OAuth sign-in and operator credentials.
-def _connection_user(request: Request):
-    user = getattr(request.state, "session_user", None)
-    if user is None:
-        raise HTTPException(403, "Sign in to BaseLineX to connect a GitHub account.")
-    return user
-
-
-class ConnectGitHubRequest(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-    token: str = Field(min_length=1, max_length=400, repr=False)
-
-
-class GitHubConnectionResponse(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-    connected: bool
-    login: str | None = None
-
-
-class ConnectedGitHubRepository(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-    full_name: str
-    default_branch: str
-    private: bool
-
-
-class GitHubRepositoriesResponse(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-    repositories: list[ConnectedGitHubRepository]
-    page: int = Field(ge=1)
-    has_more: bool
-
-
-def _transport(request):
-    return getattr(request.app.state, "github_connection_transport", None)
-
-
-@router.get("/connection", response_model=GitHubConnectionResponse, dependencies=[Depends(require_api_key)])
-async def github_connection_status(request: Request):
-    import asyncio
-    from app.services.github_connection import connection_status
-    return await asyncio.to_thread(connection_status, _connection_user(request))
-
-
-@router.post("/connection", response_model=GitHubConnectionResponse, dependencies=[Depends(require_api_key)])
-async def connect_github_account(payload: ConnectGitHubRequest, request: Request):
-    from app.services.github_connection import connect
-    token = payload.token.strip()
-    if not token:
-        raise HTTPException(422, "GitHub token must not be blank.")
-    return await connect(_connection_user(request), token, transport=_transport(request))
-
-
-@router.delete("/connection", response_model=GitHubConnectionResponse, dependencies=[Depends(require_api_key)])
-async def disconnect_github_account(request: Request):
-    import asyncio
-    from app.services.github_connection import disconnect
-    await asyncio.to_thread(disconnect, _connection_user(request))
-    return {"connected": False, "login": None}
-
-
-@router.get("/repositories", response_model=GitHubRepositoriesResponse, dependencies=[Depends(require_api_key)])
-async def list_connected_repositories(request: Request, page: int = Query(default=1, ge=1, le=100)):
-    from app.services.github_connection import repositories
-    return await repositories(_connection_user(request), page, transport=_transport(request))

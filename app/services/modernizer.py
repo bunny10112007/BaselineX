@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import difflib
 import os
@@ -181,6 +182,7 @@ class ParityCheckResult(BaseModel):
     runner_backend: Literal["local_sandbox", "gcp_cloud_build", "local_isolated_subprocess", "remote_isolated_runner", "onlinecompiler_public_python"]
     verification_scope: Literal["executable", "sqlite_projection", "structural_only"] = "executable"
     test_output: str = ""
+    runner_revision: str | None = None
     baseline_duration_ms: float = 0.0
     modernized_duration_ms: float = 0.0
     baseline_peak_kb: int = 0
@@ -222,6 +224,21 @@ class ModernizationReport(BaseModel):
     golden_test_code: str = ""
     execution_trace: ExecutionTraceSummary | None = None
     policy_evaluation: PolicyEvaluation | None = None
+    runtime: str | None = None
+    repo_full_name: str | None = None
+    base_commit_sha: str | None = None
+    verification_scope: Literal["independent_callable_cases", "stdout_only", "sqlite_projection", "structural_only"] | None = None
+    outcome: Literal["pass", "fail", "insufficient", "unavailable"] | None = None
+    policy_passed: bool = True
+    cases_run: int = 0
+    cases_passed: int = 0
+    source_sha256: str | None = None
+    display_candidate_sha256: str | None = None
+    candidate_sha256: str | None = None
+    tests_sha256: str | None = None
+    baseline_snapshot_sha256: str | None = None
+    candidate_snapshot_sha256: str | None = None
+    runner_revision: str | None = None
     gcp_sync_status: str
     status: Literal["VERIFIED_PARITY", "PARITY_FAILED", "CITATION_ERROR"]
 
@@ -926,6 +943,7 @@ def _run_subprocess(
         proc = subprocess.run(
             args,
             cwd=cwd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1272,6 +1290,7 @@ def _execute_python_parity_sync(
         {
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         }
     )
     return _execute_parity_sandbox_sync(
@@ -1283,7 +1302,7 @@ def _execute_python_parity_sync(
         modern_name="modern_mod.py",
         test_name="test_parity.py",
         runner_bin=sys.executable,
-        test_args=["-m", "pytest", "-q"],
+        test_args=["-m", "pytest", "-q", "-p", "no:cacheprovider"],
         env=env,
         telemetry_kind="python",
         file_path=file_path,
@@ -1645,6 +1664,7 @@ async def _run_isolated_parity_step(
     repo_files: dict[str, str] | None,
     public_compiler: bool = False,
     baseline_repo_files: dict[str, str] | None = None,
+    tenant: TenantContext | None = None,
 ) -> ParityCheckResult:
     """Restore secrets strictly inside an isolated parity run and scrub all outputs immediately."""
     secret_map = dict(secret_map)
@@ -1681,6 +1701,7 @@ async def _run_isolated_parity_step(
                 modernized_code=exec_modernized, test_code=exec_tests,
                 file_path=normalized_path, repo_files=repo_files,
                 baseline_repo_files=baseline_repo_files,
+                org_id=(tenant or TenantContext()).org_id, workspace_id=(tenant or TenantContext()).workspace_id,
             )
             try:
                 result = await asyncio.to_thread(runner_client.run_remote, job)
@@ -1710,6 +1731,7 @@ async def _run_isolated_trace_step(
     parity_verified: bool,
     normalized_path: str,
     repo_files: dict[str, str] | None,
+    tenant: TenantContext | None = None,
 ) -> ExecutionTraceSummary:
     """Restore secrets solely for isolated trace capture and scrub trace step payloads immediately."""
     exec_trace_mod = restore_secrets(plan.modernized_code, secret_map)
@@ -1719,6 +1741,7 @@ async def _run_isolated_trace_step(
                 operation="trace", runtime="python", legacy_code=legacy_code,
                 modernized_code=exec_trace_mod, file_path=normalized_path,
                 repo_files=repo_files, parity_verified=parity_verified,
+                org_id=(tenant or TenantContext()).org_id, workspace_id=(tenant or TenantContext()).workspace_id,
             )
             try:
                 result = await asyncio.to_thread(runner_client.run_remote, job)
@@ -1751,6 +1774,8 @@ async def modernize_and_verify_module(
     llm_config: LlmRuntimeConfig | None = None,
     allow_public_compiler: bool = False,
     candidate_code: str | None = None,
+    repo_full_name: str | None = None,
+    base_commit_sha: str | None = None,
     baseline_repo_files: dict[str, str] | None = None,
 ) -> ModernizationReport:
     if not legacy_code.strip():
@@ -1860,6 +1885,7 @@ async def modernize_and_verify_module(
                 normalized_path=normalized_path,
                 repo_files=repo_files,
                 public_compiler=public_compiler,
+                tenant=active_tenant,
                 baseline_repo_files=baseline_repo_files,
             )
             stdout_diff_1 = scrub_text_of_secrets(
@@ -1903,6 +1929,7 @@ async def modernize_and_verify_module(
                     secret_map=secret_map,
                     trace_env=trace_env,
                     parity_verified=False,
+                    tenant=active_tenant,
                     normalized_path=normalized_path,
                     repo_files=repo_files,
                 )
@@ -1923,6 +1950,7 @@ async def modernize_and_verify_module(
                     normalized_path=normalized_path,
                     repo_files=repo_files,
                     public_compiler=public_compiler,
+                tenant=active_tenant,
                 baseline_repo_files=baseline_repo_files,
                 )
                 stdout_diff_2 = scrub_text_of_secrets(
@@ -1961,6 +1989,7 @@ async def modernize_and_verify_module(
                     secret_map=secret_map,
                     trace_env=trace_env,
                     parity_verified=parity.parity_verified,
+                    tenant=active_tenant,
                     normalized_path=normalized_path,
                     repo_files=repo_files,
                 )
@@ -2063,6 +2092,33 @@ async def modernize_and_verify_module(
                 report = report.model_copy(
                     update={"policy_evaluation": evaluate_policy(report, policy)}
                 )
+            def digest(text):
+                return hashlib.sha256(text.encode("utf-8")).hexdigest()
+            def snapshot(files):
+                if files is None:
+                    return None
+                framed = [[name.replace("\\", "/"), digest(content)] for name, content in sorted(files.items())]
+                return digest(json.dumps(framed, separators=(",", ":"), ensure_ascii=False))
+            fuzz = parity.fuzz_summary
+            independent = fuzz is not None and not fuzz.worker_failed and fuzz.fuzz_cases_run > 0
+            scope = "sqlite_projection" if is_sql else "structural_only" if parity.verification_scope == "structural_only" else "independent_callable_cases" if independent else "stdout_only"
+            cases_run = 0 if scope == "structural_only" else fuzz.fuzz_cases_run if independent else (1 if parity.baseline_stdout else 0)
+            cases_passed = fuzz.fuzz_cases_passed if independent else (1 if cases_run and parity.stdout_exact_match and parity.baseline_exit_code == parity.modernized_exit_code == 0 else 0)
+            policy_passed = report.policy_evaluation is None or report.policy_evaluation.passed
+            outcome = "pass" if report.status == "VERIFIED_PARITY" and parity.parity_verified and policy_passed and cases_run > 0 else "insufficient" if cases_run == 0 or scope == "structural_only" or "UNVERIFIED_TESTS" in parity.test_output else "fail"
+            report = report.model_copy(update={
+                "runtime": "sql" if is_sql else "java" if is_java else "dotnet" if is_dotnet else "node" if is_js else "python",
+                "repo_full_name": repo_full_name, "base_commit_sha": base_commit_sha,
+                "verification_scope": scope, "outcome": outcome, "policy_passed": policy_passed,
+                "cases_run": cases_run, "cases_passed": cases_passed,
+                "source_sha256": digest(legacy_code),
+                "display_candidate_sha256": digest(safe_modernized),
+                "candidate_sha256": digest(restore_secrets(plan.modernized_code, secret_map)),
+                "tests_sha256": digest(restore_secrets(plan.characterization_tests, secret_map)) if plan.characterization_tests else None,
+                "baseline_snapshot_sha256": snapshot({**(baseline_repo_files if baseline_repo_files is not None else repo_files or {}), normalized_path: legacy_code}),
+                "candidate_snapshot_sha256": snapshot({**(repo_files or {}), normalized_path: restore_secrets(plan.modernized_code, secret_map)}),
+                "runner_revision": parity.runner_revision if is_cloud_mode() else os.getenv("BASELINEX_RUNNER_REVISION") or None,
+            })
             return report
         except ModernizerServiceError as exc:
             err_scrub_map = dict(secret_map)

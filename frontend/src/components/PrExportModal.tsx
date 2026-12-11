@@ -15,17 +15,21 @@ import {
   X,
 } from "lucide-react";
 import type {
+  GitHubConnectionStatus,
   GitHubPrResult,
   ModernizationReport,
   PrMarkdownExport,
   ShadowWrapperBundle,
+  VerificationReceipt,
 } from "../types/modernize";
-import { GitHubConnectionPanel } from "./GitHubConnectionPanel";
 import { apiFetch } from "../types/workspace";
+import { deriveEvidenceState } from "./EvidencePanel";
 
 interface PrExportModalProps {
   isOpen: boolean;
   report: ModernizationReport | null;
+  receipt?: VerificationReceipt | null;
+  githubConnection?: GitHubConnectionStatus | null;
   legacyCode?: string;
   onClose: () => void;
 }
@@ -50,6 +54,8 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
 export const PrExportModal: React.FC<PrExportModalProps> = ({
   isOpen,
   report,
+  receipt = null,
+  githubConnection = null,
   legacyCode = "",
   onClose,
 }) => {
@@ -67,7 +73,6 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
   const [repoFullName, setRepoFullName] = useState("");
   const [baseBranch, setBaseBranch] = useState("main");
   const [githubToken, setGithubToken] = useState("");
-  const [connectedLogin, setConnectedLogin] = useState<string | null>(null);
   const [includeGoldenTest, setIncludeGoldenTest] = useState(true);
   const [isCreatingPr, setIsCreatingPr] = useState(false);
   const [prError, setPrError] = useState<string | null>(null);
@@ -101,7 +106,10 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
-          body: JSON.stringify({ report }),
+          body: JSON.stringify({
+            report,
+            receipt_id: report.receipt_id ?? null,
+          }),
         });
         if (!res.ok) {
           throw new Error(
@@ -277,30 +285,50 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
     downloadTextFile(shadowBundle.filename, shadowBundle.wrapper_code, "text/plain;charset=utf-8");
   };
 
+  const evidence = deriveEvidenceState(report, receipt);
+  const trustedPass = evidence?.trustedPass ?? false;
+  const canSubmitGithubPr =
+    Boolean(repoFullName.trim()) &&
+    (Boolean(githubConnection?.connected) || Boolean(githubToken.trim()));
+
   const handleCreateGithubPr = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isCreatingPr) return;
+    if (isCreatingPr || !canSubmitGithubPr) return;
     setPrError(null);
     setPrResult(null);
     setIsCreatingPr(true);
 
     try {
+      const trimmedToken = githubToken.trim();
       const res = await apiFetch("/api/modernize/create-github-pr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           report,
+          receipt_id: report.receipt_id ?? null,
           repo_full_name: repoFullName.trim(),
           base_branch: baseBranch.trim() || "main",
-          github_token: connectedLogin ? undefined : githubToken,
+          github_token: trimmedToken || null,
           pr_title: exportData?.title ?? null,
           include_golden_test: includeGoldenTest,
         }),
       });
       if (!res.ok) {
-        throw new Error(
-          await parseErrorDetail(res, `GitHub PR creation failed (HTTP ${res.status}).`)
+        const detail = await parseErrorDetail(
+          res,
+          `GitHub PR creation failed (HTTP ${res.status}).`
         );
+        if (res.status === 403) {
+          throw new Error(
+            `Repository access unauthorized (HTTP 403): ${detail} Verify your GitHub account permissions for ${repoFullName.trim()}.`
+          );
+        }
+        if (res.status === 409) {
+          throw new Error(
+            `Verification conflict / stale state (HTTP 409): ${detail}`
+          );
+        }
+        throw new Error(detail);
       }
       const result = (await res.json()) as GitHubPrResult;
       setPrResult(result);
@@ -385,6 +413,22 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
 
         {/* Body */}
         <div className="p-4 overflow-y-auto flex-1 space-y-3">
+          {!trustedPass && (
+            <div
+              role="status"
+              className="rounded-md bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-xs text-amber-200 flex items-start gap-2"
+            >
+              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold">UNVERIFIED REVIEW DRAFT:</span>{" "}
+                {evidence
+                  ? `outcome=${evidence.outcome}, scope=${evidence.verificationScope}, cases=${evidence.casesPassed}/${evidence.casesRun}, policy=${evidence.policyPassed ? "pass" : "fail"}. `
+                  : ""}
+                Verified badges are stripped until a passing server receipt is attached.
+              </div>
+            </div>
+          )}
+
           {activeTab === "offline" ? (
             <>
               {isLoadingMarkdown ? (
@@ -446,9 +490,6 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
             </>
           ) : activeTab === "github" ? (
             <form onSubmit={(e) => void handleCreateGithubPr(e)} className="space-y-3">
-              <GitHubConnectionPanel token={githubToken} selectedRepository={repoFullName}
-                onTokenSaved={() => setGithubToken("")} onConnectionChange={setConnectedLogin}
-                onRepository={(name, branch) => { setRepoFullName(name); setBaseBranch(branch); }} />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2 space-y-1">
                   <label
@@ -486,32 +527,50 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                 </div>
               </div>
 
+              <div className="rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                <span className="text-[var(--bx-muted)]">
+                  GitHub connection:{" "}
+                  <span className={githubConnection?.connected ? "text-emerald-300" : "text-zinc-300"}>
+                    {githubConnection?.connected && githubConnection.login
+                      ? `connected as @${githubConnection.login}`
+                      : "not connected (PAT required below)"}
+                  </span>
+                </span>
+                <span className="text-zinc-400">
+                  receipt: {report.receipt_id ?? "none (draft)"}
+                </span>
+              </div>
+
               <div className="space-y-1">
                 <label
                   htmlFor="bx-gh-token"
                   className="block text-[11px] font-medium text-[var(--bx-muted)]"
                 >
-                  GitHub token {connectedLogin ? "(connected account is used)" : "(one-time use or connect above)"}
+                  {githubConnection?.connected
+                    ? "GitHub Personal Access Token (optional override)"
+                    : "GitHub Personal Access Token (PAT)"}
                 </label>
                 <input
                   id="bx-gh-token"
                   type="password"
-                  required={!connectedLogin}
+                  required={!githubConnection?.connected}
                   autoComplete="off"
                   value={githubToken}
                   onChange={(e) => setGithubToken(e.target.value)}
-                  placeholder="ghp_... or github_pat_..."
+                  placeholder={
+                    githubConnection?.connected
+                      ? "Leave blank to use connected GitHub session"
+                      : "ghp_... or github_pat_..."
+                  }
                   className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-1.5 font-mono text-xs text-[var(--bx-ink)] placeholder:text-zinc-600"
                 />
                 <p className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300/90 pt-0.5">
                   <Lock className="w-3 h-3 shrink-0" />
                   <span>
-                    One-time tokens are not saved. Connecting saves an encrypted token scoped to your BaseLineX account.
+                    Tokens are never stored, logged, or persisted in PR bodies or evidence records.
                   </span>
                 </p>
               </div>
-
-              <p className="text-[11px] text-[var(--bx-muted)]">Use a fine-grained token limited to selected repositories, with Contents and Pull requests read/write. A new branch and PR are created; you review and merge on GitHub.</p>
 
               <label
                 htmlFor="bx-gh-include-golden"
@@ -576,7 +635,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreatingPr || !repoFullName.trim() || (!connectedLogin && !githubToken.trim())}
+                  disabled={isCreatingPr || !canSubmitGithubPr}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--bx-signal)] hover:brightness-110 disabled:opacity-40 text-xs font-semibold text-[var(--bx-primary-ink)] transition"
                 >
                   {isCreatingPr ? (
@@ -587,7 +646,9 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                   ) : (
                     <>
                       <GitPullRequest className="w-3.5 h-3.5" />
-                      <span>Open Live Pull Request</span>
+                      <span>
+                        {trustedPass ? "Open Verified Pull Request" : "Open Draft Pull Request"}
+                      </span>
                     </>
                   )}
                 </button>

@@ -1,5 +1,7 @@
 # Follow-up audit of the fixes — 11 December 2026
 
+Historical findings: the [integration audit](integration-audit-2026-12-11.md) records subsequent fixes and current limits. Open/fixed labels below describe this earlier audit revision.
+
 Two independent read-only reviews covered verification/runtime/quota changes and GitHub/auth/export changes. The primary reviewer inspected provider configuration and added contract checks. Reproductions used temporary directories, trusted snippets and mocked GitHub calls; no live repository writes were made.
 
 The previous passing regression suite did not exercise the counterexamples below. Earlier remediation records describe implemented mitigations, not proof that every integrity defect was resolved. This audit supersedes any suggestion that the project is production-ready or guarantees arbitrary behavioral equivalence.

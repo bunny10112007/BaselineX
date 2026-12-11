@@ -21,7 +21,7 @@ The current export flow handles one modernization report and its optional test s
 
 Saved credentials use authenticated encryption (Fernet) and are scoped by user, organization, and workspace. Tokens are not returned by connection/status/repository APIs. Repository write access is rechecked before using a saved connection to create a PR.
 
-In cloud mode, configure a stable **BASELINEX_CONNECTION_ENCRYPTION_KEY** in the hosting secret configuration. Generate it once in a trusted terminal:
+In cloud mode, configure a stable **BASELINEX_TOKEN_ENCRYPTION_KEY** (the older `BASELINEX_CONNECTION_ENCRYPTION_KEY` alias is accepted) in the hosting secret configuration. Generate it once in a trusted terminal:
 
 ```sh
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -29,7 +29,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Keep this key across deployments, protect backups, and use durable database storage. Losing or changing the key requires reconnecting accounts. The cloud service refuses to save connections without a valid configured key.
 
-Local development generates a restricted-permission `connection.key` beside the audit database when no key is configured. Keep it out of version control. The default artifacts directory is already ignored.
+Local development generates a restricted-permission `connection-storage.key` beside the audit database when no key is configured. Keep it out of version control. The default artifacts directory is already ignored.
 
 ## API
 

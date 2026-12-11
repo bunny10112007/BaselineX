@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import Request
 
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+from app.core.db import _get_audit_db_path, database_session
 from app.services.auth_service import (
     AuthUser,
     derive_signup_tenant_ids,
@@ -459,7 +459,7 @@ def link_or_provision_oauth_user(profile: OAuthProfile) -> AuthUser:
     enforce_oauth_allowlists(profile)
     now_iso = datetime.now(timezone.utc).isoformat()
     db_path = _get_audit_db_path()
-    with _sqlite_session(db_path) as conn:
+    with database_session(db_path) as conn:
         # 1. Existing provider identity link
         linked_row = conn.execute(
             f"""
