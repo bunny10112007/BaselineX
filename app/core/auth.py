@@ -8,7 +8,6 @@ from fastapi import Depends, HTTPException, Request
 
 from app.core import is_cloud_mode
 from app.core.tenant import TenantContext, get_tenant_context
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
 from app.services.auth_service import (
     API_KEY_PREFIX,
     is_auth_required,
@@ -115,21 +114,11 @@ def require_api_key(request: Request) -> str | None:
     presented_key = extract_api_key(request)
     request.state.api_key_tenant = None
     scoped = resolve_scoped_key(presented_key)
-    if scoped is None and presented_key and presented_key.startswith("blx_live_"):
-        digest = hashlib.sha256(presented_key.encode("utf-8")).hexdigest()
-        with _sqlite_session(_get_audit_db_path()) as conn:
-            row = conn.execute(
-                "SELECT id, org_id, workspace_id FROM api_keys WHERE key_hash = ? AND revoked = 0",
-                (digest,),
-            ).fetchone()
-        if row is None:
-            raise HTTPException(status_code=401, detail=AUTH_ERROR_DETAIL,
-                                headers={"WWW-Authenticate": "Bearer"})
-        scoped = TenantContext(org_id=row["org_id"], workspace_id=row["workspace_id"],
-                               actor=f"api_key:{row['id']}")
     if scoped is not None:
         request.state.api_key_tenant = scoped
         request.state.session_user = None
+        request.state.session_token = None
+        request.state.session_login_verified = True
         request.state._session_checked = True
         return "scoped-api-key"
     if allowed_keys and presented_key and is_valid_api_key(presented_key, allowed_keys):

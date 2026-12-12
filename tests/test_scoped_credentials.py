@@ -51,7 +51,7 @@ def test_database_and_environment_keys_resolve_independent_tenants(monkeypatch, 
 
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
     configure_scoped_keys(["operator-key"], "org_env", "ws_env", "operator")
-    token = "blx_live_test_fixture"
+    token = "blx_live_test_fixture_with_sufficient_entropy"
     with _sqlite_session(_get_audit_db_path()) as conn, conn:
         conn.execute(
             "INSERT INTO api_keys (id, key_hash, key_prefix, label, org_id, workspace_id, created_by, created_at) "

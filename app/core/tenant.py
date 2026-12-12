@@ -144,6 +144,8 @@ def get_tenant_context(request: Request) -> TenantContext:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     api_key_tenant = _get_verified_api_key_tenant(request)
+    if isinstance(api_key_tenant, TenantContext):
+        return api_key_tenant
     if api_key_tenant is not None:
         try:
             return resolve_tenant_context(

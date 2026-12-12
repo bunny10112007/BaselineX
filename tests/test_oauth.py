@@ -287,17 +287,6 @@ def test_github_oauth_refuses_automatic_link_to_unverified_password_account(
             follow_redirects=False,
         )
         assert cb_res.status_code == 302
-        assert cb_res.headers["location"] == "/"
-
-        me = gh_client.get("/api/auth/me").json()
-        assert me["authenticated"] is True
-        assert me["user"]["id"] == existing_user_id
-        assert me["user"]["org_id"] == reg.json()["user"]["org_id"]
-        assert me["user"]["workspace_id"] == "firmware"
-
-        usage = gh_client.get("/api/usage")
-        assert usage.status_code == 200
-        assert usage.json()["org_id"] == reg.json()["user"]["org_id"]
         assert cb_res.headers["location"] == "/?auth_error=account_link_required"
         assert gh_client.get("/api/auth/me").json()["authenticated"] is False
         with _sqlite_session(_get_audit_db_path()) as conn:

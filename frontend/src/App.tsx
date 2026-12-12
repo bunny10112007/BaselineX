@@ -292,9 +292,7 @@ export function App() {
                 api_key: "",
                 org_id: meData.user!.org_id,
                 workspace_id: meData.user!.workspace_id,
-                api_key: "",
                 llm_api_key: "",
-                session_token: "",
               };
               saveWorkspaceConfig(next);
               return next;
