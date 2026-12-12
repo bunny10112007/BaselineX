@@ -70,7 +70,7 @@ function severityBadgeClass(sev: SecuritySeverity): string {
   if (sev === "CRITICAL" || sev === "HIGH") {
     return "bg-rose-500/10 border-rose-500/30 text-rose-400";
   }
-  return "bg-indigo-500/10 border-indigo-500/30 text-indigo-300";
+  return "bg-brand-500/10 border-brand-500/30 text-brand-300";
 }
 
 async function parseErrorDetail(res: Response, fallback: string): Promise<string> {
@@ -224,8 +224,8 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
       status === "opened"
         ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
         : status === "no_patches_needed"
-        ? "bg-[#070709] border-white/[0.08] text-zinc-400"
-        : "bg-indigo-500/10 border-indigo-500/30 text-indigo-300";
+        ? "bg-bx-well border-white/[0.08] text-bx-muted"
+        : "bg-brand-500/10 border-brand-500/30 text-brand-300";
     return (
       <span className={`inline-flex items-center px-2 py-0.5 rounded border font-mono text-[11px] ${cls}`}>
         {status}
@@ -278,10 +278,10 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
   return (
     <div className="space-y-4">
       {/* Control Strip & Manifest Editor */}
-      <section className="rounded-lg bg-[#111114] border border-white/[0.08] p-4 space-y-3">
+      <section className="rounded-lg bg-bx-panel border border-white/[0.08] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Package className="w-4 h-4 text-indigo-400 shrink-0" />
+            <Package className="w-4 h-4 text-brand-400 shrink-0" />
             <label htmlFor="bx-sec-manifest-name" className="sr-only">
               Manifest filename
             </label>
@@ -291,13 +291,13 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               value={manifestName}
               onChange={(e) => setManifestName(e.target.value)}
               placeholder="package.json"
-              className="h-8 w-44 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+              className="h-8 w-44 rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 px-2.5 font-mono text-xs text-bx-ink placeholder:text-bx-subtle transition-colors"
             />
 
             <div
               role="group"
               aria-label="Sample vulnerable manifests"
-              className="inline-flex flex-wrap items-center gap-1 rounded-md bg-[#070709] border border-white/[0.08] p-0.5"
+              className="inline-flex flex-wrap items-center gap-1 rounded-md bg-bx-well border border-white/[0.08] p-0.5"
             >
               {SAMPLE_MANIFEST_BTNS.map((sample) => (
                 <button
@@ -307,12 +307,12 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                   onClick={() => void handleLoadSample(sample.ecosystem)}
                   className={`h-7 inline-flex items-center gap-1 px-2.5 rounded text-xs font-mono transition-colors disabled:opacity-50 ${
                     manifestName.trim().toLowerCase() === sample.filename.toLowerCase()
-                      ? "bg-[#111114] text-zinc-100"
-                      : "text-zinc-400 hover:text-zinc-100"
+                      ? "bg-bx-panel text-bx-ink"
+                      : "text-bx-muted hover:text-bx-ink"
                   }`}
                 >
                   {isLoadingSample === sample.ecosystem && (
-                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                    <Loader2 className="w-3 h-3 animate-spin text-brand-400" />
                   )}
                   <span>{sample.label}</span>
                 </button>
@@ -326,11 +326,11 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               onClick={() => setIncludeCodeFile((prev) => !prev)}
               className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors ${
                 includeCodeFile
-                  ? "bg-indigo-500/15 border-indigo-500/40 text-zinc-100"
-                  : "bg-[#070709] border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
+                  ? "bg-brand-500/15 border-brand-500/40 text-bx-ink"
+                  : "bg-bx-well border-white/[0.08] hover:border-white/[0.15] text-bx-muted hover:text-bx-ink"
               }`}
             >
-              <Code2 className="w-3.5 h-3.5 text-indigo-400" />
+              <Code2 className="w-3.5 h-3.5 text-brand-400" />
               <span>{includeCodeFile ? "Hide code sink input" : "Include source file"}</span>
             </button>
 
@@ -338,12 +338,12 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               type="button"
               disabled={isScanning || isPatching || !manifestContent.trim()}
               onClick={() => void handleScan()}
-              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] disabled:opacity-40 text-xs font-medium text-zinc-200 transition-colors"
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] disabled:opacity-40 text-xs font-medium text-bx-soft transition-colors"
             >
               {isScanning ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-400" />
               ) : (
-                <Play className="w-3.5 h-3.5 text-indigo-400" />
+                <Play className="w-3.5 h-3.5 text-brand-400" />
               )}
               <span>Scan CVEs</span>
             </button>
@@ -352,7 +352,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               type="button"
               disabled={isScanning || isPatching || !manifestContent.trim()}
               onClick={() => void handleAutoPatch()}
-              className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+              className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-brand-500 hover:bg-brand-400 disabled:opacity-40 text-xs font-medium text-bx-on-accent transition-colors"
             >
               {isPatching ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -368,7 +368,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
           <div className="space-y-1">
             <label
               htmlFor="bx-sec-manifest-content"
-              className="block text-[11px] font-mono text-zinc-400"
+              className="block text-[11px] font-mono text-bx-muted"
             >
               Dependency Manifest ({manifestName || "package.json"})
             </label>
@@ -378,7 +378,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               onChange={(e) => setManifestContent(e.target.value)}
               rows={9}
               spellCheck={false}
-              className="w-full rounded-md bg-[#070709] border border-white/[0.08] focus:border-indigo-500 p-3 font-mono text-xs leading-5 text-zinc-100 focus:outline-none"
+              className="w-full rounded-md bg-bx-well border border-white/[0.08] focus:border-brand-500 p-3 font-mono text-xs leading-5 text-bx-ink focus:outline-none"
             />
           </div>
 
@@ -387,7 +387,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="bx-sec-code-path"
-                  className="text-[11px] font-mono text-zinc-400"
+                  className="text-[11px] font-mono text-bx-muted"
                 >
                   Source File (.py / .js / .ts / .php)
                 </label>
@@ -396,7 +396,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                   type="text"
                   value={codePath}
                   onChange={(e) => setCodePath(e.target.value)}
-                  className="h-7 w-40 rounded bg-[#070709] border border-white/[0.08] focus:border-indigo-500 px-2 font-mono text-[11px] text-zinc-100"
+                  className="h-7 w-40 rounded bg-bx-well border border-white/[0.08] focus:border-brand-500 px-2 font-mono text-[11px] text-bx-ink"
                 />
               </div>
               <textarea
@@ -405,7 +405,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                 onChange={(e) => setCodeContent(e.target.value)}
                 rows={9}
                 spellCheck={false}
-                className="w-full rounded-md bg-[#070709] border border-white/[0.08] focus:border-indigo-500 p-3 font-mono text-xs leading-5 text-zinc-100 focus:outline-none"
+                className="w-full rounded-md bg-bx-well border border-white/[0.08] focus:border-brand-500 p-3 font-mono text-xs leading-5 text-bx-ink focus:outline-none"
               />
             </div>
           )}
@@ -426,19 +426,19 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
         <>
           {/* Summary KPI Strip */}
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-lg bg-[#111114] border border-white/[0.08] p-3.5 space-y-1">
-              <div className="text-[11px] text-zinc-400">Dependencies scanned</div>
-              <div className="text-lg font-semibold font-mono text-zinc-100 tabular-nums">
+            <div className="rounded-lg bg-bx-panel border border-white/[0.08] p-3.5 space-y-1">
+              <div className="text-[11px] text-bx-muted">Dependencies scanned</div>
+              <div className="text-lg font-semibold font-mono text-bx-ink tabular-nums">
                 {activeResult.dependencies_count}
               </div>
-              <div className="text-[11px] font-mono text-zinc-500">
+              <div className="text-[11px] font-mono text-bx-subtle">
                 cache hits: {activeResult.cache_hits}
                 {activeResult.offline_fallback ? " (offline catalog)" : ""}
               </div>
             </div>
 
-            <div className="rounded-lg bg-[#111114] border border-white/[0.08] p-3.5 space-y-1">
-              <div className="text-[11px] text-zinc-400">CVEs detected</div>
+            <div className="rounded-lg bg-bx-panel border border-white/[0.08] p-3.5 space-y-1">
+              <div className="text-[11px] text-bx-muted">CVEs detected</div>
               <div
                 className={`text-lg font-semibold font-mono tabular-nums ${
                   activeResult.vulnerabilities_count > 0 ? "text-rose-400" : "text-emerald-400"
@@ -446,31 +446,31 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               >
                 {activeResult.vulnerabilities_count}
               </div>
-              <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
+              <div className="text-[11px] font-mono text-bx-subtle tabular-nums">
                 CRIT={activeResult.severity_counts.CRITICAL ?? 0} HIGH=
                 {activeResult.severity_counts.HIGH ?? 0} MOD=
                 {activeResult.severity_counts.MODERATE ?? 0}
               </div>
             </div>
 
-            <div className="rounded-lg bg-[#111114] border border-white/[0.08] p-3.5 space-y-1">
-              <div className="text-[11px] text-zinc-400">Manifest bumps ready</div>
+            <div className="rounded-lg bg-bx-panel border border-white/[0.08] p-3.5 space-y-1">
+              <div className="text-[11px] text-bx-muted">Manifest bumps ready</div>
               <div className="text-lg font-semibold font-mono text-emerald-400 tabular-nums">
                 {patchResult
                   ? patchResult.patched_dependencies_count
                   : manifestResults.reduce((acc, m) => acc + m.patched_count, 0)}
               </div>
-              <div className="text-[11px] font-mono text-zinc-500">
+              <div className="text-[11px] font-mono text-bx-subtle">
                 minimal safe OSV range
               </div>
             </div>
 
-            <div className="rounded-lg bg-[#111114] border border-white/[0.08] p-3.5 space-y-1">
-              <div className="text-[11px] text-zinc-400">Code sinks patched</div>
-              <div className="text-lg font-semibold font-mono text-indigo-300 tabular-nums">
+            <div className="rounded-lg bg-bx-panel border border-white/[0.08] p-3.5 space-y-1">
+              <div className="text-[11px] text-bx-muted">Code sinks patched</div>
+              <div className="text-lg font-semibold font-mono text-brand-300 tabular-nums">
                 {patchResult ? patchResult.code_fixes_count : (scanResult?.code_sinks_count ?? 0)}
               </div>
-              <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
+              <div className="text-[11px] font-mono text-bx-subtle tabular-nums">
                 {patchResult
                   ? `verified=${patchResult.verified_code_files} failed=${patchResult.failed_code_files}`
                   : "tenant=" + activeResult.workspace_id}
@@ -480,18 +480,18 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
 
           {/* Findings + Unified Diff Split */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden">
+            <section className="rounded-lg bg-bx-panel border border-white/[0.08] flex flex-col overflow-hidden">
               <div className="h-10 px-3.5 border-b border-white/[0.08] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-medium text-zinc-100">
-                  <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
+                <div className="flex items-center gap-2 text-xs font-medium text-bx-ink">
+                  <ShieldCheck className="w-3.5 h-3.5 text-brand-400" />
                   <span>Advisory &amp; Sink Findings ({allVulnerabilities.length + codeResults.reduce((a, c) => a + c.findings.length, 0)})</span>
                 </div>
-                <span className="font-mono text-[11px] text-zinc-500">
+                <span className="font-mono text-[11px] text-bx-subtle">
                   {activeResult.org_id}/{activeResult.workspace_id}
                 </span>
               </div>
 
-              <div className="p-3 space-y-2 max-h-[380px] overflow-y-auto bg-[#070709]">
+              <div className="p-3 space-y-2 max-h-[380px] overflow-y-auto bg-bx-well">
                 {allVulnerabilities.length === 0 &&
                   codeResults.every((c) => c.findings.length === 0) && (
                     <div className="rounded-md bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-emerald-400 flex items-center gap-2">
@@ -503,12 +503,12 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                 {allVulnerabilities.map((vuln, idx) => (
                   <div
                     key={`${vuln.package_name}-${vuln.advisory_id}-${idx}`}
-                    className="rounded-md bg-[#111114] border border-white/[0.08] p-2.5 space-y-1.5"
+                    className="rounded-md bg-bx-panel border border-white/[0.08] p-2.5 space-y-1.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-100">
+                      <div className="flex items-center gap-1.5 font-mono text-xs text-bx-ink">
                         <span>{vuln.package_name}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-[#070709] border border-white/[0.08] text-[10px] text-zinc-400">
+                        <span className="px-1.5 py-0.5 rounded bg-bx-well border border-white/[0.08] text-[10px] text-bx-muted">
                           {vuln.advisory_id}
                         </span>
                       </div>
@@ -520,7 +520,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                         >
                           {vuln.severity}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-[#070709] border border-white/[0.08] text-zinc-400">
+                        <span className="px-1.5 py-0.5 rounded bg-bx-well border border-white/[0.08] text-bx-muted">
                           {vuln.source}
                         </span>
                       </div>
@@ -530,13 +530,13 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                       <span className="px-1.5 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-400">
                         {vuln.current_version}
                       </span>
-                      <ArrowRight className="w-3 h-3 text-zinc-500" />
+                      <ArrowRight className="w-3 h-3 text-bx-subtle" />
                       <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
                         {vuln.fixed_version ?? "no fix published"}
                       </span>
                     </div>
 
-                    <p className="text-[11px] text-zinc-400 leading-relaxed">{vuln.summary}</p>
+                    <p className="text-[11px] text-bx-muted leading-relaxed">{vuln.summary}</p>
                   </div>
                 ))}
 
@@ -544,10 +544,10 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                   cr.findings.map((sink, sIdx) => (
                     <div
                       key={`${cr.file_path}-${sink.rule_id}-${sIdx}`}
-                      className="rounded-md bg-[#111114] border border-white/[0.08] p-2.5 space-y-1"
+                      className="rounded-md bg-bx-panel border border-white/[0.08] p-2.5 space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2 font-mono text-xs">
-                        <span className="text-zinc-100">
+                        <span className="text-bx-ink">
                           {sink.file_path}:L{sink.line} ({sink.rule_id})
                         </span>
                         <span
@@ -558,7 +558,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                           {sink.severity}
                         </span>
                       </div>
-                      <p className="text-[11px] text-zinc-400">{sink.description}</p>
+                      <p className="text-[11px] text-bx-muted">{sink.description}</p>
                       {cr.parity_status !== "not_run" && (
                         <div className="font-mono text-[10px] text-emerald-400">
                           parity={cr.parity_status}
@@ -570,28 +570,28 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               </div>
             </section>
 
-            <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden">
+            <section className="rounded-lg bg-bx-panel border border-white/[0.08] flex flex-col overflow-hidden">
               <div className="h-10 px-3.5 border-b border-white/[0.08] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-medium text-zinc-100">
-                  <FileDiff className="w-3.5 h-3.5 text-indigo-400" />
+                <div className="flex items-center gap-2 text-xs font-medium text-bx-ink">
+                  <FileDiff className="w-3.5 h-3.5 text-brand-400" />
                   <span>Generated Security Patch Diff</span>
                 </div>
                 <button
                   type="button"
                   disabled={!combinedDiff}
                   onClick={() => void handleCopyText(combinedDiff, "main-diff")}
-                  className="h-7 inline-flex items-center gap-1 px-2.5 rounded bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] disabled:opacity-40 text-[11px] text-zinc-200 transition-colors"
+                  className="h-7 inline-flex items-center gap-1 px-2.5 rounded bg-bx-well border border-white/[0.08] hover:border-white/[0.15] disabled:opacity-40 text-[11px] text-bx-soft transition-colors"
                 >
                   {copiedKey === "main-diff" ? (
                     <Check className="w-3 h-3 text-emerald-400" />
                   ) : (
-                    <Copy className="w-3 h-3 text-zinc-400" />
+                    <Copy className="w-3 h-3 text-bx-muted" />
                   )}
                   <span>{copiedKey === "main-diff" ? "Copied" : "Copy Diff"}</span>
                 </button>
               </div>
 
-              <pre className="p-3 bg-[#070709] font-mono text-xs leading-5 overflow-auto max-h-[380px] flex-1">
+              <pre className="p-3 bg-bx-well font-mono text-xs leading-5 overflow-auto max-h-[380px] flex-1">
                 {combinedDiff ? (
                   combinedDiff.split("\n").map((line, i) => (
                     <div
@@ -601,14 +601,14 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                           ? "text-emerald-400 bg-emerald-500/5 px-1 rounded"
                           : line.startsWith("-") && !line.startsWith("---")
                           ? "text-rose-400 bg-rose-500/5 px-1 rounded"
-                          : "text-zinc-400 px-1"
+                          : "text-bx-muted px-1"
                       }
                     >
                       {line || " "}
                     </div>
                   ))
                 ) : (
-                  <span className="text-zinc-500">No file modifications generated.</span>
+                  <span className="text-bx-subtle">No file modifications generated.</span>
                 )}
               </pre>
             </section>
@@ -619,14 +619,14 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
       {/* Auto-Patch GitHub PR Card */}
       <section
         aria-label="Automated GitHub Security PR"
-        className="rounded-lg bg-[#111114] border border-white/[0.08] p-4 space-y-3"
+        className="rounded-lg bg-bx-panel border border-white/[0.08] p-4 space-y-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <GitPullRequest className="w-4 h-4 text-indigo-400 shrink-0" />
+            <GitPullRequest className="w-4 h-4 text-brand-400 shrink-0" />
             <div>
-              <h2 className="text-xs font-semibold text-zinc-100">Auto-Patch GitHub PR</h2>
-              <p className="text-[11px] text-zinc-400">
+              <h2 className="text-xs font-semibold text-bx-ink">Auto-Patch GitHub PR</h2>
+              <p className="text-[11px] text-bx-muted">
                 Scan repository manifests and web sources on a target branch, verify parity, and open a PR.
               </p>
             </div>
@@ -639,7 +639,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
           className="flex flex-wrap items-center gap-2"
         >
           <div className="flex items-center gap-1.5">
-            <label htmlFor="bx-sec-pr-repo" className="text-[11px] text-zinc-400">
+            <label htmlFor="bx-sec-pr-repo" className="text-[11px] text-bx-muted">
               Repo
             </label>
             <input
@@ -648,12 +648,12 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               value={prRepo}
               onChange={(e) => setPrRepo(e.target.value)}
               placeholder="owner/repo"
-              className="h-8 w-52 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+              className="h-8 w-52 rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 px-2.5 font-mono text-xs text-bx-ink placeholder:text-bx-subtle transition-colors"
             />
           </div>
 
           <div className="flex items-center gap-1.5">
-            <label htmlFor="bx-sec-pr-branch" className="text-[11px] text-zinc-400">
+            <label htmlFor="bx-sec-pr-branch" className="text-[11px] text-bx-muted">
               Base
             </label>
             <input
@@ -662,16 +662,16 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
               value={prBaseBranch}
               onChange={(e) => setPrBaseBranch(e.target.value)}
               placeholder="main"
-              className="h-8 w-28 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+              className="h-8 w-28 rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 px-2.5 font-mono text-xs text-bx-ink placeholder:text-bx-subtle transition-colors"
             />
           </div>
 
-          <label className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-200 cursor-pointer select-none">
+          <label className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] text-xs text-bx-soft cursor-pointer select-none">
             <input
               type="checkbox"
               checked={prDryRun}
               onChange={(e) => setPrDryRun(e.target.checked)}
-              className="accent-indigo-500 rounded"
+              className="accent-brand-500 rounded"
             />
             <span>Dry run</span>
           </label>
@@ -679,7 +679,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
           <button
             type="submit"
             disabled={isOpeningPr}
-            className="ml-auto h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+            className="ml-auto h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-brand-500 hover:bg-brand-400 disabled:opacity-40 text-xs font-medium text-bx-on-accent transition-colors"
           >
             {isOpeningPr ? (
               <>
@@ -708,12 +708,12 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
         {prResult && (
           <div className="space-y-2.5 pt-2.5 border-t border-white/[0.08]">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-400">
-                <span className="text-zinc-100">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-bx-muted">
+                <span className="text-bx-ink">
                   {prResult.repo}@{prResult.base_branch}
                 </span>
                 {prResult.branch_name && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#070709] border border-white/[0.08] text-indigo-300">
+                  <span className="px-1.5 py-0.5 rounded bg-bx-well border border-white/[0.08] text-brand-300">
                     {prResult.branch_name}
                   </span>
                 )}
@@ -728,7 +728,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                     href={prResult.pr_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-400 hover:text-indigo-300 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-brand-400 hover:text-brand-300 hover:underline"
                   >
                     <span>
                       View PR{prResult.pr_number ? ` #${prResult.pr_number}` : ""}
@@ -741,7 +741,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                   <button
                     type="button"
                     onClick={() => setShowPrPreview((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 hover:text-zinc-100"
+                    className="inline-flex items-center gap-1 text-[11px] font-mono text-bx-muted hover:text-bx-ink"
                   >
                     {showPrPreview ? (
                       <ChevronDown className="w-3.5 h-3.5" />
@@ -755,19 +755,19 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
             </div>
 
             {prResult.detail && (
-              <p className="text-xs text-zinc-400">{prResult.detail}</p>
+              <p className="text-xs text-bx-muted">{prResult.detail}</p>
             )}
 
             {showPrPreview && (prResult.combined_diff || prResult.pr_markdown) && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                <div className="rounded-md bg-[#070709] border border-white/[0.08] overflow-hidden flex flex-col">
-                  <div className="h-8 px-2.5 border-b border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                <div className="rounded-md bg-bx-well border border-white/[0.08] overflow-hidden flex flex-col">
+                  <div className="h-8 px-2.5 border-b border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-bx-muted">
                     <span>Unified Diff</span>
                     <button
                       type="button"
                       disabled={!prResult.combined_diff}
                       onClick={() => void handleCopyText(prResult.combined_diff, "pr-diff")}
-                      className="inline-flex items-center gap-1 text-zinc-300 hover:text-white disabled:opacity-40"
+                      className="inline-flex items-center gap-1 text-bx-soft hover:text-white disabled:opacity-40"
                     >
                       {copiedKey === "pr-diff" ? (
                         <Check className="w-3 h-3 text-emerald-400" />
@@ -777,19 +777,19 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                       <span>{copiedKey === "pr-diff" ? "Copied" : "Copy"}</span>
                     </button>
                   </div>
-                  <pre className="p-2.5 font-mono text-[11px] leading-5 overflow-auto max-h-56 text-zinc-300">
+                  <pre className="p-2.5 font-mono text-[11px] leading-5 overflow-auto max-h-56 text-bx-soft">
                     {prResult.combined_diff || "(no diff)"}
                   </pre>
                 </div>
 
-                <div className="rounded-md bg-[#070709] border border-white/[0.08] overflow-hidden flex flex-col">
-                  <div className="h-8 px-2.5 border-b border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                <div className="rounded-md bg-bx-well border border-white/[0.08] overflow-hidden flex flex-col">
+                  <div className="h-8 px-2.5 border-b border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-bx-muted">
                     <span>PR Markdown Summary</span>
                     <button
                       type="button"
                       disabled={!prResult.pr_markdown}
                       onClick={() => void handleCopyText(prResult.pr_markdown, "pr-md")}
-                      className="inline-flex items-center gap-1 text-zinc-300 hover:text-white disabled:opacity-40"
+                      className="inline-flex items-center gap-1 text-bx-soft hover:text-white disabled:opacity-40"
                     >
                       {copiedKey === "pr-md" ? (
                         <Check className="w-3 h-3 text-emerald-400" />
@@ -799,7 +799,7 @@ export const SecurityPatchPanel: React.FC<SecurityPatchPanelProps> = () => {
                       <span>{copiedKey === "pr-md" ? "Copied" : "Copy"}</span>
                     </button>
                   </div>
-                  <pre className="p-2.5 font-mono text-[11px] leading-5 overflow-auto max-h-56 text-zinc-300 whitespace-pre-wrap">
+                  <pre className="p-2.5 font-mono text-[11px] leading-5 overflow-auto max-h-56 text-bx-soft whitespace-pre-wrap">
                     {prResult.pr_markdown || "(no summary)"}
                   </pre>
                 </div>

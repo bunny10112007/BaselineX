@@ -354,7 +354,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="w-full max-w-2xl rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden max-h-[90vh]">
+      <div className="w-full max-w-2xl rounded-lg bg-bx-panel border border-white/[0.08] flex flex-col overflow-hidden max-h-[90vh]">
         {/* Modal Header */}
         <div className="px-4 py-3 border-b border-[var(--bx-border)] flex items-center justify-between gap-3 bg-[var(--bx-canvas)] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -453,7 +453,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                     <span>{exportData.title}</span>
                   </div>
 
-                  <pre className="max-h-72 overflow-auto rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] p-3 font-mono text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words">
+                  <pre className="max-h-72 overflow-auto rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] p-3 font-mono text-[11px] leading-relaxed text-bx-soft whitespace-pre-wrap break-words">
                     {exportData.markdown}
                   </pre>
 
@@ -481,7 +481,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                     <button
                       type="button"
                       onClick={handleDownloadPatch}
-                      className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-xs font-medium text-white transition-colors"
+                      className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-brand-500 hover:bg-brand-400 text-xs font-medium text-bx-on-accent transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download .patch</span>
@@ -507,7 +507,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                     value={repoFullName}
                     onChange={(e) => setRepoFullName(e.target.value)}
                     placeholder="acme/legacy-billing"
-                    className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-1.5 font-mono text-xs text-[var(--bx-ink)] placeholder:text-zinc-600"
+                    className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-1.5 font-mono text-xs text-[var(--bx-ink)] placeholder:text-bx-subtle"
                   />
                 </div>
                 <div className="space-y-1">
@@ -524,7 +524,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                     value={baseBranch}
                     onChange={(e) => setBaseBranch(e.target.value)}
                     placeholder="main"
-                    className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-1.5 font-mono text-xs text-[var(--bx-ink)] placeholder:text-zinc-600"
+                    className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-1.5 font-mono text-xs text-[var(--bx-ink)] placeholder:text-bx-subtle"
                   />
                 </div>
               </div>
@@ -532,18 +532,18 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
               <div className="rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
                 <span className="text-[var(--bx-muted)]">
                   GitHub connection:{" "}
-                  <span className={githubConnection?.connected ? "text-emerald-300" : "text-zinc-300"}>
+                  <span className={githubConnection?.connected ? "text-emerald-300" : "text-bx-soft"}>
                     {githubConnection?.connected && githubConnection.login
                       ? `connected as @${githubConnection.login}`
                       : "not connected (PAT required below)"}
                   </span>
                 </span>
-                <span className="text-zinc-400">
+                <span className="text-bx-muted">
                   receipt: {report.receipt_id ?? "none (draft)"}
                 </span>
               </div>
 
-              {!githubConnection?.connected && onOpenSettings && <button type="button" className="text-xs text-indigo-300 underline" onClick={() => { handleClose(); onOpenSettings(); }}>Connect GitHub in workspace settings</button>}
+              {!githubConnection?.connected && onOpenSettings && <button type="button" className="text-xs text-brand-300 underline" onClick={() => { handleClose(); onOpenSettings(); }}>Connect GitHub in workspace settings</button>}
               <div className="space-y-1">
                 <label
                   htmlFor="bx-gh-token"
@@ -565,7 +565,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                       ? "Leave blank to use connected GitHub session"
                       : "ghp_... or github_pat_..."
                   }
-                  className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-1.5 font-mono text-xs text-[var(--bx-ink)] placeholder:text-zinc-600"
+                  className="w-full rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] px-3 py-1.5 font-mono text-xs text-[var(--bx-ink)] placeholder:text-bx-subtle"
                 />
                 <p className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300/90 pt-0.5">
                   <Lock className="w-3 h-3 shrink-0" />
@@ -686,7 +686,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                     </span>
                   </div>
 
-                  <pre className="max-h-72 overflow-auto rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] p-3 font-mono text-[11px] leading-relaxed text-zinc-300 whitespace-pre">
+                  <pre className="max-h-72 overflow-auto rounded-md bg-[var(--bx-well)] border border-[var(--bx-border)] p-3 font-mono text-[11px] leading-relaxed text-bx-soft whitespace-pre">
                     {shadowBundle.wrapper_code}
                   </pre>
 

@@ -88,19 +88,19 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         </button>
       </div>
 
-      <div ref={scrollRef} className="flex-1 p-3.5 overflow-y-auto space-y-3 text-zinc-300">
+      <div ref={scrollRef} className="flex-1 p-3.5 overflow-y-auto space-y-3 text-bx-soft">
         <div className="text-[var(--bx-muted)] leading-relaxed">
           {cloudMode ? "The hosted app has no interactive shell. Use Run parity check with a configured execution runner, or run exported tests on your computer." : "Filtered verification shell. Destructive commands are blocked before execution."}
         </div>
 
         {entries.map((item) => (
           <div key={item.id} className="space-y-1">
-            <div className="text-zinc-400 break-all">
+            <div className="text-bx-muted break-all">
               <span className="text-[var(--bx-signal)]">PS {item.cwd}&gt;</span>{" "}
               <span className="text-[var(--bx-ink)]">{item.command}</span>
             </div>
             {item.stdout && (
-              <pre className="whitespace-pre-wrap break-words text-zinc-300 pl-2 border-l border-[var(--bx-border)]">
+              <pre className="whitespace-pre-wrap break-words text-bx-soft pl-2 border-l border-[var(--bx-border)]">
                 {item.stdout}
               </pre>
             )}
@@ -108,7 +108,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               <div
                 className={`whitespace-pre-wrap break-words pl-2 border-l ${
                   item.blocked
-                    ? "border-indigo-500/50 text-indigo-300 flex items-start gap-1.5"
+                    ? "border-brand-500/50 text-brand-300 flex items-start gap-1.5"
                     : "border-rose-500/50 text-rose-400"
                 }`}
               >
@@ -132,7 +132,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             disabled={isRunning || cloudMode}
             aria-label="Terminal command input"
             placeholder={cloudMode ? "Available in local development" : isRunning ? "Running command..." : "Run pytest or inspect files"}
-            className="flex-1 min-w-0 bg-transparent text-[var(--bx-ink)] placeholder:text-zinc-600 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-[var(--bx-ink)] placeholder:text-bx-subtle focus:outline-none"
             autoComplete="off"
             spellCheck={false}
           />

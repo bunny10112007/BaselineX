@@ -328,15 +328,15 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
       className="grid grid-cols-1 lg:grid-cols-2 gap-3"
     >
       {/* Left Card: Usage Metering & Monthly Quota */}
-      <div className="rounded-lg bg-[#111114] border border-white/[0.08] p-4 space-y-3.5">
+      <div className="rounded-lg bg-bx-panel border border-white/[0.08] p-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Activity className="w-4 h-4 text-indigo-400 shrink-0" />
-            <h2 className="text-xs font-semibold text-zinc-100 truncate">
+            <Activity className="w-4 h-4 text-brand-400 shrink-0" />
+            <h2 className="text-xs font-semibold text-bx-ink truncate">
               Usage Metering &amp; Quota
             </h2>
             {usage && (
-              <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-[#070709] border border-white/[0.08] text-zinc-400">
+              <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-bx-well border border-white/[0.08] text-bx-muted">
                 {usage.org_id}/{usage.workspace_id || "all"} ({usage.period})
               </span>
             )}
@@ -347,10 +347,10 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
             disabled={isLoadingUsage}
             onClick={() => void loadUsage()}
             aria-label="Refresh usage counters"
-            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-100 transition-colors disabled:opacity-50"
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-bx-ink transition-colors disabled:opacity-50"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 text-indigo-400 ${isLoadingUsage ? "animate-spin" : ""}`}
+              className={`w-3.5 h-3.5 text-brand-400 ${isLoadingUsage ? "animate-spin" : ""}`}
             />
             <span>Refresh</span>
           </button>
@@ -367,21 +367,21 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
         ) : (
           <>
             <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2.5">
-                <div className="text-[11px] text-zinc-400">Verified Modules</div>
-                <div className="text-xl font-semibold text-zinc-100 tabular-nums mt-0.5">
+              <div className="rounded-md bg-bx-well border border-white/[0.08] px-3 py-2.5">
+                <div className="text-[11px] text-bx-muted">Verified Modules</div>
+                <div className="text-xl font-semibold text-bx-ink tabular-nums mt-0.5">
                   {usage?.verified_modules ?? 0}
                 </div>
               </div>
-              <div className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2.5">
-                <div className="text-[11px] text-zinc-400">Parity Runs</div>
-                <div className="text-xl font-semibold text-zinc-100 tabular-nums mt-0.5">
+              <div className="rounded-md bg-bx-well border border-white/[0.08] px-3 py-2.5">
+                <div className="text-[11px] text-bx-muted">Parity Runs</div>
+                <div className="text-xl font-semibold text-bx-ink tabular-nums mt-0.5">
                   {usage?.parity_runs ?? 0}
                 </div>
               </div>
-              <div className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2.5">
-                <div className="text-[11px] text-zinc-400">PR Checks</div>
-                <div className="text-xl font-semibold text-zinc-100 tabular-nums mt-0.5">
+              <div className="rounded-md bg-bx-well border border-white/[0.08] px-3 py-2.5">
+                <div className="text-[11px] text-bx-muted">PR Checks</div>
+                <div className="text-xl font-semibold text-bx-ink tabular-nums mt-0.5">
                   {usage?.pr_checks ?? 0}
                 </div>
               </div>
@@ -389,8 +389,8 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
 
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between text-[11px] font-mono">
-                <span className="inline-flex items-center gap-1.5 text-zinc-400">
-                  <Gauge className="w-3.5 h-3.5 text-indigo-400" />
+                <span className="inline-flex items-center gap-1.5 text-bx-muted">
+                  <Gauge className="w-3.5 h-3.5 text-brand-400" />
                   <span>
                     {usage && !usage.unlimited && usage.monthly_module_quota !== null
                       ? `Quota: ${usage.verified_modules} / ${usage.monthly_module_quota} modules`
@@ -413,13 +413,13 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
               </div>
 
               {usage && !usage.unlimited && usage.monthly_module_quota !== null && (
-                <div className="h-1.5 w-full rounded-full bg-[#070709] border border-white/[0.08] overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-bx-well border border-white/[0.08] overflow-hidden">
                   <div
                     className={`h-full transition-all ${
                       usage.quota_exceeded
                         ? "bg-rose-500"
                         : quotaPct >= 80
-                        ? "bg-indigo-500"
+                        ? "bg-brand-500"
                         : "bg-emerald-500"
                     }`}
                     style={{ width: `${quotaPct}%` }}
@@ -432,18 +432,18 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
       </div>
 
       {/* Right Card: BYO-LLM Provider Configuration */}
-      <div className="rounded-lg bg-[#111114] border border-white/[0.08] p-4 space-y-3">
+      <div className="rounded-lg bg-bx-panel border border-white/[0.08] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Cpu className="w-4 h-4 text-indigo-400 shrink-0" />
-            <h2 className="text-xs font-semibold text-zinc-100 truncate">
+            <Cpu className="w-4 h-4 text-brand-400 shrink-0" />
+            <h2 className="text-xs font-semibold text-bx-ink truncate">
               BYO-LLM Provider Override
             </h2>
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] border ${
                 hasLlmCustom
                   ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                  : "bg-[#070709] border-white/[0.08] text-zinc-400"
+                  : "bg-bx-well border-white/[0.08] text-bx-muted"
               }`}
             >
               <ShieldCheck className="w-2.5 h-2.5" />
@@ -455,7 +455,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
             <button
               type="button"
               onClick={resetLlmSettings}
-              className="h-8 inline-flex items-center gap-1 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+              className="h-8 inline-flex items-center gap-1 px-2.5 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-bx-muted hover:text-bx-ink transition-colors"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Reset LLM</span>
@@ -465,7 +465,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
           <div className="space-y-1">
-            <label htmlFor="bx-llm-provider" className="block text-[11px] text-zinc-400">
+            <label htmlFor="bx-llm-provider" className="block text-[11px] text-bx-muted">
               Provider
             </label>
             <select
@@ -474,7 +474,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
               onChange={(e) =>
                 updateLlmField({ llm_provider: e.target.value as LlmProviderType })
               }
-              className="h-8 w-full rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 text-xs text-zinc-100 transition-colors"
+              className="h-8 w-full rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 px-2.5 text-xs text-bx-ink transition-colors"
             >
               <option value="gemini">Gemini (Default)</option>
               <option value="openai_compatible">OpenAI-Compatible (vLLM / Ollama / LiteLLM)</option>
@@ -482,7 +482,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="bx-llm-model" className="block text-[11px] text-zinc-400">
+            <label htmlFor="bx-llm-model" className="block text-[11px] text-bx-muted">
               Model ID (optional)
             </label>
             <input
@@ -493,16 +493,16 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
               placeholder={provider === "gemini" ? "gemini-4-hydrogen" : "gpt-4o-mini"}
               spellCheck={false}
               autoComplete="off"
-              className="h-8 w-full rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+              className="h-8 w-full rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 px-2.5 font-mono text-xs text-bx-ink placeholder:text-bx-subtle transition-colors"
             />
           </div>
 
           <div className="space-y-1">
             <label
               htmlFor="bx-llm-base-url"
-              className="inline-flex items-center gap-1 text-[11px] text-zinc-400"
+              className="inline-flex items-center gap-1 text-[11px] text-bx-muted"
             >
-              <Server className="w-3 h-3 text-zinc-500" />
+              <Server className="w-3 h-3 text-bx-subtle" />
               <span>Base URL {provider === "openai_compatible" ? "(required)" : "(optional)"}</span>
             </label>
             <input
@@ -513,10 +513,10 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
               placeholder="http://localhost:11434/v1"
               spellCheck={false}
               autoComplete="off"
-              className={`h-8 w-full rounded-md bg-[#070709] border px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors ${
+              className={`h-8 w-full rounded-md bg-bx-well border px-2.5 font-mono text-xs text-bx-ink placeholder:text-bx-subtle transition-colors ${
                 baseUrlInvalid
                   ? "border-rose-500/60"
-                  : "border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500"
+                  : "border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500"
               }`}
             />
           </div>
@@ -524,9 +524,9 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
           <div className="space-y-1">
             <label
               htmlFor="bx-llm-api-key"
-              className="inline-flex items-center gap-1 text-[11px] text-zinc-400"
+              className="inline-flex items-center gap-1 text-[11px] text-bx-muted"
             >
-              <KeyRound className="w-3 h-3 text-indigo-400" />
+              <KeyRound className="w-3 h-3 text-brand-400" />
               <span>Provider API Key</span>
             </label>
             <div className="relative flex items-center">
@@ -538,13 +538,13 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                 placeholder="Optional BYO token"
                 spellCheck={false}
                 autoComplete="off"
-                className="h-8 w-full rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 pl-2.5 pr-7 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+                className="h-8 w-full rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 pl-2.5 pr-7 font-mono text-xs text-bx-ink placeholder:text-bx-subtle transition-colors"
               />
               <button
                 type="button"
                 onClick={() => setShowLlmKey((prev) => !prev)}
                 aria-label={showLlmKey ? "Hide provider API key" : "Show provider API key"}
-                className="absolute right-2 text-zinc-500 hover:text-zinc-200 transition-colors"
+                className="absolute right-2 text-bx-subtle hover:text-bx-soft transition-colors"
               >
                 {showLlmKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </button>
@@ -552,10 +552,10 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
           </div>
         </div>
 
-        <p className="text-[11px] font-mono text-zinc-500">
+        <p className="text-[11px] font-mono text-bx-subtle">
           {readiness && (
-            <span className="text-zinc-300 mr-2">
-              Active key mode: <strong className="text-indigo-300">{readiness.key_mode_label}</strong>.
+            <span className="text-bx-soft mr-2">
+              Active key mode: <strong className="text-brand-300">{readiness.key_mode_label}</strong>.
             </span>
           )}
           Stored locally in browser memory only and forwarded ephemerally via X-BaseLineX-Llm-* headers.
@@ -564,12 +564,12 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
         {/* Session-Scoped GitHub Connection */}
         <div className="pt-3 border-t border-white/[0.08] space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-zinc-100">GitHub Account Connection</span>
+            <span className="font-semibold text-bx-ink">GitHub Account Connection</span>
             <span
               className={`font-mono text-[11px] px-2 py-0.5 rounded border ${
                 ghConnection?.connected
                   ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                  : "bg-[#070709] border-white/[0.08] text-zinc-400"
+                  : "bg-bx-well border-white/[0.08] text-bx-muted"
               }`}
             >
               {ghConnection?.connected && ghConnection.login
@@ -578,13 +578,13 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
             </span>
           </div>
           {ghConnection?.connected ? (
-            <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-bx-muted">
               <span>Live PR exports recheck repo permissions automatically before creating branches.</span>
               <button
                 type="button"
                 disabled={ghBusy}
                 onClick={() => void handleDisconnectGithub()}
-                className="h-7 px-2.5 rounded-md bg-[#070709] hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 text-zinc-300 hover:text-rose-200 transition-colors"
+                className="h-7 px-2.5 rounded-md bg-bx-well hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 text-bx-soft hover:text-rose-200 transition-colors"
               >
                 Disconnect
               </button>
@@ -598,12 +598,12 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                 placeholder="GitHub PAT (encrypted per session user)"
                 autoComplete="off"
                 aria-label="GitHub connection token"
-                className="h-8 flex-1 min-w-[180px] rounded-md bg-[#070709] border border-white/[0.08] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+                className="h-8 flex-1 min-w-[180px] rounded-md bg-bx-well border border-white/[0.08] focus:border-brand-500 px-2.5 font-mono text-xs text-bx-ink placeholder:text-bx-subtle"
               />
               <button
                 type="submit"
                 disabled={ghBusy || !ghTokenDraft.trim()}
-                className="h-8 px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+                className="h-8 px-3 rounded-md bg-brand-500 hover:bg-brand-400 disabled:opacity-40 text-xs font-medium text-bx-on-accent transition-colors"
               >
                 {ghBusy ? "Connecting..." : "Connect GitHub"}
               </button>
@@ -616,14 +616,14 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
       </div>
 
       {/* Full-Width Card: Tenant-Scoped blx_live_ API Keys */}
-      <div className="lg:col-span-2 rounded-lg bg-[#111114] border border-white/[0.08] p-4 space-y-3.5">
+      <div className="lg:col-span-2 rounded-lg bg-bx-panel border border-white/[0.08] p-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <KeyRound className="w-4 h-4 text-indigo-400 shrink-0" />
-            <h2 className="text-xs font-semibold text-zinc-100 truncate">
+            <KeyRound className="w-4 h-4 text-brand-400 shrink-0" />
+            <h2 className="text-xs font-semibold text-bx-ink truncate">
               Workspace API Keys (blx_live_)
             </h2>
-            <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-[#070709] border border-white/[0.08] text-zinc-400">
+            <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-bx-well border border-white/[0.08] text-bx-muted">
               CI / CLI automation
             </span>
           </div>
@@ -633,17 +633,17 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
             disabled={apiKeysLoading}
             onClick={() => void loadApiKeys()}
             aria-label="Refresh workspace API keys"
-            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-100 transition-colors disabled:opacity-50"
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-bx-ink transition-colors disabled:opacity-50"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 text-indigo-400 ${apiKeysLoading ? "animate-spin" : ""}`}
+              className={`w-3.5 h-3.5 text-brand-400 ${apiKeysLoading ? "animate-spin" : ""}`}
             />
             <span>Refresh</span>
           </button>
         </div>
 
         {apiKeysAuthNotice ? (
-          <div className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2.5 text-xs text-zinc-400">
+          <div className="rounded-md bg-bx-well border border-white/[0.08] px-3 py-2.5 text-xs text-bx-muted">
             {apiKeysAuthNotice}
           </div>
         ) : (
@@ -659,12 +659,12 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                 placeholder="Key label (e.g. GitHub Actions CI)"
                 maxLength={80}
                 aria-label="New API key label"
-                className="h-8 flex-1 min-w-[200px] rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+                className="h-8 flex-1 min-w-[200px] rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 px-2.5 text-xs text-bx-ink placeholder:text-bx-subtle transition-colors"
               />
               <button
                 type="submit"
                 disabled={creatingKey || !newKeyLabel.trim()}
-                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-brand-500 hover:bg-brand-400 disabled:opacity-40 text-xs font-medium text-bx-on-accent transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{creatingKey ? "Creating..." : "Create API Key"}</span>
@@ -690,18 +690,18 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <code className="flex-1 min-w-0 truncate rounded bg-[#070709] border border-white/[0.08] px-2.5 py-1.5 font-mono text-xs text-zinc-100">
+                  <code className="flex-1 min-w-0 truncate rounded bg-bx-well border border-white/[0.08] px-2.5 py-1.5 font-mono text-xs text-bx-ink">
                     {createdRawKey}
                   </code>
                   <button
                     type="button"
                     onClick={() => void handleCopyRawKey()}
-                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] text-xs font-medium text-zinc-100 transition-colors"
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] text-xs font-medium text-bx-ink transition-colors"
                   >
                     {copiedNewKey ? (
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
                     ) : (
-                      <Copy className="w-3.5 h-3.5 text-indigo-400" />
+                      <Copy className="w-3.5 h-3.5 text-brand-400" />
                     )}
                     <span>{copiedNewKey ? "Copied" : "Copy Key"}</span>
                   </button>
@@ -720,11 +720,11 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
             )}
 
             {apiKeys.length === 0 ? (
-              <p className="text-xs text-zinc-500 font-mono">
+              <p className="text-xs text-bx-subtle font-mono">
                 No workspace API keys issued yet. Keys are scoped to your org and workspace.
               </p>
             ) : (
-              <div className="divide-y divide-white/[0.08] rounded-md border border-white/[0.08] bg-[#070709] overflow-hidden">
+              <div className="divide-y divide-white/[0.08] rounded-md border border-white/[0.08] bg-bx-well overflow-hidden">
                 {apiKeys.map((item) => (
                   <div
                     key={item.id}
@@ -732,7 +732,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-zinc-100 truncate">{item.label}</span>
+                        <span className="font-medium text-bx-ink truncate">{item.label}</span>
                         <span
                           className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${
                             item.revoked
@@ -743,7 +743,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                           {item.revoked ? "Revoked" : "Active"}
                         </span>
                       </div>
-                      <div className="font-mono text-[11px] text-zinc-400">
+                      <div className="font-mono text-[11px] text-bx-muted">
                         {item.key_prefix} · {item.org_id}/{item.workspace_id} ·{" "}
                         {item.created_at.slice(0, 10)}
                       </div>
@@ -754,7 +754,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
                         type="button"
                         disabled={revokingKeyId === item.id}
                         onClick={() => void handleRevokeApiKey(item.id)}
-                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-md bg-[#111114] hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 text-[11px] font-medium text-zinc-300 hover:text-rose-200 transition-colors disabled:opacity-50"
+                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-md bg-bx-panel hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 text-[11px] font-medium text-bx-soft hover:text-rose-200 transition-colors disabled:opacity-50"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>{revokingKeyId === item.id ? "Revoking..." : "Revoke"}</span>

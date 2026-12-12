@@ -518,9 +518,9 @@ export function App() {
 
   if (authChecking) {
     return (
-      <div className="h-screen w-screen bg-[#0A0A0C] text-zinc-400 flex items-center justify-center">
+      <div className="h-screen w-screen bg-bx-canvas text-bx-muted flex items-center justify-center">
         <div className="flex items-center gap-2.5 text-xs font-mono">
-          <span className="h-2 w-2 rounded-full bg-indigo-500 animate-pulse" />
+          <span className="h-2 w-2 rounded-full bg-brand-500 animate-pulse" />
           <span>Initializing workspace session...</span>
         </div>
       </div>
@@ -593,15 +593,15 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0A0A0C] text-zinc-100">
+      <div className="h-screen w-screen overflow-hidden flex flex-col bg-bx-canvas text-bx-ink">
         <header className="bx-topbar shrink-0 border-b border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="bx-brand-mark shrink-0">
               <ShieldCheck className="w-4 h-4" />
             </div>
-            <span className="font-semibold tracking-tight text-sm text-zinc-100">BaseLineX</span>
-            <span className="hidden sm:inline text-zinc-600">/</span>
-            <span className="hidden sm:inline text-xs text-zinc-400 truncate">
+            <span className="font-semibold tracking-tight text-sm text-bx-ink">BaseLineX</span>
+            <span className="hidden sm:inline text-bx-subtle">/</span>
+            <span className="hidden sm:inline text-xs text-bx-muted truncate">
               {activeView === "workbench" ? "Modernization" : activeView === "settings" ? "Workspace settings" : "Audit ledger"}
             </span>
           </div>
@@ -618,7 +618,7 @@ export function App() {
               <kbd className="hidden md:inline">Ctrl K</kbd>
             </button>
             <div
-              className="hidden md:flex h-8 items-center gap-2 text-xs text-zinc-400 px-2.5 rounded-md bg-[#070709] border border-white/[0.08]"
+              className="hidden md:flex h-8 items-center gap-2 text-xs text-bx-muted px-2.5 rounded-md bg-bx-well border border-white/[0.08]"
               title="FastAPI backend status"
             >
               <span
@@ -627,7 +627,7 @@ export function App() {
                     ? "bg-emerald-500"
                     : backendOnline === false
                     ? "bg-rose-500"
-                    : "bg-indigo-500"
+                    : "bg-brand-500"
                 }`}
               />
               <span>
@@ -642,23 +642,23 @@ export function App() {
             {authUser ? (
               <div className="flex items-center gap-1.5">
                 <div
-                  className="hidden sm:flex h-8 items-center gap-1.5 px-2.5 rounded-md bg-[#070709] border border-white/[0.08] text-xs"
+                  className="hidden sm:flex h-8 items-center gap-1.5 px-2.5 rounded-md bg-bx-well border border-white/[0.08] text-xs"
                   title={`${authUser.full_name} (${authUser.email})`}
                 >
-                  <User className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                  <span className="text-zinc-200 max-w-[140px] truncate font-mono text-[11px]">
+                  <User className="w-3.5 h-3.5 text-brand-400 shrink-0" />
+                  <span className="text-bx-soft max-w-[140px] truncate font-mono text-[11px]">
                     {authUser.email}
                   </span>
-                  <span className="text-[10px] font-mono text-zinc-500 px-1.5 py-0.5 rounded bg-[#111114] border border-white/[0.08]">
+                  <span className="text-[10px] font-mono text-bx-subtle px-1.5 py-0.5 rounded bg-bx-panel border border-white/[0.08]">
                     {authUser.org_id}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-300 hover:text-zinc-100 transition-colors"
+                  className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-bx-soft hover:text-bx-ink transition-colors"
                 >
-                  <LogOut className="w-3.5 h-3.5 text-zinc-400" />
+                  <LogOut className="w-3.5 h-3.5 text-bx-muted" />
                   <span className="hidden sm:inline">Sign out</span>
                 </button>
               </div>
@@ -666,9 +666,9 @@ export function App() {
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-zinc-300 hover:text-zinc-100 transition-colors"
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs text-bx-soft hover:text-bx-ink transition-colors"
               >
-                <LogOut className="w-3.5 h-3.5 text-zinc-400" />
+                <LogOut className="w-3.5 h-3.5 text-bx-muted" />
                 <span className="hidden sm:inline">Sign out</span>
               </button>
             ) : (
@@ -679,9 +679,9 @@ export function App() {
                   setInitialAuthError(null);
                   setEntryView("auth");
                 }}
-                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-xs font-medium text-indigo-200 transition-colors"
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-brand-500/15 hover:bg-brand-500/25 border border-brand-500/30 text-xs font-medium text-brand-200 transition-colors"
               >
-                <LogIn className="w-3.5 h-3.5 text-indigo-400" />
+                <LogIn className="w-3.5 h-3.5 text-brand-400" />
                 <span>Sign in</span>
               </button>
             )}
@@ -691,9 +691,9 @@ export function App() {
               onClick={() => setOnboardingOpen(true)}
               aria-label="Workspace onboarding and CI setup"
               title="Download .baselinex.yml & GitHub Actions workflow"
-              className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-bx-soft transition-colors"
             >
-              <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
+              <FileCode2 className="w-3.5 h-3.5 text-brand-400" />
               <span className="hidden sm:inline">CI Setup</span>
             </button>
 
@@ -703,16 +703,16 @@ export function App() {
               aria-expanded={terminalOpen}
               aria-label={terminalOpen ? "Hide terminal" : "Open terminal"}
               title="Toggle PowerShell drawer (Ctrl+`)"
-              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-100 transition-colors"
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-bx-ink transition-colors"
             >
               {terminalOpen ? (
                 <>
-                  <PanelRightClose className="w-3.5 h-3.5 text-indigo-400" />
+                  <PanelRightClose className="w-3.5 h-3.5 text-brand-400" />
                   <span className="hidden sm:inline">Hide terminal</span>
                 </>
               ) : (
                 <>
-                  <PanelRightOpen className="w-3.5 h-3.5 text-indigo-400" />
+                  <PanelRightOpen className="w-3.5 h-3.5 text-brand-400" />
                   <span className="hidden sm:inline">Open terminal</span>
                 </>
               )}
@@ -769,7 +769,7 @@ export function App() {
               />
             </div>
             {activeView !== "workbench" && (
-              <React.Suspense fallback={<p role="status" className="p-6 text-sm text-zinc-400">Loading workspace…</p>}>
+              <React.Suspense fallback={<p role="status" className="p-6 text-sm text-bx-muted">Loading workspace…</p>}>
                 <AuditDashboard key={activeView} initialTab={activeView === "settings" ? "usage" : "ledger"} workspaceScopeKey={workspaceScopeKey} />
               </React.Suspense>
             )}

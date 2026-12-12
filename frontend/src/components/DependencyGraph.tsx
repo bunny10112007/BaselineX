@@ -46,11 +46,11 @@ function nodePalette(status: BatchNodeStatus): {
   switch (status) {
     case "verifying":
       return {
-        fill: "rgba(165, 163, 255, 0.13)",
-        stroke: "#a5a3ff",
-        badgeText: "#c7c5ff",
+        fill: "rgb(var(--bx-accent-rgb) / 0.13)",
+        stroke: "var(--bx-signal)",
+        badgeText: "var(--bx-signal)",
         label: "Verifying",
-        accent: "#a5a3ff",
+        accent: "var(--bx-signal)",
       };
     case "VERIFIED_PARITY":
       return {
@@ -62,11 +62,11 @@ function nodePalette(status: BatchNodeStatus): {
       };
     case "SELF_HEALED":
       return {
-        fill: "rgba(99, 102, 241, 0.12)",
-        stroke: "#6366f1",
-        badgeText: "#a5b4fc",
+        fill: "rgb(var(--bx-accent-rgb) / 0.12)",
+        stroke: "var(--bx-signal)",
+        badgeText: "var(--bx-signal)",
         label: "Self-healed",
-        accent: "#6366f1",
+        accent: "var(--bx-signal)",
       };
     case "PARITY_FAILED":
       return {
@@ -79,11 +79,11 @@ function nodePalette(status: BatchNodeStatus): {
     case "queued":
     default:
       return {
-        fill: "#0e0e10",
+        fill: "var(--bx-well)",
         stroke: "rgba(236, 238, 242, 0.18)",
-        badgeText: "#a1a1aa",
+        badgeText: "var(--bx-muted)",
         label: "Queued",
-        accent: "#a1a1aa",
+        accent: "var(--bx-muted)",
       };
   }
 }
@@ -203,7 +203,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
               markerHeight="6"
               orient="auto"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--bx-graph-accent, #a5a3ff)" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--bx-graph-accent)" />
             </marker>
             <marker
               id="bx-dag-arrow-pass"
@@ -232,7 +232,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                 depStatus === "VERIFIED_PARITY" || depStatus === "SELF_HEALED";
 
               const stroke = isRelated
-                ? "var(--bx-graph-accent, #a5a3ff)"
+                ? "var(--bx-graph-accent)"
                 : isDepPassing
                 ? "rgba(16, 185, 129, 0.55)"
                 : "rgba(236, 238, 242, 0.24)";
@@ -322,7 +322,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                       height={NODE_H + 6}
                       rx={8}
                       fill="none"
-                      stroke="var(--bx-graph-accent, #a5a3ff)"
+                      stroke="var(--bx-graph-accent)"
                       strokeWidth={1.5}
                       strokeOpacity={0.9}
                     />
@@ -344,7 +344,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                   <text
                     x={x + 9}
                     y={y + 20}
-                    fill="#a1a1aa"
+                    fill="var(--bx-muted)"
                     fontSize="10"
                     fontFamily="IBM Plex Mono, monospace"
                   >
@@ -353,7 +353,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                   <text
                     x={x + labelOffsetX}
                     y={y + 20}
-                    fill="#f4f4f5"
+                    fill="var(--bx-ink)"
                     fontSize="11"
                     fontWeight="600"
                     fontFamily="IBM Plex Mono, monospace"
@@ -367,7 +367,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                       cx={x + NODE_W - 14}
                       cy={y + 16}
                       r={4.5}
-                      fill="#a5a3ff"
+                      fill="var(--bx-signal)"
                       className="animate-pulse"
                     />
                   ) : status === "VERIFIED_PARITY" || status === "SELF_HEALED" ? (
@@ -399,7 +399,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                       cy={y + 16}
                       r={3.5}
                       fill="none"
-                      stroke="#a1a1aa"
+                      stroke="var(--bx-muted)"
                       strokeWidth={1.2}
                     />
                   )}
@@ -418,7 +418,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                     x={x + NODE_W - 9}
                     y={y + 42}
                     textAnchor="end"
-                    fill={entry.risk_score > 0 ? "#a5b4fc" : "#a1a1aa"}
+                    fill={entry.risk_score > 0 ? "var(--bx-signal)" : "var(--bx-muted)"}
                     fontSize="10"
                     fontFamily="IBM Plex Mono, monospace"
                   >
@@ -434,7 +434,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
       {/* Compact Legend */}
       <div className="px-2.5 py-2 border-t border-[var(--bx-border)] bg-[var(--bx-canvas)] flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-[var(--bx-muted)] shrink-0">
         <span className="inline-flex items-center gap-1">
-          <Circle className="w-2.5 h-2.5 text-zinc-400" />
+          <Circle className="w-2.5 h-2.5 text-bx-muted" />
           <span>Queued</span>
         </span>
         <span className="inline-flex items-center gap-1 text-[var(--bx-signal)]">
@@ -445,7 +445,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
           <CheckCircle2 className="w-2.5 h-2.5" />
           <span>Verified</span>
         </span>
-        <span className="inline-flex items-center gap-1 text-indigo-400">
+        <span className="inline-flex items-center gap-1 text-brand-400">
           <Check className="w-2.5 h-2.5" />
           <span>Self-healed</span>
         </span>

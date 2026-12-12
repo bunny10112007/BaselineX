@@ -152,15 +152,15 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl rounded-xl bg-[#111114] border border-white/[0.08] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div className="w-full max-w-2xl rounded-xl bg-bx-panel border border-white/[0.08] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
         <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-brand-400 shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-zinc-100 truncate">
+              <h2 className="text-sm font-semibold text-bx-ink truncate">
                 Workspace Onboarding &amp; CI Setup
               </h2>
-              <p className="text-[11px] font-mono text-zinc-400 truncate">
+              <p className="text-[11px] font-mono text-bx-muted truncate">
                 Tenant scope: {orgId || "org_default"}/{workspaceId || "ws_default"}
               </p>
             </div>
@@ -169,7 +169,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close workspace setup"
-            className="h-7 w-7 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors"
+            className="h-7 w-7 rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] text-bx-muted hover:text-bx-ink flex items-center justify-center transition-colors"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -181,8 +181,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             onClick={() => setActiveTab("policy")}
             className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-md text-xs font-medium border transition-colors ${
               activeTab === "policy"
-                ? "bg-indigo-500/15 border-indigo-500/40 text-indigo-200"
-                : "bg-[#070709] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
+                ? "bg-brand-500/15 border-brand-500/40 text-brand-200"
+                : "bg-bx-well border-white/[0.08] text-bx-muted hover:text-bx-soft"
             }`}
           >
             <FileCode2 className="w-3.5 h-3.5" />
@@ -193,8 +193,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             onClick={() => setActiveTab("workflow")}
             className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-md text-xs font-medium border transition-colors ${
               activeTab === "workflow"
-                ? "bg-indigo-500/15 border-indigo-500/40 text-indigo-200"
-                : "bg-[#070709] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
+                ? "bg-brand-500/15 border-brand-500/40 text-brand-200"
+                : "bg-bx-well border-white/[0.08] text-bx-muted hover:text-bx-soft"
             }`}
           >
             <GitBranch className="w-3.5 h-3.5" />
@@ -206,8 +206,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           {activeTab === "policy" ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-zinc-400">
-                  Place <code className="font-mono text-zinc-200">.baselinex.yml</code> at your
+                <p className="text-xs text-bx-muted">
+                  Place <code className="font-mono text-bx-soft">.baselinex.yml</code> at your
                   repository root to enforce complexity, maintainability, type coverage, and
                   secret-leak gates on PR checks.
                 </p>
@@ -215,19 +215,19 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleCopy(policyYaml, "policy")}
-                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-bx-soft transition-colors"
                   >
                     {copiedPolicy ? (
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
                     ) : (
-                      <Copy className="w-3.5 h-3.5 text-indigo-400" />
+                      <Copy className="w-3.5 h-3.5 text-brand-400" />
                     )}
                     <span>{copiedPolicy ? "Copied" : "Copy .baselinex.yml"}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => downloadTextFile(".baselinex.yml", policyYaml)}
-                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 text-xs font-medium text-white transition-colors"
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-brand-500 hover:bg-brand-400 text-xs font-medium text-bx-on-accent transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Download</span>
@@ -235,14 +235,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 </div>
               </div>
 
-              <div className="relative rounded-lg bg-[#070709] border border-white/[0.08] p-3">
+              <div className="relative rounded-lg bg-bx-well border border-white/[0.08] p-3">
                 {loadingPolicy && (
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-400 mb-2">
-                    <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-bx-muted mb-2">
+                    <Loader2 className="w-3 h-3 animate-spin text-brand-400" />
                     <span>Loading server default policy...</span>
                   </div>
                 )}
-                <pre className="font-mono text-xs text-zinc-200 whitespace-pre-wrap overflow-x-auto leading-6">
+                <pre className="font-mono text-xs text-bx-soft whitespace-pre-wrap overflow-x-auto leading-6">
                   {policyYaml}
                 </pre>
               </div>
@@ -250,27 +250,27 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-bx-muted">
                   Save to{" "}
-                  <code className="font-mono text-zinc-200">
+                  <code className="font-mono text-bx-soft">
                     .github/workflows/baselinex-security-autopatch.yml
                   </code>{" "}
                   and configure{" "}
-                  <code className="font-mono text-zinc-200">BASELINEX_API_URL</code> +{" "}
-                  <code className="font-mono text-zinc-200">BASELINEX_API_KEY</code> (a{" "}
-                  <code className="font-mono text-indigo-300">blx_live_...</code> key from Usage
+                  <code className="font-mono text-bx-soft">BASELINEX_API_URL</code> +{" "}
+                  <code className="font-mono text-bx-soft">BASELINEX_API_KEY</code> (a{" "}
+                  <code className="font-mono text-brand-300">blx_live_...</code> key from Usage
                   &amp; BYO-LLM) in GitHub Repository Secrets.
                 </p>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => void handleCopy(workflowYaml, "workflow")}
-                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-200 transition-colors"
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-bx-soft transition-colors"
                   >
                     {copiedWorkflow ? (
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
                     ) : (
-                      <Copy className="w-3.5 h-3.5 text-indigo-400" />
+                      <Copy className="w-3.5 h-3.5 text-brand-400" />
                     )}
                     <span>{copiedWorkflow ? "Copied" : "Copy Workflow"}</span>
                   </button>
@@ -279,7 +279,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                     onClick={() =>
                       downloadTextFile("baselinex-security-autopatch.yml", workflowYaml)
                     }
-                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 text-xs font-medium text-white transition-colors"
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md bg-brand-500 hover:bg-brand-400 text-xs font-medium text-bx-on-accent transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Download</span>
@@ -287,8 +287,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-lg bg-[#070709] border border-white/[0.08] p-3">
-                <pre className="font-mono text-xs text-zinc-200 whitespace-pre-wrap overflow-x-auto leading-6">
+              <div className="rounded-lg bg-bx-well border border-white/[0.08] p-3">
+                <pre className="font-mono text-xs text-bx-soft whitespace-pre-wrap overflow-x-auto leading-6">
                   {workflowYaml}
                 </pre>
               </div>

@@ -155,7 +155,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
   return (
     <section
       aria-label="Verification evidence panel"
-      className="px-3.5 py-2.5 border-b border-[var(--bx-border)] bg-[#0A0A0C] space-y-2 shrink-0 text-[11px]"
+      className="px-3.5 py-2.5 border-b border-[var(--bx-border)] bg-bx-canvas space-y-2 shrink-0 text-[11px]"
     >
       {/* Run Progression Stepper */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -163,26 +163,26 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
           <span
             className={`px-2 py-0.5 rounded border ${
               stageState.proposed
-                ? "bg-indigo-500/10 border-indigo-500/30 text-indigo-300"
-                : "bg-[#111114] border-white/[0.08] text-zinc-500"
+                ? "bg-brand-500/10 border-brand-500/30 text-brand-300"
+                : "bg-bx-panel border-white/[0.08] text-bx-subtle"
             }`}
           >
             Proposed
           </span>
-          <ArrowRight className="w-3 h-3 text-zinc-600" />
+          <ArrowRight className="w-3 h-3 text-bx-subtle" />
           <span
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
               stageState.executing === "active"
-                ? "bg-indigo-500/15 border-indigo-500/40 text-indigo-200"
+                ? "bg-brand-500/15 border-brand-500/40 text-brand-200"
                 : stageState.executing === "done"
-                ? "bg-white/[0.04] border-white/[0.12] text-zinc-200"
-                : "bg-[#111114] border-white/[0.08] text-zinc-500"
+                ? "bg-white/[0.04] border-white/[0.12] text-bx-soft"
+                : "bg-bx-panel border-white/[0.08] text-bx-subtle"
             }`}
           >
             {stageState.executing === "active" && <Loader2 className="w-3 h-3 animate-spin" />}
             <span>Executing</span>
           </span>
-          <ArrowRight className="w-3 h-3 text-zinc-600" />
+          <ArrowRight className="w-3 h-3 text-bx-subtle" />
           <span
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
               stageState.evidence === "pass"
@@ -191,7 +191,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
                 ? "bg-amber-500/10 border-amber-500/35 text-amber-300"
                 : stageState.evidence === "fail"
                 ? "bg-rose-500/10 border-rose-500/35 text-rose-300"
-                : "bg-[#111114] border-white/[0.08] text-zinc-500"
+                : "bg-bx-panel border-white/[0.08] text-bx-subtle"
             }`}
           >
             {stageState.evidence === "pass" ? (
@@ -205,14 +205,14 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
               Evidence{evidence ? `: ${evidence.outcome}` : ""}
             </span>
           </span>
-          <ArrowRight className="w-3 h-3 text-zinc-600" />
+          <ArrowRight className="w-3 h-3 text-bx-subtle" />
           <span
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
               stageState.policy === "pass"
                 ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
                 : stageState.policy === "fail"
                 ? "bg-rose-500/10 border-rose-500/35 text-rose-300"
-                : "bg-[#111114] border-white/[0.08] text-zinc-500"
+                : "bg-bx-panel border-white/[0.08] text-bx-subtle"
             }`}
           >
             {stageState.policy === "pass" ? (
@@ -224,14 +224,14 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
               Policy{evidence ? (evidence.policyPassed ? ": pass" : ": fail") : ""}
             </span>
           </span>
-          <ArrowRight className="w-3 h-3 text-zinc-600" />
+          <ArrowRight className="w-3 h-3 text-bx-subtle" />
           <span
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-semibold ${
               stageState.draft === "trusted"
                 ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
                 : stageState.draft === "draft"
                 ? "bg-amber-500/10 border-amber-500/35 text-amber-200"
-                : "bg-[#111114] border-white/[0.08] text-zinc-500"
+                : "bg-bx-panel border-white/[0.08] text-bx-subtle"
             }`}
           >
             <GitPullRequest className="w-3 h-3" />
@@ -251,7 +251,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
               githubConnection?.connected
                 ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                : "bg-[#111114] border-white/[0.08] text-zinc-400"
+                : "bg-bx-panel border-white/[0.08] text-bx-muted"
             }`}
           >
             <GitBranch className="w-3 h-3" />
@@ -265,9 +265,9 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             <button
               type="button"
               onClick={onOpenPrModal}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#111114] hover:bg-white/[0.05] border border-white/[0.1] text-zinc-200 transition-colors"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-bx-panel hover:bg-white/[0.05] border border-white/[0.1] text-bx-soft transition-colors"
             >
-              <GitPullRequest className="w-3 h-3 text-indigo-400" />
+              <GitPullRequest className="w-3 h-3 text-brand-400" />
               <span>{evidence?.trustedPass ? "Open Verified PR" : "Open Draft PR"}</span>
             </button>
           )}
@@ -276,45 +276,45 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
 
       {/* Concrete Evidence Metadata Strip */}
       {evidence && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md bg-[#111114] border border-white/[0.08] px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-zinc-300">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md bg-bx-panel border border-white/[0.08] px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-bx-soft">
           <span
             className={`px-1.5 py-0.5 rounded border text-[10px] uppercase ${
               evidence.verificationScope === "independent_callable_cases" && evidence.casesRun >= 1
-                ? "bg-indigo-500/10 border-indigo-500/30 text-indigo-300"
+                ? "bg-brand-500/10 border-brand-500/30 text-brand-300"
                 : "bg-amber-500/10 border-amber-500/35 text-amber-300"
             }`}
           >
             {evidence.verificationScope}
           </span>
           <span>
-            <span className="text-zinc-500">cases:</span>{" "}
-            <span className={evidence.casesRun === 0 ? "text-amber-300" : "text-zinc-100"}>
+            <span className="text-bx-subtle">cases:</span>{" "}
+            <span className={evidence.casesRun === 0 ? "text-amber-300" : "text-bx-ink"}>
               {evidence.casesPassed}/{evidence.casesRun}
             </span>
           </span>
           <span>
-            <span className="text-zinc-500">runtime:</span> {evidence.runtime}
+            <span className="text-bx-subtle">runtime:</span> {evidence.runtime}
           </span>
           <span>
-            <span className="text-zinc-500">runner:</span>{" "}
+            <span className="text-bx-subtle">runner:</span>{" "}
             {evidence.runnerRevision ?? "local/offline"}
           </span>
           <span>
-            <span className="text-zinc-500">receipt:</span>{" "}
+            <span className="text-bx-subtle">receipt:</span>{" "}
             {receiptLoading ? "loading..." : evidence.receiptId ?? "none (draft)"}
           </span>
           <span
             title={evidence.sourceSha256 ?? undefined}
-            className="inline-flex items-center gap-1 text-zinc-400"
+            className="inline-flex items-center gap-1 text-bx-muted"
           >
-            <Hash className="w-3 h-3 text-zinc-500" />
+            <Hash className="w-3 h-3 text-bx-subtle" />
             <span>src:{shortSha(evidence.sourceSha256)}</span>
           </span>
           <span
             title={evidence.candidateSha256 ?? undefined}
-            className="inline-flex items-center gap-1 text-zinc-400"
+            className="inline-flex items-center gap-1 text-bx-muted"
           >
-            <Hash className="w-3 h-3 text-zinc-500" />
+            <Hash className="w-3 h-3 text-bx-subtle" />
             <span>cand:{shortSha(evidence.candidateSha256)}</span>
           </span>
           {receiptError && (

@@ -71,7 +71,7 @@ const GoogleGlyph: React.FC = () => (
   >
     <path
       d="M21.8 12.23c0-.7-.06-1.4-.19-2.07H12v3.92h5.5a4.7 4.7 0 0 1-2.04 3.09v2.56h3.3c1.93-1.78 3.04-4.4 3.04-7.5Z"
-      fill="#818CF8"
+      fill="var(--bx-signal)"
     />
     <path
       d="M12 22c2.76 0 5.08-.91 6.77-2.47l-3.3-2.56c-.92.62-2.09.98-3.47.98-2.66 0-4.92-1.8-5.72-4.22H2.87v2.64A10 10 0 0 0 12 22Z"
@@ -326,44 +326,44 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
   if (showStepUpRequired && pendingUser) {
     return (
-      <div className="min-h-screen w-full bg-[#0A0A0C] text-zinc-100 flex flex-col px-6 sm:px-10 py-7 overflow-y-auto">
+      <div className="bx-auth-page min-h-screen w-full bg-bx-canvas text-bx-ink flex flex-col px-6 sm:px-10 py-7 overflow-y-auto">
         <header className="w-full flex items-center justify-between">
           <button
             type="button"
             onClick={onBackToLanding}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-bx-muted hover:text-bx-ink transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to home</span>
           </button>
 
-          <div className="inline-flex items-center gap-2 text-xs text-zinc-400">
-            <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
-            <span className="font-medium text-zinc-200">BaseLineX</span>
+          <div className="inline-flex items-center gap-2 text-xs text-bx-muted">
+            <ShieldCheck className="h-3.5 w-3.5 text-brand-400" />
+            <span className="font-medium text-bx-soft">BaseLineX</span>
           </div>
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center py-8">
           <div className="w-full max-w-[420px] flex flex-col gap-6">
             <div className="flex flex-col gap-2">
-              <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 px-3 py-1 text-[11px] font-mono uppercase tracking-[0.12em] text-indigo-300">
+              <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-brand-500/10 border border-brand-500/25 px-3 py-1 text-[11px] font-mono uppercase tracking-[0.12em] text-brand-300">
                 <ShieldAlert className="h-3.5 w-3.5" />
                 <span>Step-Up Verification</span>
               </div>
-              <h1 className="text-3xl font-bold tracking-tight text-zinc-50">
+              <h1 className="text-3xl font-bold tracking-tight text-bx-ink">
                 Login Required
               </h1>
-              <p className="text-sm text-zinc-400">
+              <p className="text-sm text-bx-muted">
                 Confirm your identity for{" "}
-                <span className="font-mono text-zinc-200">{pendingUser.email}</span>{" "}
+                <span className="font-mono text-bx-soft">{pendingUser.email}</span>{" "}
                 before entering the workspace.
               </p>
             </div>
 
-            <div className="bg-[#111114] border border-white/[0.08] rounded-2xl p-6 flex flex-col gap-4">
-              <div className="rounded-lg bg-[#070709] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between text-xs">
-                <span className="text-zinc-400">Tenant Scope</span>
-                <span className="font-mono text-zinc-200">
+            <div className="bg-bx-panel border border-white/[0.08] rounded-2xl p-6 flex flex-col gap-4">
+              <div className="rounded-lg bg-bx-well border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between text-xs">
+                <span className="text-bx-muted">Tenant Scope</span>
+                <span className="font-mono text-bx-soft">
                   {pendingUser.org_id}/{pendingUser.workspace_id}
                 </span>
               </div>
@@ -371,22 +371,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               <form onSubmit={handleVerifyLogin} className="flex flex-col gap-3.5">
                 <label className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-zinc-300">
+                    <span className="text-xs font-medium text-bx-soft">
                       Workspace password
                     </span>
-                    <span className="text-[11px] font-mono text-zinc-500">
+                    <span className="text-[11px] font-mono text-bx-subtle">
                       optional for OAuth
                     </span>
                   </div>
                   <div className="relative">
-                    <Lock className="h-3.5 w-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Lock className="h-3.5 w-3.5 text-bx-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="password"
                       value={verifyPassword}
                       onChange={(e) => setVerifyPassword(e.target.value)}
                       placeholder="Confirm password or continue OAuth"
                       autoComplete="current-password"
-                      className="w-full h-10 pl-9 pr-3.5 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs font-mono text-zinc-100 placeholder:text-zinc-600"
+                      className="w-full h-10 pl-9 pr-3.5 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs font-mono text-bx-ink placeholder:text-bx-subtle"
                     />
                   </div>
                 </label>
@@ -403,7 +403,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <button
                   type="submit"
                   disabled={verifyLoading}
-                  className="h-10 w-full rounded-full bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors"
+                  className="h-10 w-full rounded-lg bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-xs font-medium text-bx-on-accent flex items-center justify-center gap-1.5 transition-colors"
                 >
                   {verifyLoading ? (
                     <>
@@ -423,9 +423,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="h-9 w-full rounded-full bg-[#070709] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-zinc-300 flex items-center justify-center gap-1.5 transition-colors"
+                  className="h-9 w-full rounded-full bg-bx-well hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] text-xs font-medium text-bx-soft flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <LogOut className="h-3.5 w-3.5 text-zinc-400" />
+                  <LogOut className="h-3.5 w-3.5 text-bx-muted" />
                   <span>Sign out &amp; switch account</span>
                 </button>
               )}
@@ -437,21 +437,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   }
 
   return (
-    <div className="min-h-screen w-full bg-[#0A0A0C] text-zinc-100 flex flex-col px-6 sm:px-10 py-7 overflow-y-auto">
+    <div className="bx-auth-page min-h-screen w-full bg-bx-canvas text-bx-ink flex flex-col px-6 sm:px-10 py-7 overflow-y-auto">
       {/* Top-left Back Navigation */}
       <header className="w-full flex items-center justify-between">
         <button
           type="button"
           onClick={onBackToLanding}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-bx-muted hover:text-bx-ink transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back to home</span>
         </button>
 
-        <div className="inline-flex items-center gap-2 text-xs text-zinc-400">
-          <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
-          <span className="font-medium text-zinc-200">BaseLineX</span>
+        <div className="inline-flex items-center gap-2 text-xs text-bx-muted">
+          <ShieldCheck className="h-3.5 w-3.5 text-brand-400" />
+          <span className="font-medium text-bx-soft">BaseLineX</span>
         </div>
       </header>
 
@@ -460,32 +460,32 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         <div className="w-full max-w-[420px] flex flex-col gap-6">
           <div className="flex flex-col gap-1.5">
             {loginGateEnabled && (
-              <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 px-3 py-1 mb-1 text-[11px] font-mono uppercase tracking-[0.12em] text-indigo-300">
+              <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-brand-500/10 border border-brand-500/25 px-3 py-1 mb-1 text-[11px] font-mono uppercase tracking-[0.12em] text-brand-300">
                 <ShieldAlert className="h-3.5 w-3.5" />
                 <span>Login Required</span>
               </div>
             )}
-            <h1 className="text-3xl font-bold tracking-tight text-zinc-50">
+            <h1 className="text-3xl font-bold tracking-tight text-bx-ink">
               {activeMode === "register"
                 ? "Create your account"
                 : "Welcome back"}
             </h1>
-            <p className="text-sm text-zinc-400">
+            <p className="text-sm text-bx-muted">
               {activeMode === "register"
                 ? "Provision a tenant-isolated workspace for parity verification."
                 : "Sign in to access your modernization workspace and audit ledger."}
             </p>
           </div>
 
-          <div className="bg-[#111114] border border-white/[0.08] rounded-2xl p-6 flex flex-col gap-4">
+          <div className="bg-bx-panel border border-white/[0.08] rounded-2xl p-6 flex flex-col gap-4">
             <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
               {activeMode === "register" && (
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium text-zinc-300">
+                  <span className="text-xs font-medium text-bx-soft">
                     Full name
                   </span>
                   <div className="relative">
-                    <User className="h-3.5 w-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <User className="h-3.5 w-3.5 text-bx-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       required
@@ -493,16 +493,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Ada Lovelace"
                       autoComplete="name"
-                      className="w-full h-10 pl-9 pr-3.5 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs text-zinc-100 placeholder:text-zinc-600"
+                      className="w-full h-10 pl-9 pr-3.5 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs text-bx-ink placeholder:text-bx-subtle"
                     />
                   </div>
                 </label>
               )}
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-zinc-300">Email</span>
+                <span className="text-xs font-medium text-bx-soft">Email</span>
                 <div className="relative">
-                  <Mail className="h-3.5 w-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Mail className="h-3.5 w-3.5 text-bx-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="email"
                     required
@@ -510,24 +510,24 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="engineer@company.com"
                     autoComplete="email"
-                    className="w-full h-10 pl-9 pr-3.5 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs font-mono text-zinc-100 placeholder:text-zinc-600"
+                    className="w-full h-10 pl-9 pr-3.5 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs font-mono text-bx-ink placeholder:text-bx-subtle"
                   />
                 </div>
               </label>
 
               <label className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-zinc-300">
+                  <span className="text-xs font-medium text-bx-soft">
                     Password
                   </span>
                   {activeMode === "register" && (
-                    <span className="text-[11px] font-mono text-zinc-500">
+                    <span className="text-[11px] font-mono text-bx-subtle">
                       min 8 chars
                     </span>
                   )}
                 </div>
                 <div className="relative">
-                  <Lock className="h-3.5 w-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Lock className="h-3.5 w-3.5 text-bx-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={showPassword ? "text" : "password"}
                     required
@@ -540,13 +540,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         ? "new-password"
                         : "current-password"
                     }
-                    className="w-full h-10 pl-9 pr-10 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs font-mono text-zinc-100 placeholder:text-zinc-600"
+                    className="w-full h-10 pl-9 pr-10 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs font-mono text-bx-ink placeholder:text-bx-subtle"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 transition-colors"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-bx-subtle hover:text-bx-soft transition-colors"
                   >
                     {showPassword ? (
                       <EyeOff className="h-3.5 w-3.5" />
@@ -560,33 +560,33 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               {activeMode === "register" && (
                 <div className="grid grid-cols-2 gap-2.5 pt-0.5">
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-zinc-400">
-                      Organization <span className="text-zinc-600">(opt)</span>
+                    <span className="text-[11px] font-medium text-bx-muted">
+                      Organization <span className="text-bx-subtle">(opt)</span>
                     </span>
                     <div className="relative">
-                      <Building2 className="h-3.5 w-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Building2 className="h-3.5 w-3.5 text-bx-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="text"
                         value={orgName}
                         onChange={(e) => setOrgName(e.target.value)}
                         placeholder="Acme Corp"
-                        className="w-full h-9 pl-8 pr-2.5 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs text-zinc-100 placeholder:text-zinc-600"
+                        className="w-full h-9 pl-8 pr-2.5 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs text-bx-ink placeholder:text-bx-subtle"
                       />
                     </div>
                   </label>
 
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-zinc-400">
-                      Workspace <span className="text-zinc-600">(opt)</span>
+                    <span className="text-[11px] font-medium text-bx-muted">
+                      Workspace <span className="text-bx-subtle">(opt)</span>
                     </span>
                     <div className="relative">
-                      <Layers className="h-3.5 w-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Layers className="h-3.5 w-3.5 text-bx-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="text"
                         value={workspaceName}
                         onChange={(e) => setWorkspaceName(e.target.value)}
                         placeholder="Core API"
-                        className="w-full h-9 pl-8 pr-2.5 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs text-zinc-100 placeholder:text-zinc-600"
+                        className="w-full h-9 pl-8 pr-2.5 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs text-bx-ink placeholder:text-bx-subtle"
                       />
                     </div>
                   </label>
@@ -605,7 +605,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="mt-1 h-10 w-full rounded-full bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors"
+                className="mt-1 h-10 w-full rounded-lg bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-xs font-medium text-bx-on-accent flex items-center justify-center gap-1.5 transition-colors"
               >
                 {loading ? (
                   <>
@@ -630,7 +630,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             {/* Hairline OR Divider */}
             <div className="relative flex items-center py-0.5">
               <div className="flex-grow border-t border-white/[0.08]" />
-              <span className="mx-3 shrink text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+              <span className="mx-3 shrink text-[11px] font-mono uppercase tracking-wider text-bx-subtle">
                 or
               </span>
               <div className="flex-grow border-t border-white/[0.08]" />
@@ -643,7 +643,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 disabled={!oauthProviders.google}
                 title={oauthProviders.google ? undefined : "Google sign-in is unavailable. Use email or GitHub."}
                 onClick={() => handleOAuthClick("google")}
-                className="h-10 w-full rounded-full disabled:opacity-50 disabled:cursor-not-allowed bg-[#070709] hover:bg-white/[0.04] border border-white/[0.1] hover:border-white/[0.2] text-xs font-medium text-zinc-100 flex items-center justify-center gap-2 transition-colors"
+                className="h-10 w-full rounded-full disabled:opacity-50 disabled:cursor-not-allowed bg-bx-well hover:bg-white/[0.04] border border-white/[0.1] hover:border-white/[0.2] text-xs font-medium text-bx-ink flex items-center justify-center gap-2 transition-colors"
               >
                 <GoogleGlyph />
                 <span>{oauthProviders.google ? "Continue with Google" : "Google sign-in unavailable"}</span>
@@ -654,7 +654,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 disabled={!oauthProviders.github}
                 title={oauthProviders.github ? undefined : "GitHub sign-in is unavailable. Use email."}
                 onClick={() => handleOAuthClick("github")}
-                className="h-10 w-full rounded-full disabled:opacity-50 disabled:cursor-not-allowed bg-[#070709] hover:bg-white/[0.04] border border-white/[0.1] hover:border-white/[0.2] text-xs font-medium text-zinc-100 flex items-center justify-center gap-2 transition-colors"
+                className="h-10 w-full rounded-full disabled:opacity-50 disabled:cursor-not-allowed bg-bx-well hover:bg-white/[0.04] border border-white/[0.1] hover:border-white/[0.2] text-xs font-medium text-bx-ink flex items-center justify-center gap-2 transition-colors"
               >
                 <GitHubGlyph />
                 <span>{oauthProviders.github ? "Continue with GitHub" : "GitHub sign-in unavailable"}</span>
@@ -664,7 +664,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <button
                   type="button"
                   onClick={onContinueDemo}
-                  className="h-10 w-full rounded-full bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/25 hover:border-emerald-500/40 text-xs font-medium text-emerald-300 flex items-center justify-center gap-1.5 transition-colors"
+                  className="h-10 w-full rounded-lg bg-brand-500/10 hover:bg-brand-500/15 border border-brand-500/25 hover:border-brand-500/40 text-xs font-medium text-brand-300 flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <span>Explore Live Demo</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -675,7 +675,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             {oauthNotice && (
               <div
                 role="status"
-                className="rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-3 py-2 text-[11px] text-indigo-200 leading-relaxed"
+                className="rounded-lg border border-brand-500/25 bg-brand-500/10 px-3 py-2 text-[11px] text-brand-200 leading-relaxed"
               >
                 {oauthNotice}
               </div>
@@ -690,16 +690,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   setApiKeyOpen((prev) => !prev);
                   setApiKeyError(null);
                 }}
-                className="w-full flex items-center justify-between text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
+                className="w-full flex items-center justify-between text-xs text-bx-muted hover:text-bx-soft transition-colors"
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <KeyRound className="h-3.5 w-3.5 text-zinc-500" />
+                  <KeyRound className="h-3.5 w-3.5 text-bx-subtle" />
                   <span>Sign in with API Key</span>
                 </span>
                 {apiKeyOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                  <ChevronDown className="h-3.5 w-3.5 text-bx-subtle" />
                 ) : (
-                  <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                  <ChevronRight className="h-3.5 w-3.5 text-bx-subtle" />
                 )}
               </button>
 
@@ -709,7 +709,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   className="mt-3 flex flex-col gap-2.5"
                 >
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-zinc-400">
+                    <span className="text-[11px] font-medium text-bx-muted">
                       Workspace API Key
                     </span>
                     <input
@@ -717,13 +717,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       value={apiKeyInput}
                       onChange={(e) => setApiKeyInput(e.target.value)}
                       placeholder="blx_live_..."
-                      className="w-full h-9 px-3 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs font-mono text-zinc-100 placeholder:text-zinc-600"
+                      className="w-full h-9 px-3 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs font-mono text-bx-ink placeholder:text-bx-subtle"
                     />
                   </label>
 
                   <div className="grid grid-cols-2 gap-2">
                     <label className="flex flex-col gap-1">
-                      <span className="text-[10px] font-mono text-zinc-500">
+                      <span className="text-[10px] font-mono text-bx-subtle">
                         org_id
                       </span>
                       <input
@@ -731,11 +731,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         value={apiKeyOrgId}
                         onChange={(e) => setApiKeyOrgId(e.target.value)}
                         placeholder="org_default"
-                        className="w-full h-8 px-2.5 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs font-mono text-zinc-100 placeholder:text-zinc-600"
+                        className="w-full h-8 px-2.5 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs font-mono text-bx-ink placeholder:text-bx-subtle"
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="text-[10px] font-mono text-zinc-500">
+                      <span className="text-[10px] font-mono text-bx-subtle">
                         workspace_id
                       </span>
                       <input
@@ -743,7 +743,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         value={apiKeyWorkspaceId}
                         onChange={(e) => setApiKeyWorkspaceId(e.target.value)}
                         placeholder="ws_default"
-                        className="w-full h-8 px-2.5 rounded-lg bg-[#070709] border border-white/[0.08] focus:border-indigo-500/60 focus:outline-none text-xs font-mono text-zinc-100 placeholder:text-zinc-600"
+                        className="w-full h-8 px-2.5 rounded-lg bg-bx-well border border-white/[0.08] focus:border-brand-500/60 focus:outline-none text-xs font-mono text-bx-ink placeholder:text-bx-subtle"
                       />
                     </label>
                   </div>
@@ -760,7 +760,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   <button
                     type="submit"
                     disabled={apiKeyLoading}
-                    className="h-9 w-full rounded-full bg-[#070709] hover:bg-white/[0.04] border border-white/[0.12] hover:border-white/[0.2] disabled:opacity-50 text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 transition-colors"
+                    className="h-9 w-full rounded-full bg-bx-well hover:bg-white/[0.04] border border-white/[0.12] hover:border-white/[0.2] disabled:opacity-50 text-xs font-medium text-bx-soft flex items-center justify-center gap-1.5 transition-colors"
                   >
                     {apiKeyLoading ? (
                       <>
@@ -779,7 +779,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
           {/* Mode Switcher Footer */}
           {allowSignup && (
-            <p className="text-center text-xs text-zinc-400">
+            <p className="text-center text-xs text-bx-muted">
               {activeMode === "signin" ? (
                 <>
                   New to BaseLineX?{" "}
@@ -790,7 +790,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       setError(null);
                       setOauthNotice(null);
                     }}
-                    className="text-indigo-400 hover:text-indigo-300 font-medium transition-colors"
+                    className="text-brand-400 hover:text-brand-300 font-medium transition-colors"
                   >
                     Create an account
                   </button>
@@ -805,7 +805,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       setError(null);
                       setOauthNotice(null);
                     }}
-                    className="text-indigo-400 hover:text-indigo-300 font-medium transition-colors"
+                    className="text-brand-400 hover:text-brand-300 font-medium transition-colors"
                   >
                     Sign in
                   </button>

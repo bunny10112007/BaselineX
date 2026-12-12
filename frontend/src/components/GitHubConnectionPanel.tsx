@@ -62,7 +62,7 @@ export function GitHubConnectionPanel({ token, selectedRepository, onTokenSaved,
     <div className="flex items-center justify-between gap-3">
       <span>{login ? `Connected as ${login}` : "Connect your GitHub account"}</span>
       <button type="button" disabled={busy || (!login && !token.trim())} onClick={() => void (login ? disconnect() : connect())}
-        className="rounded bg-indigo-500 px-3 py-1.5 text-white disabled:opacity-50">
+        className="rounded bg-brand-500 px-3 py-1.5 text-bx-on-accent disabled:opacity-50">
         {busy ? "Loading…" : login ? "Disconnect" : "Connect GitHub"}
       </button>
     </div>

@@ -135,7 +135,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
   return (
     <section
       aria-label="GitHub Pull Request Gate"
-      className="rounded-lg bg-[#111114] border border-white/[0.08] hover:border-white/[0.15] transition-colors shrink-0 overflow-hidden"
+      className="rounded-lg bg-bx-panel border border-white/[0.08] hover:border-white/[0.15] transition-colors shrink-0 overflow-hidden"
     >
       <div
         className={`h-10 px-3.5 flex items-center justify-between gap-2 ${
@@ -146,16 +146,16 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="flex-1 min-w-0 inline-flex items-center gap-2 text-xs font-medium text-zinc-100 hover:text-white transition-colors text-left"
+          className="flex-1 min-w-0 inline-flex items-center gap-2 text-xs font-medium text-bx-ink hover:text-white transition-colors text-left"
         >
           {expanded ? (
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+            <ChevronDown className="w-3.5 h-3.5 text-bx-muted" />
           ) : (
-            <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+            <ChevronRight className="w-3.5 h-3.5 text-bx-muted" />
           )}
-          <GitPullRequest className="w-3.5 h-3.5 text-indigo-400" />
+          <GitPullRequest className="w-3.5 h-3.5 text-brand-400" />
           <span>PR Parity &amp; Policy Gate</span>
-          <span className="hidden sm:inline text-[11px] font-normal text-zinc-500">
+          <span className="hidden sm:inline text-[11px] font-normal text-bx-subtle">
             Verify changed PR files and publish Check Runs
           </span>
         </button>
@@ -169,7 +169,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                     ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                     : summary.status === "FAILED"
                     ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
-                    : "bg-[#070709] border-white/[0.08] text-zinc-400"
+                    : "bg-bx-well border-white/[0.08] text-bx-muted"
                 }`}
               >
                 {summary.status === "PASSED" ? (
@@ -181,7 +181,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 )}
                 <span>{summary.status}</span>
               </span>
-              <span className="text-zinc-400 tabular-nums">
+              <span className="text-bx-muted tabular-nums">
                 {summary.passed_count}/{summary.checked_files}
               </span>
             </>
@@ -196,7 +196,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
             className="flex flex-wrap items-center gap-2"
           >
             <div className="flex items-center gap-1.5">
-              <label htmlFor="bx-pr-repo" className="text-[11px] text-zinc-400">
+              <label htmlFor="bx-pr-repo" className="text-[11px] text-bx-muted">
                 Repo
               </label>
               <input
@@ -206,12 +206,12 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 onChange={(e) => setRepoFullName(e.target.value)}
                 placeholder="owner/repo"
                 aria-label="GitHub repository"
-                className="h-8 w-48 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors"
+                className="h-8 w-48 rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 px-2.5 font-mono text-xs text-bx-ink placeholder:text-bx-subtle transition-colors"
               />
             </div>
 
             <div className="flex items-center gap-1.5">
-              <label htmlFor="bx-pr-number" className="text-[11px] text-zinc-400">
+              <label htmlFor="bx-pr-number" className="text-[11px] text-bx-muted">
                 PR #
               </label>
               <input
@@ -221,15 +221,15 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 value={prNumberRaw}
                 onChange={(e) => setPrNumberRaw(e.target.value)}
                 aria-label="Pull request number"
-                className="h-8 w-20 rounded-md bg-[#070709] border border-white/[0.08] hover:border-white/[0.15] focus:border-indigo-500 px-2.5 font-mono text-xs text-zinc-100 tabular-nums transition-colors"
+                className="h-8 w-20 rounded-md bg-bx-well border border-white/[0.08] hover:border-white/[0.15] focus:border-brand-500 px-2.5 font-mono text-xs text-bx-ink tabular-nums transition-colors"
               />
             </div>
 
             <label
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#070709] border border-white/[0.08] text-xs select-none ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-bx-well border border-white/[0.08] text-xs select-none ${
                 canUseActiveBuffer
-                  ? "text-zinc-200 cursor-pointer hover:border-white/[0.15]"
-                  : "text-zinc-500 opacity-50"
+                  ? "text-bx-soft cursor-pointer hover:border-white/[0.15]"
+                  : "text-bx-subtle opacity-50"
               }`}
               title="Compare the proposed modernization with its original source. This review does not publish a GitHub Check Run."
             >
@@ -238,7 +238,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 checked={useActiveBuffer && canUseActiveBuffer}
                 disabled={!canUseActiveBuffer}
                 onChange={(e) => setUseActiveBuffer(e.target.checked)}
-                className="accent-indigo-500 rounded"
+                className="accent-brand-500 rounded"
               />
               <span>Review proposed change</span>
             </label>
@@ -248,8 +248,8 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
               onClick={() => setShowPolicy((prev) => !prev)}
               className={`h-8 px-2.5 rounded-md border text-xs font-medium transition-colors ${
                 showPolicy
-                  ? "bg-indigo-500/15 border-indigo-500/40 text-zinc-100"
-                  : "bg-[#070709] border-white/[0.08] hover:border-white/[0.15] text-zinc-400 hover:text-zinc-100"
+                  ? "bg-brand-500/15 border-brand-500/40 text-bx-ink"
+                  : "bg-bx-well border-white/[0.08] hover:border-white/[0.15] text-bx-muted hover:text-bx-ink"
               }`}
             >
               {showPolicy ? "Hide .baselinex.yml" : "Inline .baselinex.yml"}
@@ -258,7 +258,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
             <button
               type="submit"
               disabled={isRunning}
-              className="ml-auto h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+              className="ml-auto h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-brand-500 hover:bg-brand-400 disabled:opacity-40 text-xs font-medium text-bx-on-accent transition-colors"
             >
               {isRunning ? (
                 <>
@@ -276,7 +276,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
 
           {showPolicy && (
             <div className="space-y-1">
-              <label htmlFor="bx-pr-policy" className="block text-[11px] font-mono text-zinc-400">
+              <label htmlFor="bx-pr-policy" className="block text-[11px] font-mono text-bx-muted">
                 Inline Policy-as-Code (.baselinex.yml)
               </label>
               <textarea
@@ -285,7 +285,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 onChange={(e) => setPolicyYaml(e.target.value)}
                 rows={4}
                 spellCheck={false}
-                className="w-full rounded-md bg-[#070709] border border-white/[0.08] focus:border-indigo-500 p-2.5 font-mono text-xs text-zinc-100 focus:outline-none"
+                className="w-full rounded-md bg-bx-well border border-white/[0.08] focus:border-brand-500 p-2.5 font-mono text-xs text-bx-ink focus:outline-none"
               />
             </div>
           )}
@@ -303,19 +303,19 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
           {summary && (
             <div className="space-y-2.5 pt-2.5 border-t border-white/[0.08]">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-400">
-                  <span className="text-zinc-100 font-semibold">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-bx-muted">
+                  <span className="text-bx-ink font-semibold">
                     {summary.repo} #{summary.pr_number}
                   </span>
                   {summary.head_sha && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#070709] border border-white/[0.08]">
+                    <span className="px-1.5 py-0.5 rounded bg-bx-well border border-white/[0.08]">
                       {summary.head_sha.slice(0, 7)}
                     </span>
                   )}
-                  <span className="px-1.5 py-0.5 rounded bg-[#070709] border border-white/[0.08]">
+                  <span className="px-1.5 py-0.5 rounded bg-bx-well border border-white/[0.08]">
                     {summary.org_id}/{summary.workspace_id}
                   </span>
-                  <span className="tabular-nums text-zinc-500">
+                  <span className="tabular-nums text-bx-subtle">
                     checked={summary.checked_files} passed={summary.passed_count} failed={summary.failed_count}
                   </span>
                 </div>
@@ -327,7 +327,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                         ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                         : summary.check_run_status === "failed"
                         ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
-                        : "bg-[#070709] border-white/[0.08] text-zinc-400"
+                        : "bg-bx-well border-white/[0.08] text-bx-muted"
                     }`}
                   >
                     {renderCheckRunLabel(summary)}
@@ -337,7 +337,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                       href={summary.check_run_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300 hover:underline"
+                      className="inline-flex items-center gap-1 text-brand-400 hover:text-brand-300 hover:underline"
                     >
                       <span>View Check Run</span>
                       <ExternalLink className="w-3 h-3" />
@@ -358,10 +358,10 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                     <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
                     <span>Policy Violations ({summary.policy_violations.length})</span>
                   </div>
-                  <ul className="space-y-1 text-xs font-mono text-zinc-300">
+                  <ul className="space-y-1 text-xs font-mono text-bx-soft">
                     {summary.policy_violations.map((v, idx) => (
                       <li key={`${v.file_path}-${v.rule}-${idx}`}>
-                        <span className="text-indigo-300">{v.file_path}</span> [{v.rule}]:{" "}
+                        <span className="text-brand-300">{v.file_path}</span> [{v.rule}]:{" "}
                         {v.message}
                       </li>
                     ))}
@@ -374,14 +374,14 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                   {summary.results.map((item) => (
                     <div
                       key={`${item.file_path}-${item.run_id}`}
-                      className="rounded-md bg-[#070709] border border-white/[0.08] px-3 py-2 flex items-start justify-between gap-2"
+                      className="rounded-md bg-bx-well border border-white/[0.08] px-3 py-2 flex items-start justify-between gap-2"
                     >
                       <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-100 truncate">
-                          <FileCode2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                        <div className="flex items-center gap-1.5 font-mono text-xs text-bx-ink truncate">
+                          <FileCode2 className="w-3.5 h-3.5 text-brand-400 shrink-0" />
                           <span className="truncate">{item.file_path}</span>
                         </div>
-                        <div className="font-mono text-[11px] text-zinc-500">
+                        <div className="font-mono text-[11px] text-bx-subtle">
                           {item.target_runtime} | run={item.run_id}
                         </div>
                         {item.detail && (
@@ -404,7 +404,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                           )}
                           <span>{item.status}</span>
                         </span>
-                        <span className="text-zinc-500">
+                        <span className="text-bx-subtle">
                           policy={item.policy_passed ? "PASS" : `FAIL(${item.violations.length})`}
                         </span>
                       </div>
@@ -412,7 +412,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                   ))}
                 </div>
               ) : (
-                <p className="text-xs font-mono text-zinc-500">
+                <p className="text-xs font-mono text-bx-subtle">
                   No supported .py, .js, .ts, .sql, .java, or .cs files were found on this PR.
                 </p>
               )}

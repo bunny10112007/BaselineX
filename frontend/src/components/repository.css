@@ -1,17 +1,9 @@
 /* Shared landing-page palette, adapted from the existing Velora-based landing. */
 .rs-page {
-  --bx-canvas:#181617;
-  --bx-panel:#201d1e;
-  --bx-well:#131213;
-  --bx-ink:#faf5ec;
-  --bx-muted:#c2b7b0;
-  --bx-signal:#ffc09a;
-  --bx-graph-accent:#ffc09a;
-  --bx-border:#ffffff16;
   flex:1;
   min-height:0;
   overflow-y:auto;
-  background:#111010;
+  background:var(--bx-canvas);
   color:var(--bx-ink);
   font-size:14px
 }
@@ -36,7 +28,7 @@
   font-size:12px
 }
 .rs-steps li[aria-current=step] {
-  color:#ffc09a
+  color:var(--bx-signal)
 }
 .rs-step-number {
   display:grid;
@@ -48,11 +40,11 @@
   font:11px "IBM Plex Mono",monospace
 }
 .rs-steps [aria-current=step] .rs-step-number {
-  background:#ffc09a15;
-  border-color:#ffc09a66
+  background:rgb(var(--bx-accent-rgb) / 0.082);
+  border-color:rgb(var(--bx-accent-rgb) / 0.400)
 }
 .rs-complete .rs-step-number {
-  color:#ffc09a
+  color:var(--bx-signal)
 }
 .rs-steps li>svg {
   margin-left:14px;
@@ -73,7 +65,7 @@
   font:11px "IBM Plex Mono",monospace;
   letter-spacing:.08em;
   text-transform:uppercase;
-  color:#ffc09a;
+  color:var(--bx-signal);
   margin-bottom:12px
 }
 .rs-heading h1 {
@@ -100,16 +92,16 @@
   transition:background .16s,transform .16s
 }
 .rs-primary {
-  background:#ffc09a;
-  color:#2a1c15
+  background:var(--bx-signal);
+  color:var(--bx-primary-ink)
 }
 .rs-primary:hover:not(:disabled) {
-  background:#ffd0b4;
+  background:rgb(var(--bx-accent-hover-rgb));
   transform:translateY(-1px)
 }
 .rs-secondary {
   border:1px solid #ffffff25;
-  background:#201d1e;
+  background:var(--bx-panel);
   color:var(--bx-ink)
 }
 .rs-secondary:hover:not(:disabled) {
@@ -127,7 +119,7 @@
   padding:10px 0
 }
 .rs-text-button:hover:not(:disabled) {
-  color:#ffc09a
+  color:var(--bx-signal)
 }
 .rs-import-layout {
   display:grid;
@@ -148,10 +140,10 @@
   place-items:center;
   width:47px;
   height:47px;
-  background:#ffc09a0e;
-  border:1px solid #ffc09a30;
+  background:rgb(var(--bx-accent-rgb) / 0.055);
+  border:1px solid rgb(var(--bx-accent-rgb) / 0.188);
   border-radius:13px;
-  color:#ffc09a;
+  color:var(--bx-signal);
   margin-bottom:24px
 }
 .rs-page h2 {
@@ -193,8 +185,8 @@
   white-space:nowrap
 }
 .rs-methods button[aria-pressed=true] {
-  background:#ffc09a16;
-  color:#ffd0b4
+  background:rgb(var(--bx-accent-rgb) / 0.086);
+  color:rgb(var(--bx-accent-hover-rgb))
 }
 .rs-methods button:hover:not(:disabled) {
   background:#ffffff08
@@ -211,9 +203,9 @@
 .rs-page input:not([type=file]) {
   width:100%;
   min-width:0;
-  background:#131213;
+  background:var(--bx-well);
   border:1px solid #ffffff20;
-  color:#faf5ec;
+  color:var(--bx-ink);
   border-radius:8px;
   padding:12px;
   font-size:13px
@@ -222,7 +214,7 @@
   color:#a79b95
 }
 .rs-page input:focus-visible,.rs-page button:focus-visible,.rs-page summary:focus-visible {
-  outline:2px solid #ffc09a;
+  outline:2px solid var(--bx-signal);
   outline-offset:3px
 }
 .rs-page details {
@@ -274,10 +266,10 @@
   place-items:center;
   width:80px;
   height:80px;
-  border:1px solid #ffc09a40;
+  border:1px solid rgb(var(--bx-accent-rgb) / 0.251);
   background:#251e1b;
   border-radius:24px;
-  color:#ffc09a;
+  color:var(--bx-signal);
   margin-bottom:28px;
   box-shadow:0 0 65px #ff956b0e
 }
@@ -294,7 +286,7 @@
   left:8%;
   width:84%;
   height:1px;
-  background:linear-gradient(90deg,transparent,#ffc09a25,transparent)
+  background:linear-gradient(90deg,transparent,rgb(var(--bx-accent-rgb) / 0.145),transparent)
 }
 .rs-preview-lines span:nth-child(2) {
   --line-index:1
@@ -355,7 +347,7 @@
   font-size:12px
 }
 .rs-repo-summary>svg {
-  color:#ffc09a
+  color:var(--bx-signal)
 }
 .rs-repo-summary>span {
   color:var(--bx-muted);
@@ -381,7 +373,7 @@
   min-height:100%
 }
 .rs-graph-canvas svg g[role=button]:focus-visible {
-  outline:2px solid #ffc09a;
+  outline:2px solid var(--bx-signal);
   outline-offset:2px
 }
 .rs-graph-canvas svg path[marker-end]:not([stroke-dasharray]) {
@@ -438,7 +430,7 @@
   text-align:left;
   text-decoration:underline;
   text-underline-offset:3px;
-  color:#ffd0b4
+  color:rgb(var(--bx-accent-hover-rgb))
 }
 .rs-continue {
   width:100%;
@@ -483,7 +475,7 @@
   justify-content:center;
   gap:14px;
   background:#171415;
-  color:#ffc09a
+  color:var(--bx-signal)
 }
 .rs-dropzone strong {
   font-size:13px;
@@ -495,8 +487,8 @@
   color:var(--bx-muted)
 }
 .rs-dropzone:hover:not(:disabled),.rs-dragging {
-  border-color:#ffc09a;
-  background:#ffc09a08
+  border-color:var(--bx-signal);
+  background:rgb(var(--bx-accent-rgb) / 0.031)
 }
 .rs-empty {
   display:flex;
@@ -510,7 +502,7 @@
   color:var(--bx-muted)
 }
 .rs-empty>svg {
-  color:#ffc09a
+  color:var(--bx-signal)
 }
 .rs-empty p {
   font-size:12px;
@@ -552,14 +544,14 @@
   background:#181617
 }
 .rs-file-list>button:hover {
-  border-color:#ffc09a55
+  border-color:rgb(var(--bx-accent-rgb) / 0.333)
 }
 .rs-file-list>button[aria-pressed=true] {
-  background:#ffc09a0c;
-  border-color:#ffc09a55
+  background:rgb(var(--bx-accent-rgb) / 0.047);
+  border-color:rgb(var(--bx-accent-rgb) / 0.333)
 }
 .rs-file-list>button>svg {
-  color:#ffc09a;
+  color:var(--bx-signal);
   flex-shrink:0
 }
 .rs-file-list>button>span:not(.rs-risk) {
@@ -588,10 +580,10 @@
   display:flex;
   align-items:center;
   gap:8px;
-  color:#ffc09a;
+  color:var(--bx-signal);
   font-size:12px;
   padding:8px 12px;
-  border:1px solid #ffc09a30;
+  border:1px solid rgb(var(--bx-accent-rgb) / 0.188);
   border-radius:8px;
   background:#251e1b
 }
