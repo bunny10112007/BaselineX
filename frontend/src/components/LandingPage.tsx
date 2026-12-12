@@ -73,7 +73,7 @@ export function LandingPage({allowSignup, authRequired, onSignIn, onCreateAccoun
   return <div className="lp-page">
     <header className="lp-nav">
       <a href="#landing-top" className="lp-brand"><span><Code2 size={19}/></span>BaseLineX</a>
-      <nav aria-label="Landing page navigation"><a href="#sample">Workbench</a><a href="#architecture">Architecture</a></nav>
+      <nav aria-label="Landing page navigation"><button type="button" onClick={!authRequired && onExploreDemo ? onExploreDemo : onSignIn}>Workbench</button><a href="#architecture">Architecture</a></nav>
       <button className="lp-sign" onClick={onSignIn}>Sign in <ArrowRight size={15}/></button>
     </header>
     <main id="landing-top">

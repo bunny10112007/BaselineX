@@ -640,20 +640,24 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             <div className="flex flex-col gap-2.5">
               <button
                 type="button"
+                disabled={!oauthProviders.google}
+                title={oauthProviders.google ? undefined : "Google sign-in is unavailable. Use email or GitHub."}
                 onClick={() => handleOAuthClick("google")}
-                className="h-10 w-full rounded-full bg-[#070709] hover:bg-white/[0.04] border border-white/[0.1] hover:border-white/[0.2] text-xs font-medium text-zinc-100 flex items-center justify-center gap-2 transition-colors"
+                className="h-10 w-full rounded-full disabled:opacity-50 disabled:cursor-not-allowed bg-[#070709] hover:bg-white/[0.04] border border-white/[0.1] hover:border-white/[0.2] text-xs font-medium text-zinc-100 flex items-center justify-center gap-2 transition-colors"
               >
                 <GoogleGlyph />
-                <span>Continue with Google</span>
+                <span>{oauthProviders.google ? "Continue with Google" : "Google sign-in unavailable"}</span>
               </button>
 
               <button
                 type="button"
+                disabled={!oauthProviders.github}
+                title={oauthProviders.github ? undefined : "GitHub sign-in is unavailable. Use email."}
                 onClick={() => handleOAuthClick("github")}
-                className="h-10 w-full rounded-full bg-[#070709] hover:bg-white/[0.04] border border-white/[0.1] hover:border-white/[0.2] text-xs font-medium text-zinc-100 flex items-center justify-center gap-2 transition-colors"
+                className="h-10 w-full rounded-full disabled:opacity-50 disabled:cursor-not-allowed bg-[#070709] hover:bg-white/[0.04] border border-white/[0.1] hover:border-white/[0.2] text-xs font-medium text-zinc-100 flex items-center justify-center gap-2 transition-colors"
               >
                 <GitHubGlyph />
-                <span>Continue with GitHub</span>
+                <span>{oauthProviders.github ? "Continue with GitHub" : "GitHub sign-in unavailable"}</span>
               </button>
 
               {!authRequired && onContinueDemo && (

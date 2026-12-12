@@ -68,7 +68,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
       try {
         const [rRes, gRes] = await Promise.allSettled([
           apiFetch("/api/modernize/readiness", { signal: controller.signal }),
-          apiFetch("/api/github/connection", { signal: controller.signal }),
+          apiFetch("/api/github/connection", { signal: controller.signal, optionalAuth: true }),
         ]);
         if (controller.signal.aborted) return;
         if (rRes.status === "fulfilled" && rRes.value.ok) {
@@ -111,6 +111,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
         );
       }
       setGhConnection(body);
+      window.dispatchEvent(new Event(WORKSPACE_CHANGE_EVENT));
       setGhTokenDraft("");
     } catch (err) {
       setGhError(err instanceof Error ? err.message : "Failed to connect GitHub account.");
@@ -127,6 +128,7 @@ export const LlmUsagePanel: React.FC<LlmUsagePanelProps> = ({ workspaceScopeKey 
       const res = await apiFetch("/api/github/connection", { method: "DELETE" });
       if (res.ok) {
         setGhConnection((await res.json()) as GitHubConnectionStatus);
+        window.dispatchEvent(new Event(WORKSPACE_CHANGE_EVENT));
       }
     } catch {
       setGhError("Failed to disconnect GitHub account.");

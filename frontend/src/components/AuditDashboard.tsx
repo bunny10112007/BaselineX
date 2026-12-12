@@ -31,10 +31,11 @@ type AuditSubTab = "ledger" | "usage" | "security";
 
 interface AuditDashboardProps {
   workspaceScopeKey?: string;
+  initialTab?: AuditSubTab;
 }
 
-export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKey }) => {
-  const [subTab, setSubTab] = useState<AuditSubTab>("ledger");
+export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKey, initialTab = "ledger" }) => {
+  const [subTab, setSubTab] = useState<AuditSubTab>(initialTab);
   const [runs, setRuns] = useState<AuditRunEntry[]>([]);
   const [metrics, setMetrics] = useState<AuditMetricsResponse | null>(null);
   const [roiEstimate, setRoiEstimate] = useState<RoiEstimateResponse | null>(null);

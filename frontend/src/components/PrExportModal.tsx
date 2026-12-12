@@ -32,6 +32,7 @@ interface PrExportModalProps {
   githubConnection?: GitHubConnectionStatus | null;
   legacyCode?: string;
   onClose: () => void;
+  onOpenSettings?: () => void;
 }
 
 type ExportTab = "offline" | "github" | "shadow";
@@ -58,6 +59,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
   githubConnection = null,
   legacyCode = "",
   onClose,
+  onOpenSettings,
 }) => {
   const [activeTab, setActiveTab] = useState<ExportTab>("offline");
   const [exportData, setExportData] = useState<PrMarkdownExport | null>(null);
@@ -541,6 +543,7 @@ export const PrExportModal: React.FC<PrExportModalProps> = ({
                 </span>
               </div>
 
+              {!githubConnection?.connected && onOpenSettings && <button type="button" className="text-xs text-indigo-300 underline" onClick={() => { handleClose(); onOpenSettings(); }}>Connect GitHub in workspace settings</button>}
               <div className="space-y-1">
                 <label
                   htmlFor="bx-gh-token"

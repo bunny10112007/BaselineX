@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
-import { BarChart3, Code2, Command, FileCode2, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
+import { BarChart3, Code2, Command, FileCode2, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Settings, ShieldCheck, Terminal, User, X } from "lucide-react";
 const AuditDashboard = React.lazy(() => import("./components/AuditDashboard").then(module => ({ default: module.AuditDashboard })));
 import { AuthPage } from "./components/AuthPage";
 import { LandingPage } from "./components/LandingPage";
@@ -24,7 +24,7 @@ import {
   type WorkspaceConfig,
 } from "./types/workspace";
 
-type AppView = "workbench" | "audit";
+type AppView = "workbench" | "audit" | "settings";
 type EntryView = "landing" | "auth" | "workspace";
 
 export function App() {
@@ -503,6 +503,7 @@ export function App() {
   );
 
   const commands = [
+    { id: "settings", icon: Settings, label: "AI and GitHub settings", hint: "Settings", run: () => setActiveView("settings") },
     { label: "Open modernization workbench", detail: "Workspace", icon: Code2, run: () => setActiveView("workbench") },
     { label: "Open audit ledger & metrics", detail: "Workspace", icon: BarChart3, run: () => setActiveView("audit") },
     { label: "Open CI & policy onboarding", detail: ".baselinex.yml", icon: FileCode2, run: () => setOnboardingOpen(true) },
@@ -601,7 +602,7 @@ export function App() {
             <span className="font-semibold tracking-tight text-sm text-zinc-100">BaseLineX</span>
             <span className="hidden sm:inline text-zinc-600">/</span>
             <span className="hidden sm:inline text-xs text-zinc-400 truncate">
-              {activeView === "workbench" ? "Modernization" : "Audit ledger"}
+              {activeView === "workbench" ? "Modernization" : activeView === "settings" ? "Workspace settings" : "Audit ledger"}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -747,6 +748,10 @@ export function App() {
                 <span className="bx-sidebar-copy">Audit &amp; metrics</span>
               </button>
             </nav>
+              <button type="button" className="bx-nav-item" aria-current={activeView === "settings" ? "page" : undefined} aria-label="AI and GitHub settings" onClick={() => setActiveView("settings")}>
+                <Settings className="w-4 h-4 shrink-0" />
+                <span className="bx-sidebar-copy">AI &amp; GitHub</span>
+              </button>
             <div className="bx-sidebar-footer">
               <button type="button" onClick={openCommands} className="bx-nav-item" aria-label="Command palette" title="Command palette">
                 <Command className="w-4 h-4 shrink-0" /><span className="bx-sidebar-copy">Commands</span>
@@ -755,14 +760,17 @@ export function App() {
             </div>
           </aside>
           <main className="bx-main flex-1 min-w-0 flex flex-col overflow-hidden">
-            {activeView === "workbench" ? (
+            <div className="flex-1 min-h-0 flex-col" style={{ display: activeView === "workbench" ? "flex" : "none" }}>
               <ModernizerWorkspace
+                key={`${authUser?.id ?? "automation"}|${workspaceConfig.org_id}|${workspaceConfig.workspace_id}`}
                 cloudMode={cloudMode}
+                onOpenSettings={() => setActiveView("settings")}
                 onRunInTerminal={(cmd) => void handleRunTerminalCommand(cmd)}
               />
-            ) : (
-              <React.Suspense fallback={<p role="status" className="p-6 text-sm text-zinc-400">Loading audit history…</p>}>
-                <AuditDashboard workspaceScopeKey={workspaceScopeKey} />
+            </div>
+            {activeView !== "workbench" && (
+              <React.Suspense fallback={<p role="status" className="p-6 text-sm text-zinc-400">Loading workspace…</p>}>
+                <AuditDashboard key={activeView} initialTab={activeView === "settings" ? "usage" : "ledger"} workspaceScopeKey={workspaceScopeKey} />
               </React.Suspense>
             )}
           </main>

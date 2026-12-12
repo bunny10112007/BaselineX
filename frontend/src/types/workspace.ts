@@ -175,16 +175,17 @@ export function buildWorkspaceHeaders(
 
 export async function apiFetch(
   input: RequestInfo | URL,
-  init: RequestInit = {},
+  init: RequestInit & { optionalAuth?: boolean } = {},
   config?: WorkspaceConfig
 ): Promise<Response> {
-  const headers = buildWorkspaceHeaders(init.headers, config);
+  const { optionalAuth = false, ...requestInit } = init;
+  const headers = buildWorkspaceHeaders(requestInit.headers, config);
   const response = await fetch(input, {
-    ...init,
+    ...requestInit,
     credentials: init.credentials ?? "include",
     headers,
   });
-  if (response.status === 401 && typeof window !== "undefined") {
+  if (!optionalAuth && response.status === 401 && typeof window !== "undefined") {
     const urlText =
       typeof input === "string"
         ? input

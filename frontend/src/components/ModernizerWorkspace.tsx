@@ -52,6 +52,7 @@ import { RepoExplorer } from "./RepoExplorer";
 
 interface ModernizerWorkspaceProps {
   cloudMode?: boolean;
+  onOpenSettings?: () => void;
   onRunInTerminal: (cmd: string) => void;
 }
 
@@ -124,6 +125,7 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
 }
 
 export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
+  onOpenSettings,
   cloudMode = false,
   onRunInTerminal,
 }) => {
@@ -218,7 +220,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
       try {
         const [readinessRes, ghRes] = await Promise.allSettled([
           apiFetch("/api/modernize/readiness", { signal: controller.signal }),
-          apiFetch("/api/github/connection", { signal: controller.signal }),
+          apiFetch("/api/github/connection", { signal: controller.signal, optionalAuth: true }),
         ]);
         if (!active || controller.signal.aborted) return;
         if (readinessRes.status === "fulfilled" && readinessRes.value.ok) {
@@ -268,7 +270,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
       try {
         const res = await apiFetch(
           `/api/modernize/receipts/${encodeURIComponent(receiptId)}`,
-          { signal: controller.signal }
+          { signal: controller.signal, optionalAuth: true }
         );
         if (controller.signal.aborted) return;
         if (!res.ok) {
@@ -970,6 +972,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
                 The AI key generates code. Running code requires a separate execution service configured by the workspace administrator.
               </p>
             )}
+            {onOpenSettings && <button type="button" className="mt-2 underline underline-offset-4" onClick={onOpenSettings}>Open AI &amp; GitHub settings</button>}
             {readiness.warnings.map((warn, idx) => (
               <div key={idx} className="text-[11px] opacity-90">
                 {warn}
@@ -1878,6 +1881,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
       </div>
 
       <PrExportModal
+        onOpenSettings={onOpenSettings}
         isOpen={isPrModalOpen}
         report={report}
         receipt={serverReceipt}
