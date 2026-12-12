@@ -19,11 +19,12 @@ async def client():
 
 
 def test_redact_secrets_and_restore_roundtrip():
+    # Generate synthetic key-shaped values without publishing complete key literals.
     secrets = [
-        "AKIA1234567890ABCDEF",
-        "AIzaSyDummyKeyForUnitTest1234567890abcd",
+        "".join(("AKIA", "A" * 16)),
+        "".join(("AIza", "A" * 35)),
         "AQ.AbcDefGhIjKlMnOpQrStUvWxYz0123456789",
-        "ghp_abcdefghijklmnopqrstuvwxyz1234567890",
+        "".join(("ghp_", "a" * 36)),
         "sk_test_51DummySecretTokenValue12345678",
         "s3cr3tPassValue!",
         "jwt-signing-secret-val",
@@ -75,7 +76,7 @@ async def test_modernize_redacts_secrets_across_self_heal_and_populates_py_telem
     monkeypatch.delenv("BASELINEX_OFFLINE_MODE", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "test-mock-key")
 
-    aws_secret = "AKIA9876543210FEDCBA"
+    aws_secret = "".join(("AKIA", "A" * 16))
     legacy_code = (
         f'API_TOKEN = "{aws_secret}"\n'
         'computed = eval("20 + 22")\n'
@@ -278,7 +279,7 @@ async def test_zero_retention_wipes_secret_map_and_scrubs_api_sqlite_and_trace(
     monkeypatch.setenv("ELEVENLABS_API_KEY", "secret-elevenlabs-canary-phase1a")
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "C:/secret/sa-key.json")
 
-    raw_secret = "AKIA9988776655443322"
+    raw_secret = "".join(("AKIA", "A" * 16))
     captured_maps: list[dict[str, str]] = []
     real_redact = security_gate.redact_secrets
 
