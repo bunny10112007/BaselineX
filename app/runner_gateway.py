@@ -221,7 +221,10 @@ def _docker_command(name: str, image: str, tenant_key: str = "org_default:ws_def
         "--runtime=runsc", "--network=none", "--read-only",
         "--cap-drop=ALL", "--security-opt=no-new-privileges",
         "--memory=768m", "--memory-swap=768m", "--cpus=1", "--pids-limit=96",
-        "--ulimit", "nofile=256:256", "--ulimit", "fsize=16777216:16777216",
+        # .NET's W^X JIT reserves a sparse memfd larger than RLIMIT_FSIZE.
+        # Bound actual writes with the read-only root, 128 MB tmpfs and cgroup
+        # memory limit instead; keep W^X enabled in the guest runtime.
+        "--ulimit", "nofile=256:256",
         "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m,mode=1777",
         "--user=10001:10001", "--log-driver=none",
         "--label", "baselinex.runner=true",

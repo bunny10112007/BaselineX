@@ -1,0 +1,28 @@
+[Unit]
+Description=BaseLineX isolated execution gateway
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=baselinex-runner
+Group=baselinex-runner
+SupplementaryGroups=docker
+WorkingDirectory=/opt/baselinex
+EnvironmentFile=/etc/baselinex-runner/runner.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/baselinex/.venv/bin/python -m uvicorn app.runner_gateway:app --host 127.0.0.1 --port 8090 --workers 1 --no-access-log
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=180
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictSUIDSGID=true
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
