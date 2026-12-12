@@ -49,6 +49,7 @@ import { EvidencePanel, deriveEvidenceState } from "./EvidencePanel";
 import { PrCheckPanel } from "./PrCheckPanel";
 import { PrExportModal } from "./PrExportModal";
 import { RepoExplorer } from "./RepoExplorer";
+import { RepositoryPage } from "./RepositoryPage";
 
 interface ModernizerWorkspaceProps {
   cloudMode?: boolean;
@@ -153,6 +154,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
   const [isPrModalOpen, setIsPrModalOpen] = useState(false);
 
   const [repoOpen, setRepoOpen] = useState(true);
+  const [repositoryStage, setRepositoryStage] = useState(true);
   const [repoScan, setRepoScan] = useState<RepoScanResponse | null>(null);
   const [selectedRepoEntry, setSelectedRepoEntry] = useState<RepoFileEntry | null>(null);
   const [isUploadingZip, setIsUploadingZip] = useState(false);
@@ -379,6 +381,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
 
   const applyRepoScanResult = (data: RepoScanResponse) => {
     setRepoScan(data);
+    setRepositoryStage(true);
 
     const initialStatuses: Record<string, BatchNodeStatus> = {};
     for (const entry of data.files) {
@@ -856,8 +859,26 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
   const hasTelemetry = baselineMs > 0 || modernizedMs > 0 || baselineKb > 0 || modernizedKb > 0;
   const scorecard = report?.quality_scorecard ?? null;
 
+  if (repositoryStage) {
+    return <RepositoryPage
+      scan={repoScan}
+      selected={selectedRepoEntry}
+      busy={isUploadingZip || isImportingGithub}
+      error={zipError}
+      statuses={batchStatuses}
+      onUpload={handleUploadZip}
+      onImport={handleImportGithub}
+      onSelect={handleSelectRepoFile}
+      onClear={handleClearRepo}
+      onContinue={() => setRepositoryStage(false)}
+    />;
+  }
+
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 bg-[#0A0A0C]">
+      <button type="button" className="rs-return" disabled={isRunning || isBatchRunning} onClick={() => setRepositoryStage(true)}>
+        <FolderArchive size={15} /> Back to {repoScan ? "repository map" : "repository import"}
+      </button>
       {/* Control Strip */}
       <section
         aria-label="Modernization controls"

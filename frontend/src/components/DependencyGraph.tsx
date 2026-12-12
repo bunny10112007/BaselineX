@@ -203,7 +203,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
               markerHeight="6"
               orient="auto"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a5a3ff" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--bx-graph-accent, #a5a3ff)" />
             </marker>
             <marker
               id="bx-dag-arrow-pass"
@@ -232,7 +232,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                 depStatus === "VERIFIED_PARITY" || depStatus === "SELF_HEALED";
 
               const stroke = isRelated
-                ? "#a5a3ff"
+                ? "var(--bx-graph-accent, #a5a3ff)"
                 : isDepPassing
                 ? "rgba(16, 185, 129, 0.55)"
                 : "rgba(236, 238, 242, 0.24)";
@@ -253,6 +253,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                     key={`${edge.source}->${edge.target}-${idx}`}
                     d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
                     fill="none"
+                    pathLength={1}
                     stroke={stroke}
                     strokeWidth={isRelated ? 1.8 : 1.3}
                     markerEnd={markerEnd}
@@ -321,7 +322,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                       height={NODE_H + 6}
                       rx={8}
                       fill="none"
-                      stroke="#a5a3ff"
+                      stroke="var(--bx-graph-accent, #a5a3ff)"
                       strokeWidth={1.5}
                       strokeOpacity={0.9}
                     />
