@@ -111,11 +111,28 @@ def _get_verified_session_user(request: Request) -> Any:
     return active.user
 
 
+def _get_verified_api_key_tenant(request: Request) -> Any:
+    """Return TenantApiKeyRecord bound by auth dependency or direct blx_live_ request header."""
+    if getattr(request.state, "_session_checked", False):
+        return getattr(request.state, "api_key_tenant", None)
+
+    from app.services.auth_service import API_KEY_PREFIX, resolve_tenant_api_key
+
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    presented: str | None = None
+    if auth_header:
+        parts = auth_header.split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            presented = parts[1].strip() or None
+    if not presented:
+        presented = (request.headers.get("X-API-Key") or "").strip() or None
+    if not presented or not presented.startswith(API_KEY_PREFIX):
+        return None
+    return resolve_tenant_api_key(presented)
+
+
 def get_tenant_context(request: Request) -> TenantContext:
-    """FastAPI dependency resolving TenantContext from session user or X-BaseLineX-* headers."""
-    scoped = getattr(request.state, "api_key_tenant", None)
-    if isinstance(scoped, TenantContext):
-        return scoped
+    """FastAPI dependency resolving TenantContext from session user, blx_live_ key, or headers."""
     session_user = _get_verified_session_user(request)
     if session_user is not None:
         try:
@@ -123,6 +140,16 @@ def get_tenant_context(request: Request) -> TenantContext:
                 org_id=session_user.org_id,
                 workspace_id=session_user.workspace_id,
                 actor=session_user.email,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    api_key_tenant = _get_verified_api_key_tenant(request)
+    if api_key_tenant is not None:
+        try:
+            return resolve_tenant_context(
+                org_id=api_key_tenant.org_id,
+                workspace_id=api_key_tenant.workspace_id,
+                actor=f"api_key:{api_key_tenant.id}",
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -141,13 +168,13 @@ def resolve_audit_scope(
     query_org_id: str | None = None,
     query_workspace_id: str | None = None,
 ) -> tuple[str | None, str | None]:
-    """Resolve effective (org_id, workspace_id) audit filters from session or query/headers."""
-    scoped = getattr(request.state, "api_key_tenant", None)
-    if isinstance(scoped, TenantContext):
-        return scoped.org_id, scoped.workspace_id
+    """Resolve effective (org_id, workspace_id) audit filters from session, blx_live_ key, or query/headers."""
     session_user = _get_verified_session_user(request)
     if session_user is not None:
         return session_user.org_id, session_user.workspace_id
+    api_key_tenant = _get_verified_api_key_tenant(request)
+    if api_key_tenant is not None:
+        return api_key_tenant.org_id, api_key_tenant.workspace_id
 
     header_tenant = get_tenant_context(request)
     raw_hdr_org = (request.headers.get(ORG_HEADER) or "").strip()

@@ -7,9 +7,10 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 
 from app.core import is_cloud_mode
+from app.services import runner_client
 from app.services.security_gate import scrub_text_of_secrets
 
 LLM_PROVIDER_HEADER = "X-BaseLineX-Llm-Provider"
@@ -44,6 +45,9 @@ class LlmRuntimeConfig(BaseModel):
     base_url: str = ""
     custom_model_override: bool = False
     custom_api_key_override: bool = False
+    # Dispatch overrides include operator configuration; credential ownership is
+    # tracked separately and stays out of response payloads and schemas.
+    _api_key_source: Literal["operator", "request", "none"] | None = PrivateAttr(default=None)
 
     def clear_secret(self) -> None:
         """Wipe ephemeral credential material after a request completes."""
@@ -172,7 +176,7 @@ def resolve_llm_config(
             "OpenAI-compatible provider requires X-BaseLineX-Llm-Base-Url or BASELINEX_LLM_BASE_URL.",
         )
 
-    return LlmRuntimeConfig(
+    config = LlmRuntimeConfig(
         provider=provider,
         api_key=api_key,
         model=model,
@@ -180,6 +184,8 @@ def resolve_llm_config(
         custom_model_override=custom_model,
         custom_api_key_override=custom_key,
     )
+    config._api_key_source = "request" if header_key_clean else "operator" if api_key else "none"
+    return config
 
 
 def get_llm_config(request: Request) -> LlmRuntimeConfig:
@@ -331,3 +337,119 @@ def call_openai_compatible_chat_sync(
             file_path,
         )
         raise LlmProviderError(502, safe_parse_err) from exc
+
+
+LlmKeyMode = Literal["operator_provided", "byo_request_key", "offline_mode"]
+
+
+def get_llm_readiness_status(llm_config: LlmRuntimeConfig | None = None) -> dict[str, Any]:
+    """Report non-secret configuration readiness, without claiming live connectivity."""
+    cfg = llm_config if llm_config is not None else resolve_llm_config()
+    offline_flag = os.getenv("BASELINEX_OFFLINE_MODE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    require_ai_key = os.getenv("BASELINEX_REQUIRE_AI_KEY", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+    has_openai_endpoint = cfg.provider == "openai_compatible" and bool(cfg.base_url)
+    if offline_flag:
+        key_mode: LlmKeyMode = "offline_mode"
+        key_mode_label = "Offline mode"
+        ai_configured = False
+    elif cfg.api_key and (
+        cfg._api_key_source == "request"
+        or (cfg._api_key_source is None and cfg.custom_api_key_override)
+    ):
+        key_mode = "byo_request_key"
+        key_mode_label = "BYO request key"
+        ai_configured = True
+    elif has_openai_endpoint and not cfg.api_key and cfg.base_url != os.getenv("BASELINEX_LLM_BASE_URL", "").strip().rstrip("/"):
+        key_mode = "byo_request_key"
+        key_mode_label = "User-provided AI endpoint"
+        ai_configured = True
+    elif cfg.api_key or has_openai_endpoint:
+        key_mode = "operator_provided"
+        key_mode_label = "Operator-provided AI key" if cfg.api_key else "Operator-provided AI endpoint"
+        ai_configured = True
+    else:
+        key_mode = "offline_mode"
+        key_mode_label = "Offline mode"
+        ai_configured = False
+
+    try:
+        runner_client.runner_config()
+        dedicated_runner_configured = True
+    except runner_client.RunnerError:
+        dedicated_runner_configured = False
+    public_compiler_configured = bool(os.getenv("BASELINEX_ONLINECOMPILER_API_KEY", "").strip())
+    cloud = is_cloud_mode()
+    runner_ready = (not cloud) or dedicated_runner_configured
+
+    warnings: list[str] = []
+    if cloud and not dedicated_runner_configured:
+        if public_compiler_configured:
+            warnings.append(
+                "Dedicated isolated runner configuration is missing or invalid (trusted HTTPS origin and service token of at least 32 characters required). "
+                "Single-file Python 3.14 public compiler opt-in is available, or configure an isolated runner."
+            )
+        else:
+            warnings.append(
+                "Isolated runner configuration is missing or invalid (set BASELINEX_RUNNER_URL to a trusted HTTPS origin and BASELINEX_RUNNER_TOKEN to at least 32 characters)."
+            )
+    if not ai_configured:
+        if require_ai_key:
+            warnings.append(
+                "Required AI provider key is missing. Configure GEMINI_API_KEY / BASELINEX_LLM_API_KEY "
+                "or supply a BYO request key in Usage & LLM settings."
+            )
+        else:
+            warnings.append(
+                "Active key mode is Offline mode (deterministic rules only). Provide an operator AI key or BYO request key for live LLM synthesis."
+            )
+
+    return {
+        "key_mode": key_mode,
+        "key_mode_label": key_mode_label,
+        "provider": cfg.provider,
+        "model": cfg.model,
+        "ai_configured": ai_configured,
+        "offline_mode": not ai_configured,
+        "runner_ready": runner_ready,
+        "dedicated_runner_configured": dedicated_runner_configured,
+        "public_compiler_configured": public_compiler_configured,
+        "warnings": warnings,
+    }
+
+
+def enforce_ai_readiness_if_required(llm_config: LlmRuntimeConfig) -> None:
+    """Fail explicitly with HTTP 503 when BASELINEX_REQUIRE_AI_KEY is enabled and no AI key/endpoint exists."""
+    require_ai_key = os.getenv("BASELINEX_REQUIRE_AI_KEY", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if not require_ai_key:
+        return
+    offline_flag = os.getenv("BASELINEX_OFFLINE_MODE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if offline_flag:
+        return
+    has_openai_endpoint = llm_config.provider == "openai_compatible" and bool(llm_config.base_url)
+    if not llm_config.api_key and not has_openai_endpoint:
+        raise LlmProviderError(
+            503,
+            "AI provider key is required but not configured. Set GEMINI_API_KEY / BASELINEX_LLM_API_KEY "
+            "or supply a BYO request key via X-BaseLineX-Llm-Api-Key.",
+        )

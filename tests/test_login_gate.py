@@ -53,7 +53,7 @@ def test_allowlist_blocks_unauthorized_password_register_and_login(monkeypatch):
             is None
         )
 
-    # Allowlisted domain succeeds
+    # A matching unverified domain is insufficient to establish ownership.
     domain_reg = client.post(
         "/api/auth/register",
         json={
@@ -63,7 +63,7 @@ def test_allowlist_blocks_unauthorized_password_register_and_login(monkeypatch):
             "org_name": "Trusted Org",
         },
     )
-    assert domain_reg.status_code == 201
+    assert domain_reg.status_code == 403
 
     # Explicitly allowlisted email outside allowed domain succeeds
     vip_reg = client.post(
@@ -74,7 +74,7 @@ def test_allowlist_blocks_unauthorized_password_register_and_login(monkeypatch):
             "full_name": "VIP Partner",
         },
     )
-    assert vip_reg.status_code == 201
+    assert vip_reg.status_code == 403
 
     # Existing user outside tightened allowlist: bad password -> 401, valid password -> 403
     bad_pw = client.post(
@@ -294,7 +294,8 @@ def test_verify_login_password_validation_and_email_mismatch(monkeypatch):
         },
     )
     assert reg.status_code == 201
-    assert reg.json()["login_verified"] is True
+    assert reg.json()["login_verified"] is False
+    assert user_client.get("/api/usage").status_code == 403
 
     # Spoofed email on verify-login rejected with 403
     mismatch = user_client.post(
@@ -357,7 +358,7 @@ def test_tenant_helper_ignores_unverified_and_revoked_allowlist_sessions(monkeyp
                 ),
             )
 
-    unverified_token, _ = create_session(user, login_verified=False)
+    unverified_token, _ = create_session(user, login_verified=False, identity_verified=True)
 
     def _make_request(token: str) -> Request:
         scope = {
@@ -373,7 +374,7 @@ def test_tenant_helper_ignores_unverified_and_revoked_allowlist_sessions(monkeyp
     assert unverified_ctx.org_id == DEFAULT_ORG_ID
 
     # Verified session resolves user's tenant context
-    verified_token, _ = create_session(user, login_verified=True)
+    verified_token, _ = create_session(user, login_verified=True, identity_verified=True)
     verified_ctx = get_tenant_context(_make_request(verified_token))
     assert verified_ctx.org_id == "acme-org"
     assert verified_ctx.workspace_id == "ws-core"
@@ -388,3 +389,35 @@ def test_tenant_helper_ignores_unverified_and_revoked_allowlist_sessions(monkeyp
     assert TestClient(app).get(
         "/api/auth/me", headers={"X-BaseLineX-Session": verified_token}
     ).json()["authenticated"] is False
+
+
+def test_session_credentials_and_validation_errors_stay_out_of_json(monkeypatch, caplog):
+    monkeypatch.setenv("BASELINEX_LOGIN_GATE_ENABLED", "true")
+    browser = TestClient(app)
+    credentials = {"email": "member@example.test", "password": "Example-only-pass9!"}
+    registered = browser.post("/api/auth/register", json={**credentials, "full_name": "Member"})
+    assert registered.status_code == 201
+    assert browser.get("/api/usage").status_code == 403
+    signed_in = browser.post("/api/auth/login", json=credentials)
+    assert signed_in.json()["login_verified"] is True
+    assert browser.get("/api/usage").status_code == 200
+    fresh = TestClient(app).post("/api/auth/verify-login", json=credentials)
+    invalid = browser.post("/api/auth/login", json={**credentials, "password": [credentials["password"]]})
+    assert fresh.status_code == 200 and invalid.status_code == 422
+    responses = (registered, signed_in, fresh, invalid)
+    public_text = caplog.text + "".join(r.text for r in responses)
+    assert credentials["password"] not in public_text
+    for response in (registered, signed_in, fresh):
+        assert response.cookies[SESSION_COOKIE_NAME] not in public_text
+        assert "session_token" not in response.json()
+
+
+def test_automation_keys_work_while_browser_gate_is_required(monkeypatch):
+    key = "automation-test-key"
+    monkeypatch.setenv("BASELINEX_API_KEYS", key)
+    monkeypatch.setenv("BASELINEX_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("BASELINEX_LOGIN_GATE_ENABLED", "true")
+    for headers in ({"X-API-Key": key}, {"Authorization": f"Bearer {key}"}):
+        response = TestClient(app).get("/api/usage", headers=headers)
+        assert response.status_code == 200
+        assert key not in response.text

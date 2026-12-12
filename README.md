@@ -44,14 +44,16 @@ BaseLineX/
 ├── tests/                      # Full pytest regression suite
 ├── Dockerfile                  # Multi-stage hardened container (Cloud Run & Render)
 ├── cloudbuild.yaml             # Automated GCP Cloud Build pipeline
-└── render.yaml                 # Zero-config Render Docker Blueprint
+└── render.yaml                 # Persistent single-instance Render Docker Blueprint
 ```
 
 ---
 
 ## Deploy to Render
 
-BaseLineX ships with a zero-config Render Blueprint ([`render.yaml`](render.yaml)) built from the multi-stage [`Dockerfile`](Dockerfile), which binds Uvicorn dynamically to `0.0.0.0:${PORT:-8080}` (compatible with Render's default `PORT=10000`) and stores the SQLite fallback ledger in `/app/.baselinex-artifacts`:
+BaseLineX ships with a persistent single-instance Render Blueprint ([`render.yaml`](render.yaml)) built from the multi-stage [`Dockerfile`](Dockerfile), which binds Uvicorn dynamically to `0.0.0.0:${PORT:-8080}` (compatible with Render's default `PORT=10000`) and stores the SQLite fallback ledger in `/app/.baselinex-artifacts`:
+
+The blueprint uses a paid Starter instance and a persistent disk for accounts, sessions, usage, and audit data. Keep one instance; SQLite is not shared between replicas. Cloud Run deployment is blocked until authentication/usage use a shared database.
 
 1. Click **New + -> Blueprint** in the [Render Dashboard](https://dashboard.render.com/) (or connect the GitHub repository).
 2. Select `bunny10112007/BaseLineX` (`main` branch) — Render automatically detects `render.yaml`, configures the Docker `web` service (`healthCheckPath: /health`, `BASELINEX_CLOUD_MODE=true`), and provisions the container.

@@ -166,6 +166,7 @@ def _run_trace_subprocess(
         proc = subprocess.run(
             [sys.executable, str(wrapper_file), str(target_file), str(out_file), str(MAX_TRACE_EVENTS)],
             cwd=cwd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",

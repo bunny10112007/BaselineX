@@ -311,10 +311,10 @@ export const AuditDashboard: React.FC<AuditDashboardProps> = ({ workspaceScopeKe
           <div className="text-base font-semibold text-[var(--bx-ink)] pt-1">
             {storageBackend === "gcp_firestore"
               ? "Cloud Firestore + GCS"
-              : "Local SQLite Ledger"}
+              : storageBackend === "postgresql" ? "PostgreSQL Ledger" : "Local SQLite Ledger"}
           </div>
           <div className="font-mono text-[11px] text-[var(--bx-muted)]">
-            {gcpConfigured ? "GCP_PROJECT_ID active" : "Offline resilient fallback"}
+            {gcpConfigured ? "GCP_PROJECT_ID active" : storageBackend === "postgresql" ? "Durable database storage" : "Offline resilient fallback"}
           </div>
         </div>
       </section>

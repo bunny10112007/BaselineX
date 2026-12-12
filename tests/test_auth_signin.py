@@ -30,7 +30,7 @@ def test_register_sets_cookie_slugifies_tenant_and_blocks_duplicate_email():
     assert body["user"]["org_id"].startswith("acme-fintech-corp-")
     assert body["user"]["workspace_id"] == "payments-core"
     assert body["user"]["role"] == "owner"
-    token = body["session_token"]
+    token = res.cookies[SESSION_COOKIE_NAME]
     assert isinstance(token, str) and len(token) >= 24
 
     set_cookie = res.headers.get("set-cookie", "").lower()
@@ -137,7 +137,8 @@ def test_login_valid_and_invalid_credentials():
     assert payload["user"]["email"] == "bob@beta.io"
     assert payload["user"]["org_id"] == reg.json()["user"]["org_id"]
     assert payload["user"]["workspace_id"] == "ws_default"
-    assert payload["session_token"]
+    assert "session_token" not in payload
+    assert good.cookies[SESSION_COOKIE_NAME]
 
 
 def test_auth_me_anonymous_and_session():
@@ -165,7 +166,7 @@ def test_auth_me_anonymous_and_session():
         },
     )
     assert reg.status_code == 201
-    token = reg.json()["session_token"]
+    token = reg.cookies[SESSION_COOKIE_NAME]
 
     # Cookie works automatically on anon_client
     me_cookie = anon_client.get("/api/auth/me")
@@ -207,7 +208,7 @@ def test_auth_required_enforces_401_and_accepts_session_or_api_key(monkeypatch):
         },
     )
     assert reg.status_code == 201
-    token = reg.json()["session_token"]
+    token = reg.cookies[SESSION_COOKIE_NAME]
 
     # Cookie auth succeeds and scopes to Delta Org
     cookie_usage = user_client.get("/api/usage")
@@ -268,8 +269,9 @@ def test_session_blocks_cross_tenant_header_and_query_spoofing(monkeypatch):
         },
     )
     assert reg_b.status_code == 201
-    alice_org = reg_a.json()["user"]["org_id"]
-    bob_org = reg_b.json()["user"]["org_id"]
+    alice_user = reg_a.json()["user"]
+    bob_user = reg_b.json()["user"]
+    assert alice_user["org_id"] != bob_user["org_id"]
 
     # Bob triggers a modernization run in Org Beta while attempting to spoof Alice's org header
     mod_res = bob_client.post(
@@ -280,7 +282,7 @@ def test_session_blocks_cross_tenant_header_and_query_spoofing(monkeypatch):
             "target_runtime": "Python 3.12",
         },
         headers={
-            "X-BaseLineX-Org-Id": alice_org,
+            "X-BaseLineX-Org-Id": alice_user["org_id"],
             "X-BaseLineX-Workspace-Id": "ws-alpha",
         },
     )
@@ -288,28 +290,28 @@ def test_session_blocks_cross_tenant_header_and_query_spoofing(monkeypatch):
 
     # Alice tries to spoof X-BaseLineX-Org-Id / X-BaseLineX-Workspace-Id & query params
     spoof_usage = alice_client.get(
-        f"/api/usage?org_id={bob_org}&workspace_id=ws-beta",
+        f"/api/usage?org_id={bob_user['org_id']}&workspace_id={bob_user['workspace_id']}",
         headers={
-            "X-BaseLineX-Org-Id": bob_org,
+            "X-BaseLineX-Org-Id": bob_user["org_id"],
             "X-BaseLineX-Workspace-Id": "ws-beta",
         },
     )
     assert spoof_usage.status_code == 200
     usage_data = spoof_usage.json()
-    assert usage_data["org_id"] == alice_org
+    assert usage_data["org_id"] == reg_a.json()["user"]["org_id"]
     assert usage_data["workspace_id"] == "ws-alpha"
     assert usage_data["verified_modules"] == 0
 
     # Bob sees his own verified module recorded under org-beta (not spoofed org-alpha)
     bob_usage = bob_client.get("/api/usage").json()
-    assert bob_usage["org_id"] == bob_org
+    assert bob_usage["org_id"] == reg_b.json()["user"]["org_id"]
     assert bob_usage["workspace_id"] == "ws-beta"
     assert bob_usage["verified_modules"] == 1
 
     # Alice attempting ?org_id=org-beta on /api/audit/runs still stays pinned to org-alpha
     spoof_audit = alice_client.get(
-        f"/api/audit/runs?org_id={bob_org}&workspace_id=ws-beta",
-        headers={"X-BaseLineX-Org-Id": bob_org},
+        f"/api/audit/runs?org_id={bob_user['org_id']}&workspace_id={bob_user['workspace_id']}",
+        headers={"X-BaseLineX-Org-Id": bob_user["org_id"]},
     )
     assert spoof_audit.status_code == 200
     assert spoof_audit.json()["runs"] == []
@@ -317,7 +319,7 @@ def test_session_blocks_cross_tenant_header_and_query_spoofing(monkeypatch):
     # Bob sees his audit run with org/actor locked to his verified session
     bob_audit = bob_client.get("/api/audit/runs").json()
     assert len(bob_audit["runs"]) == 1
-    assert bob_audit["runs"][0]["org_id"] == bob_org
+    assert bob_audit["runs"][0]["org_id"] == reg_b.json()["user"]["org_id"]
     assert bob_audit["runs"][0]["workspace_id"] == "ws-beta"
     assert bob_audit["runs"][0]["actor"] == "bob.beta@example.com"
 
@@ -336,7 +338,7 @@ def test_logout_revokes_session_and_expired_token_fails(monkeypatch):
         },
     )
     assert reg.status_code == 201
-    token = reg.json()["session_token"]
+    token = reg.cookies[SESSION_COOKIE_NAME]
 
     assert user_client.get("/api/usage").status_code == 200
 
@@ -360,7 +362,7 @@ def test_logout_revokes_session_and_expired_token_fails(monkeypatch):
         json={"email": "eve@epsilon.io", "password": "EvePassword!99"},
     )
     assert login_res.status_code == 200
-    fresh_token = login_res.json()["session_token"]
+    fresh_token = login_res.cookies[SESSION_COOKIE_NAME]
     expired_iso = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     with _sqlite_session(_get_audit_db_path()) as conn:
         with conn:

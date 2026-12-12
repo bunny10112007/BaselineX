@@ -3,11 +3,13 @@ from __future__ import annotations
 import hmac
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
 from app.core import is_cloud_mode
+from app.core.auth import AUTH_ERROR_DETAIL, require_api_key
+from app.core.tenant import TenantContext, get_tenant_context
 from app.services.auth_service import (
     EmailAlreadyExistsError,
     InvalidCredentialsError,
@@ -15,6 +17,7 @@ from app.services.auth_service import (
     SESSION_COOKIE_NAME,
     authenticate_user,
     create_session,
+    create_tenant_api_key,
     extract_session_token_candidates,
     get_request_session,
     get_session_ttl_hours,
@@ -22,8 +25,10 @@ from app.services.auth_service import (
     is_email_authorized,
     is_login_gate_enabled,
     is_signup_allowed,
+    list_tenant_api_keys,
     register_user,
     revoke_session_token,
+    revoke_tenant_api_key,
     verify_active_session_login,
 )
 from app.services.oauth_service import (
@@ -68,6 +73,24 @@ class VerifyLoginRequest(BaseModel):
     confirm: bool = False
 
 
+class CreateApiKeyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+
+
+def _require_api_key_manager_context(request: Request) -> TenantContext:
+    """Require a verified user session or valid API key and return its locked TenantContext."""
+    identity = require_api_key(request)
+    if identity is None:
+        raise HTTPException(
+            status_code=401,
+            detail=AUTH_ERROR_DETAIL,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return get_tenant_context(request)
+
+
 def _set_session_cookie(response: Response, raw_token: str) -> None:
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
@@ -92,7 +115,7 @@ def _clear_session_cookie(response: Response) -> None:
 
 @router.post("/register", status_code=201)
 def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
-    """Create a user account and tenant workspace, issuing a session cookie & token."""
+    """Create a user account and tenant workspace, issuing an HttpOnly session cookie."""
     if not is_signup_allowed():
         raise HTTPException(
             status_code=403,
@@ -116,9 +139,8 @@ def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
     _set_session_cookie(response, raw_token)
     return {
         "user": user.to_dict(),
-        "session_token": raw_token,
         "expires_at": expires_at,
-        "login_verified": True,
+        "login_verified": False,
         "login_gate_enabled": is_login_gate_enabled(),
     }
 
@@ -136,7 +158,6 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
     _set_session_cookie(response, raw_token)
     return {
         "user": user.to_dict(),
-        "session_token": raw_token,
         "expires_at": expires_at,
         "login_verified": True,
         "login_gate_enabled": is_login_gate_enabled(),
@@ -187,7 +208,6 @@ def verify_login(
             "login_gate_enabled": is_login_gate_enabled(),
             "login_verified": True,
             "user": user.to_dict(),
-            "session_token": raw_token,
             "expires_at": expires_at,
         }
 
@@ -227,6 +247,59 @@ def get_me(request: Request) -> dict[str, Any]:
         "oauth_providers": get_configured_oauth_providers(),
         "user": active_session.user.to_dict() if active_session is not None else None,
     }
+
+
+@router.get("/api-keys")
+def list_api_keys(
+    tenant: TenantContext = Depends(_require_api_key_manager_context),
+) -> dict[str, Any]:
+    """List non-secret metadata for API keys belonging to the caller's tenant."""
+    records = list_tenant_api_keys(org_id=tenant.org_id, workspace_id=tenant.workspace_id)
+    return {
+        "org_id": tenant.org_id,
+        "workspace_id": tenant.workspace_id,
+        "api_keys": [rec.to_dict() for rec in records],
+    }
+
+
+@router.post("/api-keys", status_code=201)
+def create_api_key(
+    payload: CreateApiKeyRequest,
+    tenant: TenantContext = Depends(_require_api_key_manager_context),
+) -> dict[str, Any]:
+    """Generate a tenant-scoped blx_live_ API key and return the raw secret once."""
+    try:
+        record, raw_key = create_tenant_api_key(
+            label=payload.label,
+            org_id=tenant.org_id,
+            workspace_id=tenant.workspace_id,
+            created_by=tenant.actor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "api_key": record.to_dict(),
+        "raw_key": raw_key,
+    }
+
+
+@router.delete("/api-keys/{key_id}")
+def revoke_api_key(
+    key_id: str,
+    tenant: TenantContext = Depends(_require_api_key_manager_context),
+) -> dict[str, Any]:
+    """Revoke a tenant-scoped API key owned by the caller's org/workspace."""
+    revoked = revoke_tenant_api_key(
+        key_id=key_id,
+        org_id=tenant.org_id,
+        workspace_id=tenant.workspace_id,
+    )
+    if not revoked:
+        raise HTTPException(
+            status_code=404,
+            detail="API key not found for this workspace or already revoked.",
+        )
+    return {"status": "ok", "revoked": True, "id": key_id}
 
 
 def _set_oauth_state_cookie(response: Response, state: str) -> None:
@@ -367,7 +440,8 @@ def oauth_callback(
 
     raw_token, _expires_at = create_session(
         user,
-        login_verified=not is_login_gate_enabled(),
+        login_verified=False,
+        identity_verified=True,
     )
     redirect_resp = RedirectResponse(url="/", status_code=302)
     _clear_oauth_state_cookie(redirect_resp)

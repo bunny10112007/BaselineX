@@ -21,7 +21,8 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.cloud.gcp_sync import _get_audit_db_path, _sqlite_session
+from app.services.security_gate import prepare_deployable_code
+from app.core.db import _get_audit_db_path, database_session
 from app.core.tenant import (
     DEFAULT_ACTOR,
     DEFAULT_ORG_ID,
@@ -811,7 +812,7 @@ def _read_cached_advisories(dep: ParsedDependency, ttl_seconds: int) -> list[dic
         return None
     norm_name = _normalize_pkg_name(dep.ecosystem, dep.name)
     now_epoch = time.time()
-    with _sqlite_session(_get_audit_db_path()) as conn:
+    with database_session(_get_audit_db_path()) as conn:
         row = conn.execute(
             """
             SELECT advisories_json, fetched_at_epoch
@@ -836,7 +837,7 @@ def _write_cached_advisories(dep: ParsedDependency, raw_vulns: list[dict[str, An
     norm_name = _normalize_pkg_name(dep.ecosystem, dep.name)
     now_epoch = time.time()
     payload_json = json.dumps(raw_vulns)
-    with _sqlite_session(_get_audit_db_path()) as conn:
+    with database_session(_get_audit_db_path()) as conn:
         with conn:
             conn.execute(
                 """
@@ -1831,7 +1832,8 @@ async def run_security_auto_patch(
                 report = await modernize_and_verify_module(
                     run_id=run_id,
                     file_path=norm,
-                    legacy_code=c_res.patched_content,
+                    legacy_code=raw_content,
+                    candidate_code=prepare_deployable_code(raw_content, c_res.patched_content),
                     target_runtime=target_runtime,
                     tenant=active_tenant,
                     llm_config=llm_config,
@@ -1860,11 +1862,11 @@ async def run_security_auto_patch(
         elif verify_parity and suffix == ".php":
             c_res = c_res.model_copy(
                 update={
-                    "parity_verified": True,
-                    "parity_status": "PHP_SINK_HARDENED",
+                    "parity_verified": False,
+                    "parity_status": "UNVERIFIED_PHP_RUNTIME",
                 }
             )
-            verified_code_files += 1
+            failed_code_files += 1
 
         updated_code_results.append(c_res)
 
@@ -1873,7 +1875,7 @@ async def run_security_auto_patch(
             record_usage_event,
             org_id=active_tenant.org_id,
             workspace_id=active_tenant.workspace_id,
-            verified_modules=max(1, verified_code_files),
+            verified_modules=0,
             parity_runs=max(1, verified_code_files + failed_code_files),
         )
 

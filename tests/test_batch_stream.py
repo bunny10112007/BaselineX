@@ -260,6 +260,14 @@ async def test_demo_repos_upload_and_batch_stream_verify_all_modules(
     assert batch_res.status_code == 200
     events = _parse_sse_events(batch_res.text)
     names = [name for name, _ in events]
+    if zip_name == "legacy_invoice_js.zip":
+        # Library-only offline JS currently has no independent callable cases.
+        # Import success must pause as insufficient rather than certify behavior.
+        assert names[-1] == "batch_paused"
+        completed = [data for name, data in events if name == "file_completed"]
+        assert completed[0]["parity_verified"] is False
+        assert "INSUFFICIENT_EVIDENCE" in completed[0]["report"]["parity"]["test_output"]
+        return
     assert "batch_paused" not in names
     assert names[-1] == "batch_finished"
 

@@ -34,19 +34,24 @@ import type {
   ApplyPatchResponse,
   BatchNodeStatus,
   BatchProgressSummary,
+  GitHubConnectionStatus,
   LineCitation,
   ModernizationReport,
+  ReadinessStatus,
   RepoFileEntry,
   RepoScanResponse,
   RoiEstimateResponse,
   SecurityFinding,
+  VerificationReceipt,
 } from "../types/modernize";
-import { apiFetch } from "../types/workspace";
+import { WORKSPACE_CHANGE_EVENT, apiFetch } from "../types/workspace";
+import { EvidencePanel, deriveEvidenceState } from "./EvidencePanel";
 import { PrCheckPanel } from "./PrCheckPanel";
 import { PrExportModal } from "./PrExportModal";
 import { RepoExplorer } from "./RepoExplorer";
 
 interface ModernizerWorkspaceProps {
+  cloudMode?: boolean;
   onRunInTerminal: (cmd: string) => void;
 }
 
@@ -118,7 +123,10 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
   return fallback;
 }
 
-export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunInTerminal }) => {
+export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
+  cloudMode = false,
+  onRunInTerminal,
+}) => {
   const [filePath, setFilePath] = useState("legacy_payroll_calc.py");
   const [targetRuntime, setTargetRuntime] = useState("Python 3.12");
   const [sampleLang, setSampleLang] = useState<SampleLang>("py");
@@ -126,6 +134,11 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
   const [sourceMode, setSourceMode] = useState<SourceMode>("edit");
 
   const [report, setReport] = useState<ModernizationReport | null>(null);
+  const [serverReceipt, setServerReceipt] = useState<VerificationReceipt | null>(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const [readiness, setReadiness] = useState<ReadinessStatus | null>(null);
+  const [githubConnection, setGithubConnection] = useState<GitHubConnectionStatus | null>(null);
   const [activeTab, setActiveTab] = useState<OutputTab>("diff");
   const [selectedCitation, setSelectedCitation] = useState<LineCitation | null>(null);
 
@@ -195,6 +208,93 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
       }
     };
   }, []);
+
+  // Load readiness (key mode + runner state) and GitHub connection status
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
+    const loadReadinessAndGithub = async () => {
+      try {
+        const [readinessRes, ghRes] = await Promise.allSettled([
+          apiFetch("/api/modernize/readiness", { signal: controller.signal }),
+          apiFetch("/api/github/connection", { signal: controller.signal }),
+        ]);
+        if (!active || controller.signal.aborted) return;
+        if (readinessRes.status === "fulfilled" && readinessRes.value.ok) {
+          const data = (await readinessRes.value.json()) as ReadinessStatus;
+          setReadiness(data);
+        }
+        if (ghRes.status === "fulfilled") {
+          if (ghRes.value.ok) {
+            const ghData = (await ghRes.value.json()) as GitHubConnectionStatus;
+            setGithubConnection(ghData);
+          } else {
+            setGithubConnection({ connected: false, login: null });
+          }
+        }
+      } catch {
+        // Ignore abort / offline startup errors
+      }
+    };
+
+    void loadReadinessAndGithub();
+    const onWorkspaceChanged = () => {
+      void loadReadinessAndGithub();
+    };
+    window.addEventListener(WORKSPACE_CHANGE_EVENT, onWorkspaceChanged);
+    return () => {
+      active = false;
+      controller.abort();
+      window.removeEventListener(WORKSPACE_CHANGE_EVENT, onWorkspaceChanged);
+    };
+  }, []);
+
+  // Fetch authoritative server receipt whenever report.receipt_id changes
+  useEffect(() => {
+    const receiptId = report?.receipt_id ?? null;
+    if (!receiptId) {
+      setServerReceipt(null);
+      setReceiptLoading(false);
+      setReceiptError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setServerReceipt(null);
+    setReceiptLoading(true);
+    setReceiptError(null);
+
+    void (async () => {
+      try {
+        const res = await apiFetch(
+          `/api/modernize/receipts/${encodeURIComponent(receiptId)}`,
+          { signal: controller.signal }
+        );
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
+          const detail = await parseErrorDetail(
+            res,
+            res.status === 401
+              ? "Sign in to fetch authoritative server receipt"
+              : `Receipt lookup returned HTTP ${res.status}`
+          );
+          setReceiptError(detail);
+          return;
+        }
+        const data = (await res.json()) as VerificationReceipt;
+        setServerReceipt(data);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setReceiptError("Could not load server receipt");
+      } finally {
+        if (!controller.signal.aborted) {
+          setReceiptLoading(false);
+        }
+      }
+    })();
+
+    return () => controller.abort();
+  }, [report?.receipt_id]);
 
   // Smoothly scroll highlighted line span into view when selecting a citation
   useEffect(() => {
@@ -445,6 +545,10 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
 
   const handleStartBatch = async () => {
     if (!repoScan || repoScan.files.length === 0 || isBatchRunning) return;
+    if (cloudMode && readiness && !readiness.runner_ready) {
+      setErrorMsg("Repository execution needs a dedicated runner. Ask the workspace administrator to configure its HTTPS URL and service token.");
+      return;
+    }
     batchAbortRef.current?.abort();
     const controller = new AbortController();
     batchAbortRef.current = controller;
@@ -673,12 +777,14 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
     report !== null &&
     report.status === "VERIFIED_PARITY" &&
     report.parity.parity_verified;
+  const evidence = deriveEvidenceState(report, serverReceipt);
+  const trustedVerifiedPass = evidence?.trustedPass ?? false;
   const policyEval = report?.policy_evaluation ?? null;
   const policyFailed = policyEval !== null && !policyEval.passed;
-  const canApplyPatch = isVerifiedParity && !policyFailed;
+  const canApplyPatch = trustedVerifiedPass && !policyFailed && !cloudMode;
 
   const handleApplyPatch = async () => {
-    if (!canApplyPatch || !report || isApplying) return;
+    if (cloudMode || !canApplyPatch || !report || isApplying) return;
     setErrorMsg(null);
     setIsApplying(true);
     try {
@@ -731,6 +837,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
   };
 
   const canInspect = legacyCode.trim().length > 0;
+  const executionUnavailable = cloudMode && !!readiness && (targetRuntime === "Python 3.14" ? !readiness.public_compiler_configured : !readiness.runner_ready);
   const selfHealed =
     report !== null &&
     report.attempts.length === 2 &&
@@ -787,6 +894,21 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {readiness && (
+            <span
+              title={`Provider: ${readiness.provider} (${readiness.model})`}
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border font-mono text-[11px] ${
+                readiness.key_mode === "byo_request_key"
+                  ? "bg-indigo-500/10 border-indigo-500/35 text-indigo-300"
+                  : readiness.key_mode === "operator_provided"
+                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                  : "bg-amber-500/10 border-amber-500/35 text-amber-300"
+              }`}
+            >
+              <span>{readiness.key_mode_label}</span>
+            </span>
+          )}
+
           <button
             type="button"
             onClick={() => setRepoOpen((v) => !v)}
@@ -803,7 +925,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
 
           <button
             type="button"
-            disabled={isRunning || !canInspect}
+            disabled={isRunning || !canInspect || executionUnavailable}
             onClick={() => void runModernize()}
             className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
           >
@@ -821,6 +943,41 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
           </button>
         </div>
       </section>
+
+      {readiness && (!readiness.runner_ready || readiness.warnings.length > 0) && (
+        <div
+          role="status"
+          aria-label="Provider and runner readiness"
+          className={`rounded-lg border px-3.5 py-2 text-xs flex flex-wrap items-start gap-2.5 ${
+            !readiness.runner_ready
+              ? "bg-rose-500/10 border-rose-500/35 text-rose-200"
+              : "bg-amber-500/10 border-amber-500/30 text-amber-200"
+          }`}
+        >
+          <AlertTriangle
+            className={`w-4 h-4 shrink-0 mt-0.5 ${
+              !readiness.runner_ready ? "text-rose-400" : "text-amber-400"
+            }`}
+          />
+          <div className="space-y-0.5">
+            <div className="font-semibold">
+              {!readiness.runner_ready
+                ? "Execution runner setup required"
+                : `Key mode: ${readiness.key_mode_label}`}
+            </div>
+            {!readiness.runner_ready && (
+              <p className="text-[11px] opacity-90">
+                The AI key generates code. Running code requires a separate execution service configured by the workspace administrator.
+              </p>
+            )}
+            {readiness.warnings.map((warn, idx) => (
+              <div key={idx} className="text-[11px] opacity-90">
+                {warn}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {errorMsg && (
         <div
@@ -1019,19 +1176,30 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
         {/* Right Pane: Parity Gate, Self-Heal Timeline, Diff / Code / Tests & Apply Patch */}
         <section className="rounded-lg bg-[#111114] border border-white/[0.08] flex flex-col overflow-hidden min-h-[clamp(500px,64vh,680px)]">
           {!report ? (
-            <div className="flex-1 flex flex-col items-start justify-center p-8 max-w-md mx-auto gap-3">
-              <div className="w-9 h-9 rounded-md bg-[#070709] border border-white/[0.08] flex items-center justify-center">
-                <ShieldCheck className="w-5 h-5 text-indigo-400" />
+            <div className="flex flex-col flex-1 min-h-0">
+              <EvidencePanel
+                isRunning={isRunning}
+                report={null}
+                receipt={null}
+                receiptLoading={false}
+                receiptError={null}
+                githubConnection={githubConnection}
+                onOpenPrModal={() => setIsPrModalOpen(true)}
+              />
+              <div className="flex-1 flex flex-col items-start justify-center p-8 max-w-md mx-auto gap-3">
+                <div className="w-9 h-9 rounded-md bg-[#070709] border border-white/[0.08] flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5 text-indigo-400" />
+                </div>
+                <h2 className="text-base font-semibold text-zinc-100 tracking-tight">
+                  Verify before you merge
+                </h2>
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  BaseLineX numbers every source line, verifies citations stay within file bounds,
+                  executes legacy and modernized modules side-by-side, and runs a second self-heal
+                  pass automatically if Attempt 1 drifts. Pick a sample in the Legacy source toolbar
+                  or paste your own code, then run a parity check.
+                </p>
               </div>
-              <h2 className="text-base font-semibold text-zinc-100 tracking-tight">
-                Verify before you merge
-              </h2>
-              <p className="text-xs leading-relaxed text-zinc-400">
-                BaseLineX numbers every source line, verifies citations stay within file bounds,
-                executes legacy and modernized modules side-by-side, and runs a second self-heal
-                pass automatically if Attempt 1 drifts. Pick a sample in the Legacy source toolbar
-                or paste your own code, then run a parity check.
-              </p>
             </div>
           ) : (
             <motion.div
@@ -1043,19 +1211,29 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
               {/* Parity Verdict Header */}
               <div
                 className={`px-3.5 py-2.5 border-b border-[var(--bx-border)] flex flex-wrap items-center justify-between gap-2 shrink-0 ${
-                  isVerifiedParity
+                  trustedVerifiedPass
                     ? "bg-[var(--bx-pass)]/10"
+                    : isVerifiedParity
+                    ? "bg-amber-500/10"
                     : "bg-[var(--bx-fail)]/10"
                 }`}
               >
                 <div className="flex items-center gap-2 text-xs font-semibold">
-                  {isVerifiedParity ? (
+                  {trustedVerifiedPass ? (
                     <>
                       <CheckCircle2 className="w-4 h-4 text-[var(--bx-pass)] shrink-0" />
                       <span className="text-emerald-200">
                         {selfHealed
                           ? "Parity verified after Attempt 2 self-heal"
                           : "Parity verified (100% stdout match)"}
+                      </span>
+                    </>
+                  ) : isVerifiedParity ? (
+                    <>
+                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span className="text-amber-200">
+                        UNVERIFIED REVIEW DRAFT ({evidence?.verificationScope ?? "insufficient"} ·{" "}
+                        {evidence?.casesPassed ?? 0}/{evidence?.casesRun ?? 0} cases)
                       </span>
                     </>
                   ) : (
@@ -1106,6 +1284,17 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                   </span>
                 </div>
               </div>
+
+              {/* Compact Evidence Panel */}
+              <EvidencePanel
+                isRunning={isRunning}
+                report={report}
+                receipt={serverReceipt}
+                receiptLoading={receiptLoading}
+                receiptError={receiptError}
+                githubConnection={githubConnection}
+                onOpenPrModal={() => setIsPrModalOpen(true)}
+              />
 
               {/* Policy-as-Code Compliance Gate Banner */}
               {policyEval && (
@@ -1398,14 +1587,14 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                     )}
                     <span>{copied ? "Copied" : "Copy"}</span>
                   </button>
-                  <button
+                  {!cloudMode && <button
                     type="button"
                     onClick={() => onRunInTerminal("uv run pytest -v")}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bx-panel)] hover:bg-white/5 border border-[var(--bx-border)] text-xs text-[var(--bx-ink)] transition-colors"
                   >
                     <Play className="w-3 h-3 text-[var(--bx-signal)]" />
                     <span>Run pytest</span>
-                  </button>
+                  </button>}
                 </div>
               </div>
 
@@ -1584,7 +1773,9 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                       disabled={!canApplyPatch || isApplying}
                       onClick={() => void handleApplyPatch()}
                       title={
-                        policyFailed
+                        cloudMode
+                          ? "Direct disk patch writes are disabled in cloud mode. Use Export PR instead."
+                          : policyFailed
                           ? "Blocked by Policy-as-Code (.baselinex.yml) compliance violations."
                           : undefined
                       }
@@ -1592,11 +1783,15 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                     >
                       {isApplying ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : cloudMode ? (
+                        <Lock className="w-3.5 h-3.5" />
                       ) : (
                         <Save className="w-3.5 h-3.5" />
                       )}
                       <span>
-                        {applyStatus
+                        {cloudMode
+                          ? "Cloud mode (use Export PR)"
+                          : applyStatus
                           ? "Applied — backup saved"
                           : policyFailed && isVerifiedParity
                           ? "Blocked by Policy Gate"
@@ -1605,6 +1800,13 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
                     </button>
                   </div>
                 </div>
+
+                {cloudMode && (
+                  <p className="text-[11px] font-mono text-zinc-400">
+                    Cloud mode active: direct server disk writes are disabled. Use Export PR to
+                    create a GitHub Pull Request or copy the unified diff.
+                  </p>
+                )}
 
                 {applyStatus && (
                   <div className="rounded-md bg-[var(--bx-pass)]/10 border border-[var(--bx-pass)]/35 p-2.5 text-[11px] text-emerald-200 font-mono break-all">
@@ -1669,7 +1871,8 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
       <div className="pt-2 border-t border-white/[0.08] shrink-0">
         <PrCheckPanel
           activeFilePath={filePath}
-          activeSourceCode={legacyCode}
+          activeSourceCode={report?.modernized_code ?? ""}
+          activeBaselineSource={legacyCode}
           activeTargetRuntime={targetRuntime}
         />
       </div>
@@ -1677,6 +1880,8 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({ onRunI
       <PrExportModal
         isOpen={isPrModalOpen}
         report={report}
+        receipt={serverReceipt}
+        githubConnection={githubConnection}
         legacyCode={legacyCode}
         onClose={() => setIsPrModalOpen(false)}
       />

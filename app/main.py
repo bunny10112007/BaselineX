@@ -1,13 +1,17 @@
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 load_dotenv()
 
+from app.core.db import initialize_database, postgres_url
 from app.core import is_cloud_mode
 from app.core.auth import is_auth_gate_enabled, require_api_key
 from app.routes.audit import router as audit_router
@@ -22,9 +26,24 @@ from app.services.auth_service import (
     is_login_gate_enabled,
     is_signup_allowed,
 )
+from app.services.llm_provider import get_llm_readiness_status
 from app.services.usage_meter import QuotaExceededError
 
-app = FastAPI(title="BaseLineX API", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if postgres_url():
+        initialize_database()
+    yield
+
+
+app = FastAPI(title="BaseLineX API", version="1.0.0", lifespan=lifespan)
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/auth/"):
+        return JSONResponse(status_code=422, content={"detail": "Invalid authentication request."})
+    return await request_validation_exception_handler(request, exc)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -80,6 +99,7 @@ async def root_health() -> dict[str, object]:
 
 @app.get("/api/health")
 async def health() -> dict[str, object]:
+    readiness = get_llm_readiness_status()
     return {
         "status": "ok",
         "service": "BaseLineX",
@@ -90,13 +110,21 @@ async def health() -> dict[str, object]:
         "auth_required": is_auth_required(),
         "login_gate_enabled": is_login_gate_enabled(),
         "allow_signup": is_signup_allowed(),
+        "key_mode": readiness["key_mode"],
+        "key_mode_label": readiness["key_mode_label"],
+        "ai_configured": readiness["ai_configured"],
+        "offline_mode": readiness["offline_mode"],
+        "runner_ready": readiness["runner_ready"],
+        "readiness_warnings": readiness["readiness_warnings"] if "readiness_warnings" in readiness else readiness["warnings"],
     }
 
 
 @app.api_route(
     "/api/{path:path}",
+
     methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
     dependencies=_API_AUTH_DEPENDENCIES,
+    include_in_schema=False,
 )
 async def api_not_found(path: str) -> None:
     raise HTTPException(status_code=404, detail=f"API endpoint '/api/{path}' not found")

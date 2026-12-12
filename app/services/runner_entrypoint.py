@@ -22,6 +22,8 @@ def main() -> int:
                 env=build_safe_sandbox_env(), parity_verified=job.parity_verified,
                 file_path=job.file_path, repo_files=job.repo_files,
             )
+        elif job.operation == "observe":
+            result = modernizer.observe_source_sync(job.legacy_code, job.file_path, job.repo_files, job.runtime)
         else:
             runner = {
                 "python": modernizer._execute_python_parity_sync,
@@ -31,7 +33,8 @@ def main() -> int:
                 "dotnet": modernizer._execute_dotnet_parity_sync,
             }[job.runtime]
             result = runner(job.legacy_code, job.modernized_code, job.test_code,
-                            job.file_path, job.repo_files)
+                            job.file_path, job.repo_files,
+                            **({"baseline_repo_files": job.baseline_repo_files} if job.baseline_repo_files is not None and job.runtime in {"python", "node"} else {}))
         output = result.model_dump_json().encode("utf-8")
         if len(output) > MAX_RUNNER_RESPONSE:
             return 2

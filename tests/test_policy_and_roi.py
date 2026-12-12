@@ -172,7 +172,7 @@ def test_policy_yaml_parsing_and_all_five_hard_gates():
     # 5. Require zero leaked secrets gate
     secret_eval = evaluate_policy(
         _make_sample_report(
-            modernized_code='API_KEY: str = "AKIA1234567890ABCDEF"\ndef ok(x: int) -> int:\n    return x\n'
+            modernized_code=('API_KEY: str = "' + "".join(("AKIA", "A" * 16)) + '"\ndef ok(x: int) -> int:\n    return x\n')
         ),
         cfg,
     )

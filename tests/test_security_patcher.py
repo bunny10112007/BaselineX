@@ -208,7 +208,7 @@ async def test_zip_security_scan_and_path_traversal_guard(client, monkeypatch):
         zf.writestr("requirements.txt", "PyYAML==5.3.1\n")
         zf.writestr(
             "routes/api.py",
-            "import yaml\n\ndef load_cfg(raw):\n    return yaml.load(raw)\n",
+            "import yaml\n\ndef load_cfg(raw):\n    return yaml.load(raw, Loader=yaml.Loader)\n",
         )
 
     res = await client.post(
@@ -315,7 +315,7 @@ async def test_auto_patch_endpoint_verifies_parity_and_enforces_auth_tenant_and_
     py_sample = (
         "import yaml\n\n"
         "def load_cfg(raw):\n"
-        "    return yaml.load(raw)\n\n"
+        "    return yaml.load(raw, Loader=yaml.Loader)\n\n"
         'if __name__ == "__main__":\n'
         '    print("CFG|" + str(load_cfg("a: 1")["a"]))\n'
     )

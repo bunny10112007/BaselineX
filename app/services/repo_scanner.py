@@ -467,6 +467,8 @@ def _scan_directory_sync(
             skipped_files += 1
             continue
 
+        if not source.strip():
+            continue
         line_count = len(source.splitlines())
         if language == "python":
             imports, risk_score, risk_findings = _analyze_python_source(source)
@@ -642,6 +644,7 @@ def scan_github_repo(repo_url: str, branch: str | None = None) -> RepoScanRespon
         try:
             proc = subprocess.run(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
