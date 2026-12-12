@@ -100,8 +100,15 @@ def test_schema_crud_and_tenant_metering(tmp_path, monkeypatch, postgres):
     )
     assert auth_service.get_session_by_token(token).user.workspace_id == user.workspace_id
     profile = oauth_service.OAuthProfile("google", "subject-1", user.email, "Dev")
-    assert oauth_service.link_or_provision_oauth_user(profile).id == user.id
-    assert oauth_service.link_or_provision_oauth_user(profile).id == user.id
+    # A verified OAuth email does not establish ownership of a password account
+    # that could have been preregistered by someone else.
+    with pytest.raises(oauth_service.OAuthCallbackError) as rejected:
+        oauth_service.link_or_provision_oauth_user(profile)
+    assert rejected.value.code == "account_link_required"
+    profile = oauth_service.OAuthProfile("google", "subject-2", "oauth-dev@example.test", "OAuth Dev")
+    oauth_user = oauth_service.link_or_provision_oauth_user(profile)
+    assert oauth_user.id != user.id
+    assert oauth_service.link_or_provision_oauth_user(profile).id == oauth_user.id
     with db.database_session(path) as conn:
         session_row = conn.execute("SELECT token_hash FROM user_sessions").fetchone()
         assert session_row["token_hash"] == auth_service.hash_session_token(token)

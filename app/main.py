@@ -121,6 +121,7 @@ async def health() -> dict[str, object]:
 
 @app.api_route(
     "/api/{path:path}",
+
     methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
     dependencies=_API_AUTH_DEPENDENCIES,
     include_in_schema=False,

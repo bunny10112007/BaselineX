@@ -52,7 +52,7 @@ async def test_java21_sample_and_offline_modernization_api(client, monkeypatch):
     )
     assert run_res.status_code == 200
     report = run_res.json()
-    assert report["status"] == "VERIFIED_PARITY"
+    assert report["status"] == "PARITY_FAILED"
     assert report["target_runtime"] == "java21"
     assert report["org_id"] == "org_ent"
     assert report["workspace_id"] == "ws_java"
@@ -73,7 +73,7 @@ async def test_java21_sample_and_offline_modernization_api(client, monkeypatch):
     )
     assert usage_res.status_code == 200
     usage = usage_res.json()
-    assert usage["verified_modules"] == 1
+    assert usage["verified_modules"] == 0
     assert usage["parity_runs"] == 1
 
 
@@ -103,7 +103,7 @@ async def test_dotnet8_sample_and_offline_modernization_api(client, monkeypatch)
     )
     assert run_res.status_code == 200
     report = run_res.json()
-    assert report["status"] == "VERIFIED_PARITY"
+    assert report["status"] == "PARITY_FAILED"
     assert report["target_runtime"] == "dotnet8"
     assert "namespace LegacyFinance;" in report["modernized_code"]
     assert "HttpClient" in report["modernized_code"]
@@ -132,7 +132,7 @@ def test_missing_toolchain_fallback_without_offline_flag(monkeypatch):
         file_path=SAMPLE_LEGACY_JAVA_FILE,
         target_runtime="java21",
     )
-    assert java_parity["parity_verified"] is True
+    assert java_parity["parity_verified"] is False
     assert java_parity["stdout_exact_match"] is True
     assert "structural_offline_fallback" in java_parity["test_output"]
     assert "unavailable" in java_parity["test_output"]
@@ -145,7 +145,7 @@ def test_missing_toolchain_fallback_without_offline_flag(monkeypatch):
         file_path=SAMPLE_LEGACY_CSHARP_FILE,
         target_runtime="dotnet8",
     )
-    assert cs_parity["parity_verified"] is True
+    assert cs_parity["parity_verified"] is False
     assert cs_parity["stdout_exact_match"] is True
     assert "structural_offline_fallback" in cs_parity["test_output"]
     assert "unavailable" in cs_parity["test_output"]
@@ -207,7 +207,8 @@ async def test_enterprise_toolchain_execution_sandbox_env_and_zero_secret_leakag
     )
     assert run_java.status_code == 200
     j_report = run_java.json()
-    assert j_report["status"] == "VERIFIED_PARITY"
+    assert j_report["status"] == "PARITY_FAILED"
+    assert j_report["parity"]["tests_passed"] is False
     assert "executable_toolchain (javac + java)" in j_report["parity"]["test_output"]
     assert j_report["secrets_redacted_count"] == 1
     assert "ghp_1234567890abcdefghij123456" not in json.dumps(j_report)
@@ -220,7 +221,8 @@ async def test_enterprise_toolchain_execution_sandbox_env_and_zero_secret_leakag
         file_path=SAMPLE_LEGACY_CSHARP_FILE,
         target_runtime="dotnet8",
     )
-    assert dotnet_res["parity_verified"] is True
+    assert dotnet_res["parity_verified"] is False
+    assert dotnet_res["tests_passed"] is False
     assert "executable_toolchain (dotnet)" in dotnet_res["test_output"]
 
     # Every child subprocess env must strip cloud/API secrets and enforce shell=False arg vectors
@@ -298,10 +300,10 @@ async def test_enterprise_self_heal_loop_on_attempt_1_drift(client, monkeypatch)
     )
     assert res.status_code == 200
     body = res.json()
-    assert body["status"] == "VERIFIED_PARITY"
+    assert body["status"] == "PARITY_FAILED"
     assert len(body["attempts"]) == 2
     assert body["attempts"][0]["parity_verified"] is False
-    assert body["attempts"][1]["parity_verified"] is True
+    assert body["attempts"][1]["parity_verified"] is False
 
 
 async def test_enterprise_zip_repo_scanner_dependencies_and_topological_order(client):
@@ -381,6 +383,8 @@ async def test_enterprise_zip_repo_scanner_dependencies_and_topological_order(cl
 
 
 async def test_enterprise_github_pr_gate_and_tenant_metering(client, monkeypatch):
+    monkeypatch.setenv("BASELINEX_API_KEYS", "test-operator")
+    client.headers["X-API-Key"] = "test-operator"
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
 
@@ -404,21 +408,21 @@ async def test_enterprise_github_pr_gate_and_tenant_metering(client, monkeypatch
             "files": [
                 {
                     "filename": SAMPLE_LEGACY_JAVA_FILE,
-                    "source_code": SAMPLE_LEGACY_JAVA_CODE,
+                    "source_code": SAMPLE_LEGACY_JAVA_CODE, "baseline_source": SAMPLE_LEGACY_JAVA_CODE,
                 },
                 {
                     "filename": SAMPLE_LEGACY_CSHARP_FILE,
-                    "source_code": SAMPLE_LEGACY_CSHARP_CODE,
+                    "source_code": SAMPLE_LEGACY_CSHARP_CODE, "baseline_source": SAMPLE_LEGACY_CSHARP_CODE,
                 },
             ],
         },
     )
     assert pr_res.status_code == 200
     summary = pr_res.json()
-    assert summary["status"] == "PASSED"
+    assert summary["status"] == "FAILED"
     assert summary["checked_files"] == 2
-    assert summary["passed_count"] == 2
-    assert summary["failed_count"] == 0
+    assert summary["passed_count"] == 0
+    assert summary["failed_count"] == 2
     runtimes = {r["file_path"]: r["target_runtime"] for r in summary["results"]}
     assert runtimes[SAMPLE_LEGACY_JAVA_FILE] == "java21"
     assert runtimes[SAMPLE_LEGACY_CSHARP_FILE] == "dotnet8"
@@ -430,7 +434,7 @@ async def test_enterprise_github_pr_gate_and_tenant_metering(client, monkeypatch
     assert usage_res.status_code == 200
     usage = usage_res.json()
     assert usage["pr_checks"] == 1
-    assert usage["verified_modules"] == 2
+    assert usage["verified_modules"] == 0
     assert usage["parity_runs"] == 2
 
     # Confirm default workspace remained isolated
@@ -460,16 +464,16 @@ def test_cli_scan_and_verify_java_and_csharp_repo(tmp_path, monkeypatch):
             str(json_out),
         ]
     )
-    assert rc == 0
+    assert rc == 1
     assert json_out.is_file()
     payload = json.loads(json_out.read_text(encoding="utf-8"))
     assert payload["total_files"] == 2
-    assert payload["verified_count"] == 2
-    assert payload["failed_count"] == 0
+    assert payload["verified_count"] == 0
+    assert payload["failed_count"] == 2
     langs = {f["relative_path"]: f["language"] for f in payload["scan"]["files"]}
     assert langs[SAMPLE_LEGACY_JAVA_FILE] == "java"
     assert langs[SAMPLE_LEGACY_CSHARP_FILE] == "csharp"
-    assert all(r["status"] == "VERIFIED_PARITY" for r in payload["reports"])
+    assert all(r["status"] == "PARITY_FAILED" for r in payload["reports"])
 
 
 def test_enterprise_toolchain_timeout_and_bounded_output(monkeypatch):
@@ -510,7 +514,8 @@ def test_enterprise_toolchain_timeout_and_bounded_output(monkeypatch):
         file_path=SAMPLE_LEGACY_CSHARP_FILE,
         target_runtime="dotnet8",
     )
-    assert res_bounded["parity_verified"] is True
+    assert res_bounded["parity_verified"] is False
+    assert res_bounded["tests_passed"] is False
     assert len(res_bounded["baseline_stdout"]) <= 65_536
     assert "truncated to 64 KB" in res_bounded["baseline_stdout"]
 

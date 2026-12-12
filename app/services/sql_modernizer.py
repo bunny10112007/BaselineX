@@ -38,7 +38,7 @@ def execute_sql_parity_sync(legacy_sql: str, modernized_pg_sql: str) -> dict[str
     stdout_match = base_out == mod_out
     tests_ok = base_code == 0 and mod_code == 0 and stdout_match
     test_detail = (
-        "1 passed in in-memory SQLite result-set parity projection"
+        "SQLite projection passed; PostgreSQL 16 execution has not been verified"
         if tests_ok
         else f"Result-set parity mismatch: baseline={base_out} vs modernized={mod_out}"
     )
@@ -53,6 +53,7 @@ def execute_sql_parity_sync(legacy_sql: str, modernized_pg_sql: str) -> dict[str
         "parity_verified": tests_ok,
         "runner_backend": "local_sandbox",
         "test_output": test_detail,
+        "verification_scope": "sqlite_projection",
         "baseline_duration_ms": base_ms,
         "modernized_duration_ms": mod_ms,
         "baseline_peak_kb": base_kb,

@@ -10,6 +10,10 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                  "BASELINEX_GCS_BUCKET", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("BASELINEX_AUDIT_DB", str(tmp_path / "audit.db"))
+    for name in ("BASELINEX_GITHUB_REPOSITORIES", "BASELINEX_ALLOWED_EMAILS",
+                 "BASELINEX_ALLOWED_DOMAINS", "BASELINEX_ALLOWED_GITHUB_LOGINS",
+                 "BASELINEX_LOGIN_GATE_ENABLED"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("BASELINEX_API_KEYS", raising=False)
     monkeypatch.delenv("BASELINEX_CLOUD_MODE", raising=False)
     monkeypatch.delenv("BASELINEX_ONLINECOMPILER_API_KEY", raising=False)
@@ -25,6 +29,8 @@ def _isolate_audit_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BASELINEX_GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("BASELINEX_MONTHLY_MODULE_QUOTA", raising=False)
+    monkeypatch.delenv("BASELINEX_CONNECTION_ENCRYPTION_KEY", raising=False)
+    monkeypatch.delenv("BASELINEX_TOKEN_ENCRYPTION_KEY", raising=False)
     monkeypatch.delenv("BASELINEX_LLM_PROVIDER", raising=False)
     monkeypatch.delenv("BASELINEX_LLM_BASE_URL", raising=False)
     monkeypatch.delenv("BASELINEX_LLM_API_KEY", raising=False)
@@ -63,6 +69,7 @@ def mock_isolated_runner(monkeypatch):
             "dotnet": modernizer._execute_dotnet_parity_sync,
         }[job.runtime]
         return runner(job.legacy_code, job.modernized_code, job.test_code,
-                      job.file_path, job.repo_files).model_dump()
+                      job.file_path, job.repo_files,
+                      **({"baseline_repo_files": job.baseline_repo_files} if job.baseline_repo_files is not None and job.runtime in {"python", "node"} else {})).model_dump()
 
     monkeypatch.setattr(runner_client, "run_remote", execute)

@@ -1,5 +1,6 @@
 import base64
 import json
+from types import SimpleNamespace
 import httpx
 import pytest
 
@@ -139,6 +140,10 @@ def test_build_pr_markdown_contains_verdict_citations_and_telemetry():
     assert "VERIFIED_PARITY" in verified_md
     assert "rec_123" in verified_md
     assert "Verified Source-Line Citations" in verified_md
+    for scope in ("structural_only", "sqlite_projection"):
+        limited = passing_receipt.model_copy(update={"verification_scope": scope})
+        assert not pr_exporter.is_trusted_pass_receipt(limited)
+        assert "UNVERIFIED DRAFT" in pr_exporter.build_pr_title(report, receipt=limited)
 
 
 async def test_export_pr_markdown_endpoint_works_offline(client):
@@ -229,6 +234,7 @@ async def test_create_github_pr_mocks_rest_sequence_and_never_leaks_token(client
     assert put_body is not None
     assert put_body["sha"] == "existingfile999"
     assert base64.b64decode(put_body["content"]).decode("utf-8") == report.modernized_code
+    assert recorded_requests[-1][2]["draft"] is True
 
     # Confirm PAT is never stored in audit runs ledger
     audit_resp = await client.get("/api/audit/runs")
@@ -423,6 +429,8 @@ async def test_pr_export_and_creation_enforce_receipt_hashes_stale_base_and_draf
     live_base_sha = "base_sha_111"
     live_source = source_code
     branch_creates: list[str] = []
+    published_files: dict[str, str] = {}
+    pull_bodies: list[dict] = []
 
     def _github_handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -443,8 +451,10 @@ async def test_pr_export_and_creation_enforce_receipt_hashes_stale_base_and_draf
         if request.method == "GET" and "/contents/" in path:
             return httpx.Response(404, json={"message": "Not Found"})
         if request.method == "PUT" and "/contents/" in path:
+            published_files[path] = base64.b64decode(json.loads(request.content)["content"]).decode("utf-8")
             return httpx.Response(201, json={"content": {"sha": "c1"}})
         if request.method == "POST" and path.endswith("/pulls"):
+            pull_bodies.append(json.loads(request.content))
             return httpx.Response(
                 201,
                 json={"html_url": "https://github.com/acme/legacy-repo/pull/99", "number": 99},
@@ -490,8 +500,8 @@ async def test_pr_export_and_creation_enforce_receipt_hashes_stale_base_and_draf
     assert "changed after verification" in stale_file_res.json()["detail"].lower()
     assert branch_creates == []
 
-    # Stripped/commented golden test assertions -> 409
-    commented_tests = {**report_with_pass, "golden_test_code": "# assert 10 == 10\n"}
+    # Tampering with the receipt-bound executed tests rejects before branch creation.
+    commented_tests = {**report_with_pass, "characterization_tests": "# assert 10 == 10\n"}
     live_source = source_code
     stripped_test_res = await client.post(
         "/api/modernize/create-github-pr",
@@ -505,7 +515,9 @@ async def test_pr_export_and_creation_enforce_receipt_hashes_stale_base_and_draf
     assert stripped_test_res.status_code == 409
     assert branch_creates == []
 
-    # Matching base SHA + exact source bytes + passing receipt -> 200 PR opened
+    # Client-supplied golden wrapper/path cannot replace the verified assertions.
+    report_with_pass["golden_test_code"] = "def test_swapped():\n    assert True\n"
+    report_with_pass["golden_test_filename"] = ".github/workflows/swapped.yml"
     ok_res = await client.post(
         "/api/modernize/create-github-pr",
         json={
@@ -518,4 +530,88 @@ async def test_pr_export_and_creation_enforce_receipt_hashes_stale_base_and_draf
     assert ok_res.status_code == 200
     assert ok_res.json()["pr_number"] == 99
     assert len(branch_creates) == 1
+    golden_path = "/repos/acme/legacy-repo/contents/tests/test_tax_calc_parity.py"
+    assert report.characterization_tests.strip() in published_files[golden_path]
+    assert "test_swapped" not in published_files[golden_path]
+    assert not any("workflows" in path for path in published_files)
+    assert pull_bodies[-1]["draft"] is False
 
+
+@pytest.mark.parametrize("base_response", [
+    httpx.Response(404),
+    httpx.Response(200, json={"sha": "blob", "encoding": "none"}),
+    httpx.Response(200, json={"encoding": "base64", "content": "@@invalid@@"}),
+])
+async def test_unbound_receipt_rejects_unreadable_base_before_writes(base_response):
+    report = _sample_report()
+    receipt = SimpleNamespace(
+        file_path=report.file_path, repo_full_name=None, base_commit_sha=None,
+        source_sha256=pr_exporter._sha256_utf8("original"),
+        display_candidate_sha256=pr_exporter._sha256_utf8(report.modernized_code),
+        candidate_sha256=pr_exporter._sha256_utf8(report.modernized_code),
+        tests_sha256=None, outcome="pass", policy_passed=True,
+        cases_run=1, cases_passed=1, verification_scope="stdout_only",
+    )
+    writes = []
+
+    def handler(request):
+        if request.method != "GET":
+            writes.append(request.url.path)
+        if "/git/ref/" in request.url.path:
+            return httpx.Response(200, json={"object": {"sha": "immutable-base"}})
+        return base_response
+
+    with pytest.raises(pr_exporter.PrExporterError) as error:
+        await pr_exporter.create_github_pr(
+            repo_full_name="acme/repo", github_token="test-token", file_path=report.file_path,
+            modernized_code=report.modernized_code, pr_body="body", receipt=receipt,
+            include_golden_test=False, transport=httpx.MockTransport(handler),
+        )
+    assert error.value.status_code == 409
+    assert writes == []
+
+
+async def test_redacted_display_restores_and_binds_deployable_source_and_executed_tests():
+    from app.services.security_gate import redact_secrets
+
+    original = 'secret_key = "secret-original-value-123456"\nprint(secret_key)\n'
+    candidate = original + "# modernized\n"
+    tests = 'def test_secret():\n    assert "secret-original-value-123456"\n'
+    display, mapping, _ = redact_secrets(candidate)
+    display_tests = tests.replace(next(iter(mapping.values())), next(iter(mapping)))
+    report = _sample_report()
+    receipt = SimpleNamespace(
+        file_path="module.py", repo_full_name=None, base_commit_sha=None,
+        source_sha256=pr_exporter._sha256_utf8(original),
+        display_candidate_sha256=pr_exporter._sha256_utf8(display),
+        candidate_sha256=pr_exporter._sha256_utf8(candidate),
+        tests_sha256=pr_exporter._sha256_utf8(tests), runtime="python",
+        outcome="pass", policy_passed=True, cases_run=1, cases_passed=1,
+        verification_scope="independent_callable_cases",
+    )
+    writes = {}
+
+    def handler(request):
+        path = request.url.path
+        if request.method == "GET" and "/git/ref/" in path:
+            return httpx.Response(200, json={"object": {"sha": "base"}})
+        if request.method == "GET" and path.endswith("contents/module.py"):
+            return httpx.Response(200, json={"sha": "blob", "encoding": "base64", "content": base64.b64encode(original.encode()).decode()})
+        if request.method == "GET":
+            return httpx.Response(404)
+        if request.method == "PUT":
+            writes[path] = base64.b64decode(json.loads(request.content)["content"]).decode()
+        if path.endswith("/pulls"):
+            return httpx.Response(201, json={"html_url": "https://github.com/acme/repo/pull/1", "number": 1})
+        return httpx.Response(201, json={})
+
+    await pr_exporter.create_github_pr(
+        repo_full_name="acme/repo", github_token="test-token", file_path="module.py",
+        modernized_code=display, pr_body="body", receipt=receipt,
+        characterization_tests=display_tests, parity_result=report.parity,
+        golden_test_code="def test_swapped(): assert True", transport=httpx.MockTransport(handler),
+    )
+    assert writes["/repos/acme/repo/contents/module.py"] == candidate
+    golden = writes["/repos/acme/repo/contents/tests/test_module_parity.py"]
+    assert tests.strip() in golden
+    assert "__BASELINEX_SECRET_" not in golden

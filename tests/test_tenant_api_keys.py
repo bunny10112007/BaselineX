@@ -91,6 +91,10 @@ def test_tenant_blx_live_api_key_lifecycle_isolation_and_revocation(monkeypatch,
         == 200
     )
 
+    alice_user = alice.get("/api/auth/me").json()["user"]
+    bob_user = bob.get("/api/auth/me").json()["user"]
+    assert alice_user["org_id"] != bob_user["org_id"]
+
     # Validation rejects blank label
     assert alice.post("/api/auth/api-keys", json={"label": "   "}).status_code == 400
 
@@ -103,7 +107,7 @@ def test_tenant_blx_live_api_key_lifecycle_isolation_and_revocation(monkeypatch,
     assert raw_key.startswith(API_KEY_PREFIX)
     assert key_meta["key_prefix"].startswith(API_KEY_PREFIX)
     assert raw_key not in key_meta["key_prefix"]
-    assert key_meta["org_id"] == "alpha-org"
+    assert key_meta["org_id"] == alice_user["org_id"]
     assert key_meta["workspace_id"] == "core"
     assert key_meta["revoked"] is False
     assert "key_hash" not in json.dumps(created_body)
@@ -132,7 +136,7 @@ def test_tenant_blx_live_api_key_lifecycle_isolation_and_revocation(monkeypatch,
         "/api/modernize/run",
         headers={
             "X-API-Key": raw_key,
-            "X-BaseLineX-Org-Id": "beta-org",
+            "X-BaseLineX-Org-Id": bob_user["org_id"],
             "X-BaseLineX-Workspace-Id": "payments",
         },
         json={
@@ -142,20 +146,20 @@ def test_tenant_blx_live_api_key_lifecycle_isolation_and_revocation(monkeypatch,
         },
     )
     assert mod_res.status_code == 200, mod_res.text
-    assert mod_res.json()["org_id"] == "alpha-org"
+    assert mod_res.json()["org_id"] == alice_user["org_id"]
     assert mod_res.json()["workspace_id"] == "core"
     assert mod_res.json()["actor"] == f"api_key:{key_meta['id']}"
 
     usage_res = machine.get(
-        "/api/usage?org_id=beta-org&workspace_id=payments",
+        f"/api/usage?org_id={bob_user['org_id']}&workspace_id={bob_user['workspace_id']}",
         headers={
             "Authorization": f"Bearer {raw_key}",
-            "X-BaseLineX-Org-Id": "beta-org",
+            "X-BaseLineX-Org-Id": bob_user["org_id"],
             "X-BaseLineX-Workspace-Id": "payments",
         },
     )
     assert usage_res.status_code == 200
-    assert usage_res.json()["org_id"] == "alpha-org"
+    assert usage_res.json()["org_id"] == alice_user["org_id"]
     assert usage_res.json()["workspace_id"] == "core"
     assert usage_res.json()["verified_modules"] == 1
     assert raw_key not in usage_res.text
@@ -165,12 +169,12 @@ def test_tenant_blx_live_api_key_lifecycle_isolation_and_revocation(monkeypatch,
         "/api/usage",
         headers={
             "X-API-Key": "operator-ci-static-key",
-            "X-BaseLineX-Org-Id": "beta-org",
+            "X-BaseLineX-Org-Id": bob_user["org_id"],
             "X-BaseLineX-Workspace-Id": "payments",
         },
     )
     assert op_usage.status_code == 200
-    assert op_usage.json()["org_id"] == "beta-org"
+    assert op_usage.json()["org_id"] == bob_user["org_id"]
     assert op_usage.json()["workspace_id"] == "payments"
     assert op_usage.json()["verified_modules"] == 0
 

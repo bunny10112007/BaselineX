@@ -14,7 +14,9 @@ export interface ParityCheckResult {
   tests_passed: boolean;
   parity_verified: boolean;
   runner_backend: "local_sandbox" | "gcp_cloud_build" | "local_isolated_subprocess" | "remote_isolated_runner" | "onlinecompiler_public_python";
+  verification_scope?: "executable" | "sqlite_projection" | "structural_only";
   test_output?: string;
+  runner_revision?: string | null;
   baseline_duration_ms?: number;
   modernized_duration_ms?: number;
   baseline_peak_kb?: number;
@@ -326,6 +328,7 @@ export interface RoiEstimateResponse {
 export interface GitHubPrCheckFileInput {
   filename: string;
   source_code: string;
+  baseline_source?: string | null;
   target_runtime?: string | null;
 }
 

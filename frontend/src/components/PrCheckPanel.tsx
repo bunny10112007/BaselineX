@@ -21,6 +21,7 @@ import { apiFetch } from "../types/workspace";
 interface PrCheckPanelProps {
   activeFilePath?: string;
   activeSourceCode?: string;
+  activeBaselineSource?: string;
   activeTargetRuntime?: string;
 }
 
@@ -52,6 +53,7 @@ async function parsePrCheckError(res: Response, fallback: string): Promise<strin
 export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
   activeFilePath = "legacy_payroll_calc.py",
   activeSourceCode = "",
+  activeBaselineSource = "",
   activeTargetRuntime = "Python 3.12",
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -65,7 +67,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [summary, setSummary] = useState<GitHubPrCheckSummary | null>(null);
 
-  const canUseActiveBuffer = activeSourceCode.trim().length > 0;
+  const canUseActiveBuffer = activeSourceCode.trim().length > 0 && activeBaselineSource.trim().length > 0;
 
   const handleRunPrCheck = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,6 +98,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 {
                   filename: activeFilePath.trim() || "module.py",
                   source_code: activeSourceCode,
+                  baseline_source: activeBaselineSource,
                   target_runtime: activeTargetRuntime,
                 },
               ]
@@ -228,7 +231,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                   ? "text-zinc-200 cursor-pointer hover:border-white/[0.15]"
                   : "text-zinc-500 opacity-50"
               }`}
-              title="Evaluate current editor source locally without calling GitHub PR files API"
+              title="Compare the proposed modernization with its original source. This review does not publish a GitHub Check Run."
             >
               <input
                 type="checkbox"
@@ -237,7 +240,7 @@ export const PrCheckPanel: React.FC<PrCheckPanelProps> = ({
                 onChange={(e) => setUseActiveBuffer(e.target.checked)}
                 className="accent-indigo-500 rounded"
               />
-              <span>Use active editor file</span>
+              <span>Review proposed change</span>
             </label>
 
             <button

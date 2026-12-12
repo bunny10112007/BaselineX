@@ -25,6 +25,12 @@ from app.services.github_pr_checker import (
 )
 
 
+def _unchanged_file(**kwargs):
+    """Explicit identical base/head fixtures for parity-preserving PR cases."""
+    kwargs.setdefault("baseline_source", kwargs.get("source_code", ""))
+    return PrChangedFile(**kwargs)
+
+
 @pytest.fixture
 async def client():
     transport = httpx.ASGITransport(app=app)
@@ -53,7 +59,7 @@ def _sample_pr_payload(
             "number": pr_number,
             "html_url": f"https://github.com/{repo}/pull/{pr_number}",
             "head": {"sha": head_sha, "ref": "feat/modernize"},
-            "base": {"ref": "main"},
+            "base": {"ref": "main", "sha": "1111111111111111111111111111111111111111"},
         },
     }
     if installation_id is not None:
@@ -243,6 +249,7 @@ async def test_fetch_pr_changed_files_uses_mock_transport_and_redacts_token_on_e
 async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping(client, monkeypatch):
     secret = "whsec_end_to_end"
     monkeypatch.setenv("BASELINEX_GITHUB_WEBHOOK_SECRET", secret)
+    monkeypatch.setenv("BASELINEX_GITHUB_REPOSITORIES", json.dumps({"org_github/ws_pr_checks": ["org/payroll"]}))
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -250,7 +257,7 @@ async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping
     async def fake_fetcher(_event: ParsedPullRequestEvent) -> FetchedPrFilesBundle:
         return FetchedPrFilesBundle(
             files=[
-                PrChangedFile(
+                _unchanged_file(
                     filename="services/tax.py",
                     status="modified",
                     source_code=(
@@ -260,7 +267,7 @@ async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping
                         "    print(compute_tax(500))\n"
                     ),
                 ),
-                PrChangedFile(
+                _unchanged_file(
                     filename="queries/ledger.sql",
                     status="added",
                     source_code="SELECT IFNULL(42, 0) AS val;\n",
@@ -298,7 +305,7 @@ async def test_webhook_full_pr_evaluation_with_mocked_fetcher_and_tenant_scoping
     assert data["head_sha"] == "cafebabe1234"
     assert data["org_id"] == "org_github"
     assert data["workspace_id"] == "ws_pr_checks"
-    assert data["actor"] == "github-app"
+    assert data["actor"] == "github_webhook"
     assert data["checked_files"] == 2
     assert data["passed_count"] == 2
     assert data["failed_count"] == 0
@@ -326,7 +333,7 @@ async def test_pr_checker_reports_policy_violations_and_caps_file_count(monkeypa
     real_py_parity = modernizer._execute_python_parity_sync
     real_py_trace = modernizer.capture_python_execution_trace_sync
 
-    def _fast_cap_parity(legacy_code, modernized_code, test_code, file_path="module.py", repo_files=None):
+    def _fast_cap_parity(legacy_code, modernized_code, test_code, file_path="module.py", repo_files=None, baseline_repo_files=None):
         if file_path.startswith("mods/"):
             return modernizer.ParityCheckResult(
                 baseline_exit_code=0,
@@ -338,9 +345,9 @@ async def test_pr_checker_reports_policy_violations_and_caps_file_count(monkeypa
                 parity_verified=True,
                 runner_backend="local_sandbox",
             )
-        return real_py_parity(legacy_code, modernized_code, test_code, file_path, repo_files)
+        return real_py_parity(legacy_code, modernized_code, test_code, file_path, repo_files, baseline_repo_files)
 
-    def _fast_cap_trace(legacy_code, modernized_code, *, env, parity_verified=False, file_path="module.py", repo_files=None):
+    def _fast_cap_trace(legacy_code, modernized_code, *, env, parity_verified=False, file_path="module.py", repo_files=None, baseline_repo_files=None):
         if file_path.startswith("mods/"):
             return ExecutionTraceSummary()
         return real_py_trace(
@@ -359,7 +366,7 @@ async def test_pr_checker_reports_policy_violations_and_caps_file_count(monkeypa
 
     # Build 23 files to verify MAX_PR_CHANGED_FILES cap (20) + HIGH severity eval() policy failure
     many_files = [
-        PrChangedFile(
+        _unchanged_file(
             filename="unsafe_eval.py",
             source_code=(
                 "def run_expr(expr):\n"
@@ -369,7 +376,7 @@ async def test_pr_checker_reports_policy_violations_and_caps_file_count(monkeypa
             ),
         )
     ] + [
-        PrChangedFile(
+        _unchanged_file(
             filename=f"mods/m_{idx:02d}.py",
             source_code=f"def fn_{idx}():\n    return {idx}\n\nif __name__ == '__main__':\n    print(fn_{idx}())\n",
         )
@@ -420,6 +427,7 @@ async def test_manual_pr_check_enforces_api_key_auth_and_works_in_cloud_mode(cli
         "files": [
             {
                 "filename": "handler.py",
+                "baseline_source": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n",
                 "source_code": "def ping():\n    return 'ok'\n\nif __name__ == '__main__':\n    print(ping())\n",
             }
         ],
@@ -491,7 +499,7 @@ async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
     res_no_tok = await evaluate_pull_request_files(
         event_with_sha,
         prefetched_files=[
-            PrChangedFile(
+            _unchanged_file(
                 filename="ok.py",
                 source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
             )
@@ -513,7 +521,7 @@ async def test_check_run_skips_when_token_or_head_sha_missing(monkeypatch):
     res_no_sha = await evaluate_pull_request_files(
         event_no_sha,
         prefetched_files=[
-            PrChangedFile(
+            _unchanged_file(
                 filename="ok.py",
                 source_code="def f(x: int) -> int:\n    return x + 1\n\nif __name__ == '__main__':\n    print(f(1))\n",
             )
@@ -651,7 +659,7 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
             "require_zero_leaked_secrets: true\n"
         ),
         prefetched_files=[
-            PrChangedFile(
+            _unchanged_file(
                 filename="clean.py",
                 source_code="def greet() -> str:\n    return 'hi'\n\nif __name__ == '__main__':\n    print(greet())\n",
             )
@@ -690,6 +698,7 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
         blocked_summary,
         token="ghp_hook_token",
         allow_trusted_success=True,
+        base_commit_sha="cafe1234",
         trusted_receipts=[structural_receipt],
         check_run_publisher=fake_hook,
     )
@@ -722,6 +731,7 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
         blocked_summary,
         token="ghp_hook_token",
         allow_trusted_success=True,
+        base_commit_sha="cafe1234",
         trusted_receipts=[passing_receipt],
         check_run_publisher=fake_hook,
     )
@@ -737,6 +747,7 @@ async def test_check_run_publisher_hook_and_error_redacts_token():
         blocked_summary,
         token="ghp_secret_leak_check",
         allow_trusted_success=True,
+        base_commit_sha="cafe1234",
         trusted_receipts=[passing_receipt],
         transport=httpx.MockTransport(fail_transport),
     )
@@ -759,6 +770,7 @@ async def test_manual_pr_check_omitting_head_sha_skips_check_run_gracefully(clie
             "files": [
                 {
                     "filename": "app.py",
+                    "baseline_source": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n",
                     "source_code": "def ok(val: int) -> int:\n    return val + 2\n\nif __name__ == '__main__':\n    print(ok(3))\n",
                 }
             ],

@@ -14,6 +14,7 @@ from app.core.db import _get_audit_db_path, database_session
 from app.services.auth_service import (
     AuthUser,
     derive_signup_tenant_ids,
+    user_identity_is_safe,
     is_email_authorized,
     is_github_login_authorized,
     is_signup_allowed,
@@ -471,37 +472,22 @@ def link_or_provision_oauth_user(profile: OAuthProfile) -> AuthUser:
             (profile.provider, profile.provider_subject),
         ).fetchone()
         if linked_row is not None:
-            if not is_email_authorized(str(linked_row["email"])):
-                raise OAuthCallbackError("not_authorized", "Account is not authorized for this workspace.")
-            return _row_to_user(linked_row)
+            user = _row_to_user(linked_row)
+            if not user_identity_is_safe(user, identity_verified=True):
+                raise OAuthCallbackError("tenant_repair_required", "Contact the operator to repair a shared legacy workspace.")
+            return user
 
-        # 2. Existing user account matching verified email -> link identity automatically
+        # An email match alone cannot safely link to a password account: its
+        # registrant may never have owned that email. Linking needs a separate,
+        # authenticated ownership flow.
         existing_row = conn.execute(
-            f"""
-            SELECT {_USER_PUBLIC_COLUMNS}
-            FROM users AS u
-            WHERE u.email = ?
-            LIMIT 1
-            """,
-            (profile.email,),
+            "SELECT id FROM users WHERE email = ?", (profile.email,)
         ).fetchone()
         if existing_row is not None:
-            with conn:
-                conn.execute(
-                    """
-                    INSERT INTO user_oauth_identities (
-                        provider, provider_subject, user_id, email, created_at
-                    ) VALUES (?, ?, ?, ?, ?) ON CONFLICT (provider, provider_subject) DO NOTHING
-                    """,
-                    (
-                        profile.provider,
-                        profile.provider_subject,
-                        str(existing_row["id"]),
-                        profile.email,
-                        now_iso,
-                    ),
-                )
-            return _row_to_user(existing_row)
+            raise OAuthCallbackError(
+                "account_link_required",
+                "An account already uses this email. Contact the operator for verified account linking.",
+            )
 
         # 3. Provision new tenant user if signup is enabled
         if not is_signup_allowed():

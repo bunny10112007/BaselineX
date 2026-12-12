@@ -1,8 +1,11 @@
 import ast
+import os
 import json
 import random
 import subprocess
 import sys
+import shutil
+import tempfile
 from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -60,97 +63,51 @@ class FuzzSummary(BaseModel):
     fuzz_mismatches: list[FuzzMismatch] = Field(default_factory=list)
 
 
-_FUZZ_RUNNER_SCRIPT = """import contextlib
+_FUZZ_RUNNER_SCRIPT = r"""import asyncio
+import contextlib
 import copy
 import importlib.util
+import inspect
 import json
 import math
 import os
 import sys
 from pathlib import Path
 
-legacy_path = Path(sys.argv[1])
-modern_path = Path(sys.argv[2])
-vectors_path = Path(sys.argv[3])
-out_path = Path(sys.argv[4])
+source_path, vectors_path, output_path = map(Path, sys.argv[1:4])
 
-def _load(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, str(path))
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load {path}")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    with open(os.devnull, "w", encoding="utf-8") as sink:
-        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-            spec.loader.exec_module(mod)
-    return mod
+def encode(value):
+    if value is None: return ["none"]
+    if type(value) is bool: return ["bool", value]
+    if type(value) is int: return ["number", value]
+    if type(value) is float: return ["number", value] if math.isfinite(value) else ["float", repr(value)]
+    if type(value) is str: return ["str", value]
+    if type(value) in (list, tuple): return [type(value).__name__, [encode(x) for x in value]]
+    if type(value) is dict:
+        pairs = [[encode(k), encode(v)] for k, v in value.items()]
+        return ["dict", sorted(pairs, key=lambda pair: json.dumps(pair[0], sort_keys=True))]
+    raise TypeError("Unsupported observation type")
 
-def _invoke(fn, args):
-    try:
-        with open(os.devnull, "w", encoding="utf-8") as sink:
-            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-                val = fn(*copy.deepcopy(args))
-        return ("VAL", val, repr(val)[:200])
-    except Exception as exc:
-        return ("EXC", type(exc).__name__, type(exc).__name__)
-
-def _values_equal(a, b):
-    if type(a) is bool or type(b) is bool:
-        return type(a) is type(b) and a == b
-    if isinstance(a, dict) and isinstance(b, dict):
-        return len(a) == len(b) and all(k in b and _values_equal(a[k], b[k]) for k in a)
-    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
-        return type(a) is type(b) and len(a) == len(b) and all(_values_equal(x, y) for x, y in zip(a, b))
-    if isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b):
-        return True
-    try:
-        return bool(a == b)
-    except Exception:
-        return repr(a) == repr(b)
-
-vectors_by_fn = json.loads(vectors_path.read_text(encoding="utf-8"))
-cases_run = 0
-cases_passed = 0
-mismatches = []
-
-legacy_mod = _load("legacy_mod", legacy_path)
-modern_mod = _load("modern_mod", modern_path)
-
-for fn_name, arg_cases in vectors_by_fn.items():
-    legacy_fn = getattr(legacy_mod, fn_name, None)
-    modern_fn = getattr(modern_mod, fn_name, None)
-    if not callable(legacy_fn) or not callable(modern_fn):
-        continue
-
-    for args in arg_cases:
-        cases_run += 1
-        l_kind, l_val, l_repr = _invoke(legacy_fn, args)
-        m_kind, m_val, m_repr = _invoke(modern_fn, args)
-        matched = (l_kind == m_kind) and (
-            l_val == m_val if l_kind == "EXC" else _values_equal(l_val, m_val)
-        )
-        if matched:
-            cases_passed += 1
-        elif len(mismatches) < 5:
-            mismatches.append(
-                {
-                    "function_name": fn_name,
-                    "inputs_repr": "(" + ", ".join(repr(a) for a in args) + ")",
-                    "legacy_output": f"{l_kind}: {l_repr}" if l_kind == "EXC" else l_repr,
-                    "modernized_output": f"{m_kind}: {m_repr}" if m_kind == "EXC" else m_repr,
-                }
-            )
-
-out_path.write_text(
-    json.dumps(
-        {
-            "fuzz_cases_run": cases_run,
-            "fuzz_cases_passed": cases_passed,
-            "fuzz_mismatches": mismatches,
-        }
-    ),
-    encoding="utf-8",
-)
+spec = importlib.util.spec_from_file_location("observed_mod", source_path)
+module = importlib.util.module_from_spec(spec)
+sys.modules["observed_mod"] = module
+results = []
+with open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+    spec.loader.exec_module(module)
+    for name, cases in json.loads(vectors_path.read_text()).items():
+        fn = getattr(module, name, None)
+        for args in cases:
+            if not callable(fn):
+                results.append({"kind": "missing", "value": None})
+                continue
+            try:
+                value = fn(*copy.deepcopy(args))
+                if inspect.isawaitable(value): value = asyncio.run(value)
+            except Exception as exc:
+                results.append({"kind": "exception", "value": type(exc).__module__ + "." + type(exc).__qualname__})
+            else:
+                results.append({"kind": "value", "value": encode(value)})
+output_path.write_text(json.dumps(results), encoding="utf-8")
 """
 
 
@@ -280,7 +237,7 @@ def build_fuzz_vectors(
     vectors_by_fn: dict[str, list[list[object]]] = {}
 
     for node in tree.body:
-        if not isinstance(node, ast.FunctionDef) or node.name.startswith("_"):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name.startswith("_"):
             continue
         if node.args.vararg is not None or node.args.kwarg is not None:
             continue
@@ -335,6 +292,7 @@ def run_python_boundary_fuzz_sync(
     seed: int = 42,
     cases_per_function: int = DEFAULT_CASES_PER_FUNCTION,
     timeout: float = FUZZ_TIMEOUT_SECONDS,
+    baseline_repo_files: dict[str, str] | None = None,
 ) -> FuzzSummary:
     """Execute deterministic boundary vectors across legacy_mod and modern_mod inside an isolated sandbox."""
     vectors = build_fuzz_vectors(
@@ -351,45 +309,62 @@ def run_python_boundary_fuzz_sync(
     }
     safe_env = build_safe_sandbox_env(base_env=env, extra=safe_extra)
 
-    runner_file = sandbox_root / "_bx_fuzz_runner.py"
-    vectors_file = sandbox_root / "_bx_fuzz_vectors.json"
-    out_file = sandbox_root / "_bx_fuzz_out.json"
-
-    runner_file.write_text(_FUZZ_RUNNER_SCRIPT, encoding="utf-8")
-    vectors_file.write_text(json.dumps(vectors), encoding="utf-8")
-
     local_secret_map: dict[str, str] = {}
     try:
         _, local_secret_map, _ = redact_secrets(legacy_code, legacy_file.name)
-        proc = subprocess.run(
-            [
-                sys.executable,
-                str(runner_file),
-                str(legacy_file),
-                str(modern_file),
-                str(vectors_file),
-                str(out_file),
-            ],
-            cwd=str(legacy_file.parent),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=safe_env,
-            timeout=safe_timeout,
-            shell=False,
-        )
-        if (
-            proc.returncode != 0
-            or not out_file.is_file()
-            or out_file.stat().st_size > MAX_FUZZ_OUT_BYTES
-        ):
-            return FuzzSummary(worker_failed=True, fuzz_cases_run=0, fuzz_cases_passed=0, fuzz_mismatches=[])
-        raw = json.loads(out_file.read_text(encoding="utf-8"))
-        summary = FuzzSummary.model_validate(raw)
-        if summary.fuzz_cases_run != sum(len(cases) for cases in vectors.values()):
-            summary = summary.model_copy(update={"worker_failed": True})
+        expected = sum(len(cases) for cases in vectors.values())
+        observations = []
+        # Each version sees a fresh snapshot and a separate interpreter. The
+        # supervisor reads the baseline result before starting candidate code.
+        for source_file, peer in ((legacy_file, modern_file), (modern_file, legacy_file)):
+            with tempfile.TemporaryDirectory(prefix="baselinex_observation_") as temporary:
+                root = Path(temporary) / "repo"
+                if source_file == legacy_file and baseline_repo_files is not None:
+                    root.mkdir()
+                else:
+                    shutil.copytree(sandbox_root, root, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "_baseline_snapshot"))
+                (root / peer.relative_to(sandbox_root)).unlink(missing_ok=True)
+                if source_file == legacy_file and baseline_repo_files is not None:
+                    for relative, content in baseline_repo_files.items():
+                        dest = (root / relative).resolve()
+                        if not dest.is_relative_to(root.resolve()):
+                            raise ValueError("Baseline path escapes snapshot")
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        dest.write_text(content, encoding="utf-8")
+                target = root / source_file.relative_to(sandbox_root)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(source_file.read_text(encoding="utf-8"), encoding="utf-8")
+                runner_file = root / "_bx_observe.py"
+                vectors_file = root / "_bx_vectors.json"
+                out_file = root / "_bx_observations.json"
+                runner_file.write_text(_FUZZ_RUNNER_SCRIPT, encoding="utf-8")
+                vectors_file.write_text(json.dumps(vectors), encoding="utf-8")
+                run_env = {**safe_env, "PYTHONPATH": os.pathsep.join((str(root), str(target.parent), safe_env.get("PYTHONPATH", "").replace(str(sandbox_root), str(root))))}
+                proc = subprocess.run([sys.executable, str(runner_file), str(target), str(vectors_file), str(out_file)],
+                    cwd=str(target.parent), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    env=run_env, timeout=safe_timeout, shell=False)
+                if proc.returncode != 0 or not out_file.is_file() or out_file.stat().st_size > MAX_FUZZ_OUT_BYTES:
+                    raise ValueError("Observation worker failed")
+                data = json.loads(out_file.read_text(encoding="utf-8"))
+                if not isinstance(data, list) or len(data) != expected:
+                    raise ValueError("Incomplete observation evidence")
+                for item in data:
+                    if not isinstance(item, dict) or set(item) != {"kind", "value"} or item["kind"] not in {"value", "exception", "missing"}:
+                        raise ValueError("Invalid observation evidence")
+                observations.append(data)
+        passed = 0
+        mismatches = []
+        index = 0
+        for name, cases in vectors.items():
+            for args in cases:
+                baseline, candidate = observations[0][index], observations[1][index]
+                index += 1
+                if baseline == candidate and baseline["kind"] != "missing":
+                    passed += 1
+                elif len(mismatches) < MAX_FUZZ_MISMATCHES:
+                    mismatches.append(FuzzMismatch(function_name=name, inputs_repr=repr(args),
+                        legacy_output=json.dumps(baseline, ensure_ascii=False), modernized_output=json.dumps(candidate, ensure_ascii=False)))
+        summary = FuzzSummary(worker_failed=any(item["kind"] == "missing" for side in observations for item in side), fuzz_cases_run=expected, fuzz_cases_passed=passed, fuzz_mismatches=mismatches)
         if not summary.fuzz_mismatches:
             return summary
         clean_mismatches = [

@@ -222,6 +222,10 @@ def _initialize_schema(conn, postgres):
         conn.execute(
             "ALTER TABLE user_sessions ADD COLUMN login_verified INTEGER NOT NULL DEFAULT 1"
         )
+    if "identity_verified" not in session_cols:
+        conn.execute(
+            "ALTER TABLE user_sessions ADD COLUMN identity_verified INTEGER NOT NULL DEFAULT 0"
+        )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, revoked, expires_at DESC)"
     )
@@ -257,6 +261,23 @@ def _initialize_schema(conn, postgres):
     )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_api_keys_tenant ON api_keys (org_id, workspace_id, created_at DESC)"
+    )
+
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS module_reservations (
+            id TEXT PRIMARY KEY,
+            org_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            period TEXT NOT NULL,
+            expires DOUBLE PRECISION NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_module_reservations_tenant "
+        "ON module_reservations (org_id, workspace_id, period, expires)"
     )
 
 

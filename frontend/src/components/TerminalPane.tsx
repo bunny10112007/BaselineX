@@ -4,6 +4,7 @@ import type { TerminalEntry } from "../types/workspace";
 
 interface TerminalPaneProps {
   width: number;
+  cloudMode?: boolean;
   cwd: string;
   entries: TerminalEntry[];
   draftCommand: string;
@@ -15,6 +16,7 @@ interface TerminalPaneProps {
 
 export const TerminalPane: React.FC<TerminalPaneProps> = ({
   width,
+  cloudMode = false,
   cwd,
   entries,
   draftCommand,
@@ -88,7 +90,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
       <div ref={scrollRef} className="flex-1 p-3.5 overflow-y-auto space-y-3 text-zinc-300">
         <div className="text-[var(--bx-muted)] leading-relaxed">
-          Filtered verification shell. Destructive commands are blocked before execution.
+          {cloudMode ? "The hosted app has no interactive shell. Use Run parity check with a configured execution runner, or run exported tests on your computer." : "Filtered verification shell. Destructive commands are blocked before execution."}
         </div>
 
         {entries.map((item) => (
@@ -127,9 +129,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             value={draftCommand}
             onChange={(e) => onDraftChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            disabled={isRunning}
+            disabled={isRunning || cloudMode}
             aria-label="Terminal command input"
-            placeholder={isRunning ? "Running command..." : "Run pytest or inspect files"}
+            placeholder={cloudMode ? "Available in local development" : isRunning ? "Running command..." : "Run pytest or inspect files"}
             className="flex-1 min-w-0 bg-transparent text-[var(--bx-ink)] placeholder:text-zinc-600 focus:outline-none"
             autoComplete="off"
             spellCheck={false}

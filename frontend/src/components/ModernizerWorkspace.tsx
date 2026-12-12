@@ -545,6 +545,10 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
 
   const handleStartBatch = async () => {
     if (!repoScan || repoScan.files.length === 0 || isBatchRunning) return;
+    if (cloudMode && readiness && !readiness.runner_ready) {
+      setErrorMsg("Repository execution needs a dedicated runner. Ask the workspace administrator to configure its HTTPS URL and service token.");
+      return;
+    }
     batchAbortRef.current?.abort();
     const controller = new AbortController();
     batchAbortRef.current = controller;
@@ -833,6 +837,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
   };
 
   const canInspect = legacyCode.trim().length > 0;
+  const executionUnavailable = cloudMode && !!readiness && (targetRuntime === "Python 3.14" ? !readiness.public_compiler_configured : !readiness.runner_ready);
   const selfHealed =
     report !== null &&
     report.attempts.length === 2 &&
@@ -920,7 +925,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
 
           <button
             type="button"
-            disabled={isRunning || !canInspect}
+            disabled={isRunning || !canInspect || executionUnavailable}
             onClick={() => void runModernize()}
             className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-xs font-medium text-white transition-colors"
           >
@@ -960,6 +965,11 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
                 ? "Execution runner setup required"
                 : `Key mode: ${readiness.key_mode_label}`}
             </div>
+            {!readiness.runner_ready && (
+              <p className="text-[11px] opacity-90">
+                The AI key generates code. Running code requires a separate execution service configured by the workspace administrator.
+              </p>
+            )}
             {readiness.warnings.map((warn, idx) => (
               <div key={idx} className="text-[11px] opacity-90">
                 {warn}
@@ -1577,14 +1587,14 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
                     )}
                     <span>{copied ? "Copied" : "Copy"}</span>
                   </button>
-                  <button
+                  {!cloudMode && <button
                     type="button"
                     onClick={() => onRunInTerminal("uv run pytest -v")}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bx-panel)] hover:bg-white/5 border border-[var(--bx-border)] text-xs text-[var(--bx-ink)] transition-colors"
                   >
                     <Play className="w-3 h-3 text-[var(--bx-signal)]" />
                     <span>Run pytest</span>
-                  </button>
+                  </button>}
                 </div>
               </div>
 
@@ -1861,7 +1871,8 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
       <div className="pt-2 border-t border-white/[0.08] shrink-0">
         <PrCheckPanel
           activeFilePath={filePath}
-          activeSourceCode={legacyCode}
+          activeSourceCode={report?.modernized_code ?? ""}
+          activeBaselineSource={legacyCode}
           activeTargetRuntime={targetRuntime}
         />
       </div>

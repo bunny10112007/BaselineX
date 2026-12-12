@@ -231,7 +231,7 @@ def _docker_command(name: str, image: str, tenant_key: str = "org_default:ws_def
     ]
 
 
-def _execute(job: RunnerRequest, image: str, tenant_key: str = "org_default:ws_default") -> bytes:
+def _execute_container(job: RunnerRequest, image: str, tenant_key: str = "org_default:ws_default") -> bytes:
     if not _slots.acquire(blocking=False):
         raise HTTPException(429, "Runner capacity exhausted.")
     name = "baselinex-job-" + uuid.uuid4().hex
@@ -290,6 +290,35 @@ def _execute(job: RunnerRequest, image: str, tenant_key: str = "org_default:ws_d
         _slots.release()
 
 
+def _execute(job: RunnerRequest, image: str, tenant_key: str = "org_default:ws_default") -> bytes:
+    """Compare independent container observations outside submitted-code jobs."""
+    if job.operation != "parity" or job.runtime not in {"python", "node"}:
+        return _execute_container(job, image, tenant_key)
+    from app.services.modernizer import ParityCheckResult
+    def observed(source, context):
+        siblings = dict(context or {})
+        siblings[job.file_path] = source
+        isolated = job.model_copy(update={"operation": "observe", "legacy_code": source, "modernized_code": source,
+                                          "repo_files": siblings})
+        return ParityCheckResult.model_validate_json(_execute_container(isolated, image, tenant_key))
+    baseline = observed(job.legacy_code, job.baseline_repo_files if job.baseline_repo_files is not None else job.repo_files)
+    candidate = observed(job.modernized_code, job.repo_files)
+    suite = ParityCheckResult.model_validate_json(_execute_container(job, image, tenant_key))
+    match = baseline.baseline_stdout == candidate.modernized_stdout
+    complete = not any("...[truncated" in out for out in (baseline.baseline_stdout, candidate.modernized_stdout))
+    verified = complete and match and baseline.baseline_exit_code == 0 and candidate.modernized_exit_code == 0 and baseline.stdout_exact_match and candidate.stdout_exact_match and suite.parity_verified
+    result = suite.model_copy(update={
+        "baseline_exit_code": baseline.baseline_exit_code,
+        "modernized_exit_code": candidate.modernized_exit_code,
+        "baseline_stdout": baseline.baseline_stdout,
+        "modernized_stdout": candidate.modernized_stdout,
+        "stdout_exact_match": match,
+        "parity_verified": verified,
+        "test_output": suite.test_output if verified else "Independent execution evidence failed. " + suite.test_output,
+    })
+    return result.model_dump_json().encode()
+
+
 @app.post("/v1/execute")
 async def execute(
     request: Request,
@@ -328,8 +357,17 @@ async def execute(
 
     tenant_key = _sanitize_label_value(f"{job.org_id}:{job.workspace_id}")
     sem = await limiter.acquire(tenant_key)
-    try:
-        output = await asyncio.to_thread(_execute, job, image, tenant_key)
-    finally:
+    # Disconnecting a caller does not stop its container. Keep its slot reserved
+    # until the worker actually finishes so cancellation cannot bypass limits.
+    worker = asyncio.create_task(asyncio.to_thread(_execute, job, image, tenant_key))
+    def release_slot(completed: asyncio.Task) -> None:
         sem.release()
-    return signed_json_response(output)
+        if not completed.cancelled():
+            completed.exception()  # Retrieve errors after a disconnected caller.
+    worker.add_done_callback(release_slot)
+    output = await asyncio.shield(worker)
+    # Identify the executing gateway revision, not the public API deployment.
+    payload = json.loads(output)
+    if job.operation in {"parity", "observe"}:
+        payload["runner_revision"] = os.getenv("BASELINEX_RUNNER_REVISION", "").strip() or None
+    return signed_json_response(json.dumps(payload).encode("utf-8"))

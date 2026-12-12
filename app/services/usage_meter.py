@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.db import _get_audit_db_path, database_session, storage_exists
+from app.core.db import _get_audit_db_path, database_session, postgres_url, storage_exists
 from app.core.tenant import (
     DEFAULT_ORG_ID,
     DEFAULT_WORKSPACE_ID,
@@ -267,3 +267,106 @@ def enforce_monthly_module_quota(
             period=summary.period,
         )
     return summary
+
+
+# Reservations and successful-module settlement share a database transaction.
+# PostgreSQL locks each tenant/period; SQLite locks its single writer database.
+def _lock_module_usage(conn, tenant, period):
+    if postgres_url():
+        import hashlib
+        import json
+        key = json.dumps([tenant.org_id, tenant.workspace_id, period], separators=(",", ":"))
+        lock_id = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big", signed=True)
+        conn.execute("SELECT pg_advisory_xact_lock(?)", (lock_id,))
+    else:
+        conn.execute("BEGIN IMMEDIATE")
+
+
+def _reserve_module(tenant, reservation):
+    import time
+    period = current_billing_period()
+    with database_session(_get_audit_db_path()) as conn:
+        _lock_module_usage(conn, tenant, period)
+        conn.execute("DELETE FROM module_reservations WHERE expires < ?", (time.time(),))
+        scope = (tenant.org_id, tenant.workspace_id, period)
+        used = conn.execute(
+            "SELECT COALESCE(SUM(verified_modules),0) AS used FROM tenant_usage_monthly "
+            "WHERE org_id=? AND workspace_id=? AND period=?", scope,
+        ).fetchone()["used"]
+        active = conn.execute(
+            "SELECT COUNT(*) AS active FROM module_reservations "
+            "WHERE org_id=? AND workspace_id=? AND period=?", scope,
+        ).fetchone()["active"]
+        quota = get_monthly_module_quota()
+        if quota is not None and used + active >= quota:
+            raise QuotaExceededError(org_id=tenant.org_id, workspace_id=tenant.workspace_id,
+                                     used=used + active, quota=quota, period=period)
+        conn.execute("INSERT INTO module_reservations (id,org_id,workspace_id,period,expires) VALUES (?,?,?,?,?)",
+                     (reservation, *scope, time.time()+3600))
+    return period
+
+
+def _settle_module(tenant, reservation, period, verified):
+    with database_session(_get_audit_db_path()) as conn:
+        _lock_module_usage(conn, tenant, period)
+        # Settlement is idempotent: replaying it cannot charge twice or charge a
+        # reservation belonging to another tenant.
+        existing = conn.execute(
+            "SELECT id FROM module_reservations WHERE id=? AND org_id=? AND workspace_id=? AND period=?",
+            (reservation, tenant.org_id, tenant.workspace_id, period),
+        ).fetchone()
+        if existing is None:
+            return
+        if verified:
+            conn.execute(
+                "INSERT INTO tenant_usage_monthly (org_id,workspace_id,period,verified_modules,parity_runs,pr_checks,updated_at) "
+                "VALUES (?,?,?,1,0,0,?) ON CONFLICT(org_id,workspace_id,period) DO UPDATE SET "
+                "verified_modules=tenant_usage_monthly.verified_modules+1, updated_at=excluded.updated_at",
+                (tenant.org_id,tenant.workspace_id,period,datetime.now(timezone.utc).isoformat()),
+            )
+        conn.execute("DELETE FROM module_reservations WHERE id=? AND org_id=? AND workspace_id=? AND period=?",
+                     (reservation, tenant.org_id, tenant.workspace_id, period))
+
+
+_pending_reservation_cleanup = set()
+
+
+def metered_module(fn):
+    import functools
+    import inspect
+    import uuid
+    import asyncio
+    @functools.wraps(fn)
+    async def wrapped(*args, **kwargs):
+        bound = inspect.signature(fn).bind(*args, **kwargs)
+        tenant = bound.arguments.get("tenant") or TenantContext()
+        reservation = uuid.uuid4().hex
+        reservation_task = asyncio.create_task(asyncio.to_thread(_reserve_module, tenant, reservation))
+        try:
+            period = await asyncio.shield(reservation_task)
+        except asyncio.CancelledError:
+            async def release_late_reservation():
+                try:
+                    reserved_period = await reservation_task
+                except Exception:
+                    return
+                await asyncio.to_thread(_settle_module, tenant, reservation, reserved_period, False)
+            cleanup = asyncio.create_task(release_late_reservation())
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                # The event loop retains the cleanup task through completion.
+                _pending_reservation_cleanup.add(cleanup)
+                cleanup.add_done_callback(_pending_reservation_cleanup.discard)
+            raise
+        verified = False
+        try:
+            report = await fn(*args, **kwargs)
+            verified = report.status == "VERIFIED_PARITY" and report.parity.parity_verified and (report.policy_evaluation is None or report.policy_evaluation.passed)
+            return report
+        finally:
+            settlement = asyncio.create_task(asyncio.to_thread(_settle_module, tenant, reservation, period, verified))
+            _pending_reservation_cleanup.add(settlement)
+            settlement.add_done_callback(_pending_reservation_cleanup.discard)
+            await asyncio.shield(settlement)
+    return wrapped

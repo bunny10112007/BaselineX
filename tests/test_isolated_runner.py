@@ -164,7 +164,7 @@ def test_run_remote_signs_request_and_verifies_gateway_response(monkeypatch):
         workspace_id="ws_prod",
     )
     res = runner_client.run_remote(req)
-    assert res == sample_result
+    assert res == {**sample_result, "runner_revision": None}
     assert len(captured_requests) == 1
     assert "x-baselinex-timestamp" in captured_requests[0].headers
     assert "x-baselinex-signature" in captured_requests[0].headers

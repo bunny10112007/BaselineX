@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.auth import require_api_key
-from app.core.github_access import require_github_session_user, verify_github_repo_access
+from app.core.github_access import require_github_session_user, verify_github_repo_access, webhook_repository_tenant
 from app.core.tenant import TenantContext, get_tenant_context, resolve_tenant_context
 from app.services import github_pr_checker
 from app.services.github_connection import (
@@ -46,6 +46,7 @@ class ManualPrFileInput(BaseModel):
 
     filename: str = Field(min_length=1, max_length=400)
     source_code: str = Field(max_length=MAX_PR_FILE_CHARS)
+    baseline_source: str | None = Field(default=None, max_length=MAX_PR_FILE_CHARS)
     target_runtime: str | None = Field(default=None, max_length=64)
 
 
@@ -139,7 +140,6 @@ async def handle_github_webhook(
     except GitHubPrCheckError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
-    tenant = _resolve_webhook_tenant(request, org_id, workspace_id)
     event_name = (request.headers.get("X-GitHub-Event") or "").strip().lower()
     if event_name != "pull_request":
         return GitHubWebhookIgnoredResponse(
@@ -166,6 +166,10 @@ async def handle_github_webhook(
 
     try:
         parsed_event = github_pr_checker.parse_pull_request_webhook(payload)
+        tenant = webhook_repository_tenant(parsed_event.repo_full_name)
+        if ((org_id is not None and org_id != tenant.org_id)
+                or (workspace_id is not None and workspace_id != tenant.workspace_id)):
+            raise HTTPException(403, "Webhook workspace does not match repository authorization.")
         return await github_pr_checker.evaluate_pull_request_files(
             parsed_event,
             tenant=tenant,
@@ -310,6 +314,7 @@ async def trigger_manual_pr_check(
             PrChangedFile(
                 filename=item.filename,
                 source_code=item.source_code,
+                baseline_source=item.baseline_source,
                 target_runtime=item.target_runtime,
             )
             for item in req.files

@@ -97,6 +97,8 @@ def test_get_monthly_module_quota_handles_unlimited_and_positive(monkeypatch):
 
 
 async def test_usage_metering_increments_and_isolates_across_tenants(client, monkeypatch):
+    monkeypatch.setenv("BASELINEX_API_KEYS", "test-operator")
+    client.headers["X-API-Key"] = "test-operator"
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
     monkeypatch.delenv("BASELINEX_MONTHLY_MODULE_QUOTA", raising=False)
     monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
@@ -124,8 +126,8 @@ async def test_usage_metering_increments_and_isolates_across_tenants(client, mon
             "repo_full_name": "acme/alpha",
             "pr_number": 12,
             "files": [
-                {"filename": "mod_1.py", "source_code": _py_snippet("m1")},
-                {"filename": "mod_2.py", "source_code": _py_snippet("m2")},
+                {"filename": "mod_1.py", "source_code": _py_snippet("m1"), "baseline_source": _py_snippet("m1")},
+                {"filename": "mod_2.py", "source_code": _py_snippet("m2"), "baseline_source": _py_snippet("m2")},
             ],
         },
     )
@@ -223,6 +225,8 @@ async def test_usage_metering_increments_and_isolates_across_tenants(client, mon
 
 
 async def test_quota_enforcement_returns_429_and_isolates_per_workspace(client, monkeypatch):
+    monkeypatch.setenv("BASELINEX_API_KEYS", "test-operator")
+    client.headers["X-API-Key"] = "test-operator"
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
     monkeypatch.setenv("BASELINEX_MONTHLY_MODULE_QUOTA", "2")
     monkeypatch.setenv("BASELINEX_GITHUB_WEBHOOK_SECRET", "whsec_quota_test")
@@ -293,12 +297,13 @@ async def test_quota_enforcement_returns_429_and_isolates_per_workspace(client, 
         json={
             "repo_full_name": "acme/quota",
             "pr_number": 7,
-            "files": [{"filename": "m3.py", "source_code": _py_snippet("q3")}],
+            "files": [{"filename": "m3.py", "source_code": _py_snippet("q3"), "baseline_source": _py_snippet("q3")}],
         },
     )
     assert blocked_pr.status_code == 429
     assert blocked_pr.json() == expected_429
 
+    monkeypatch.setenv("BASELINEX_GITHUB_REPOSITORIES", json.dumps({"org_quota/ws_a": ["acme/quota"]}))
     # /api/github/webhook -> structured HTTP 429
     wh_payload = json.dumps(
         {
@@ -384,7 +389,11 @@ async def test_only_verified_reports_consume_quota(monkeypatch, status, verified
 
     report = MagicMock(status=status)
     report.parity.parity_verified = verified
-    monkeypatch.setattr(modernize, "modernize_and_verify_module", AsyncMock(return_value=report))
+    from app.services.usage_meter import metered_module
+    report.policy_evaluation = None
+    async def fake_verify(*args, **kwargs):
+        return report
+    monkeypatch.setattr(modernize, "modernize_and_verify_module", metered_module(fake_verify))
     monkeypatch.setattr(modernize, "sync_modernization_audit_to_gcp", lambda *args: {})
     await modernize._execute_and_record_run("worker.py", "pass", "Python 3.12")
     from app.services.usage_meter import fetch_usage_summary

@@ -62,13 +62,14 @@ def _build_python_shadow_wrapper(
 ) -> str:
     banner_path = _sanitize_banner_text(file_path)
     bindings = "\n".join(
-        f"        {fn!r}: shadow_proxy(getattr(legacy_mod, {fn!r}), getattr(modern_mod, {fn!r}), function_name={fn!r}, file_path={file_path!r}, audit_url=audit_url),"
+        f"        {fn!r}: shadow_proxy(getattr(legacy_mod, {fn!r}), getattr(modern_mod, {fn!r}), function_name={fn!r}, file_path={file_path!r}, audit_url=audit_url, shadow_submit=shadow_submit),"
         for fn in fn_names
     )
     return f'''"""Auto-generated BaseLineX Strangler-Fig shadow-traffic proxy for {banner_path}."""
 from __future__ import annotations
 
 import copy
+import os
 import functools
 import json
 import re
@@ -77,10 +78,11 @@ import urllib.request
 from typing import Any, Callable, TypeVar
 
 T = TypeVar("T")
+_shadow_slots = threading.BoundedSemaphore(4)
 
 DEFAULT_AUDIT_URL = "http://127.0.0.1:8000/api/audit/shadow-mismatch"
 _SECRET_TELEMETRY_RE = re.compile(
-    r"\\b(?:AKIA[0-9A-Z]{{16}}|AIza[0-9A-Za-z\\-_]{{20,}}|AQ\\.[A-Za-z0-9\\-_]{{20,}}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{{20,}}|sk[-_][A-Za-z0-9\\-_]{{16,}})\\b"
+    r"\\b(?:AKIA[0-9A-Z]{{16}}|AIza[0-9A-Za-z\\-_]{{20,}}|AQ\\.[A-Za-z0-9\\-_]{{20,}}|(?:github_pat|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{{20,}}|sk[-_][A-Za-z0-9\\-_]{{16,}})\\b"
 )
 
 
@@ -96,7 +98,7 @@ def _post_shadow_mismatch_async(audit_url: str, payload: dict[str, Any]) -> None
         req = urllib.request.Request(
             audit_url,
             data=body,
-            headers={{"Content-Type": "application/json"}},
+            headers={{"Content-Type": "application/json", **({{"X-API-Key": os.environ["BASELINEX_SHADOW_API_KEY"]}} if os.environ.get("BASELINEX_SHADOW_API_KEY") else {{}})}},
             method="POST",
         )
         try:
@@ -115,17 +117,24 @@ def shadow_proxy(
     function_name: str,
     file_path: str = {file_path!r},
     audit_url: str = DEFAULT_AUDIT_URL,
+    shadow_submit: Callable[..., Any] | None = None,
 ) -> Callable[..., T]:
     """Return authoritative legacy_fn output while executing modern_fn in a non-blocking shadow path."""
 
     @functools.wraps(legacy_fn)
     def _wrapped(*args: Any, **kwargs: Any) -> T:
-        shadow_args = copy.deepcopy(args)
-        shadow_kwargs = copy.deepcopy(kwargs)
-        authoritative_result = legacy_fn(*args, **kwargs)
-
         try:
-            candidate_result = modern_fn(*shadow_args, **shadow_kwargs)
+            shadow_args = copy.deepcopy(args)
+            shadow_kwargs = copy.deepcopy(kwargs)
+        except Exception:
+            return legacy_fn(*args, **kwargs)
+        authoritative_result = legacy_fn(*args, **kwargs)
+        if shadow_submit is None:
+            return authoritative_result
+
+        def evaluate() -> None:
+          try:
+            candidate_result = shadow_submit(modern_fn, shadow_args, shadow_kwargs).result(timeout=5)
             if candidate_result != authoritative_result:
                 _post_shadow_mismatch_async(
                     audit_url,
@@ -138,7 +147,7 @@ def shadow_proxy(
                         "error": "",
                     }},
                 )
-        except Exception as exc:
+          except Exception as exc:
             _post_shadow_mismatch_async(
                 audit_url,
                 {{
@@ -151,6 +160,13 @@ def shadow_proxy(
                 }},
             )
 
+        if _shadow_slots.acquire(blocking=False):
+            def run_shadow():
+                try:
+                    evaluate()
+                finally:
+                    _shadow_slots.release()
+            threading.Thread(target=run_shadow, daemon=True).start()
         return authoritative_result
 
     return _wrapped
@@ -161,6 +177,7 @@ def wire_{safe_stem}_shadow(
     modern_mod: Any,
     *,
     audit_url: str = DEFAULT_AUDIT_URL,
+    shadow_submit: Callable[..., Any] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Bind Strangler-Fig shadow proxies for all discovered public module functions."""
     return {{
@@ -193,20 +210,22 @@ export interface ShadowProxyOptions {{
   functionName: string;
   filePath?: string;
   auditUrl?: string;
+  apiKey?: string;
+  evaluateShadow?: (args: unknown[]) => Promise<unknown>;
 }}
 
 const DEFAULT_AUDIT_URL = "http://127.0.0.1:8000/api/audit/shadow-mismatch";
-const SECRET_TELEMETRY_RE = /\\b(?:AKIA[0-9A-Z]{{16}}|AIza[0-9A-Za-z\\-_]{{20,}}|AQ\\.[A-Za-z0-9\\-_]{{20,}}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{{20,}}|sk[-_][A-Za-z0-9\\-_]{{16,}})\\b/g;
+const SECRET_TELEMETRY_RE = /\\b(?:AKIA[0-9A-Z]{{16}}|AIza[0-9A-Za-z\\-_]{{20,}}|AQ\\.[A-Za-z0-9\\-_]{{20,}}|(?:github_pat|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{{20,}}|sk[-_][A-Za-z0-9\\-_]{{16,}})\\b/g;
 
 function scrubTelemetry(value: string, limit: number): string {{
   return value.replace(SECRET_TELEMETRY_RE, "[REDACTED_SECRET]").slice(0, limit);
 }}
 
-function dispatchMismatch(auditUrl: string, payload: ShadowMismatchEvent): void {{
+function dispatchMismatch(auditUrl: string, payload: ShadowMismatchEvent, apiKey?: string): void {{
   queueMicrotask(() => {{
     void fetch(auditUrl, {{
       method: "POST",
-      headers: {{ "Content-Type": "application/json" }},
+      headers: {{ "Content-Type": "application/json", ...(apiKey ? {{ "X-API-Key": apiKey }} : {{}}) }},
       body: JSON.stringify(payload),
       signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(2000) : undefined,
     }}).catch(() => undefined);
@@ -230,9 +249,13 @@ export function createShadowProxy<TArgs extends unknown[], TResult>(
   const auditUrl = options.auditUrl ?? DEFAULT_AUDIT_URL;
 
   return (...args: TArgs): TResult => {{
+    let snapshot: unknown[];
+    try {{ snapshot = structuredClone(args); }} catch {{ return legacyFn(...args); }}
     const authoritative = legacyFn(...args);
+    if (!options.evaluateShadow) return authoritative;
+    void (async () => {{
     try {{
-      const candidate = modernFn(...structuredClone(args));
+      const candidate = await options.evaluateShadow!(snapshot);
       const legacyJson = serializeSafe(authoritative);
       const modernJson = serializeSafe(candidate);
       if (legacyJson !== modernJson) {{
@@ -243,7 +266,7 @@ export function createShadowProxy<TArgs extends unknown[], TResult>(
           legacy_output: scrubTelemetry(legacyJson, 1000),
           modernized_output: scrubTelemetry(modernJson, 1000),
           error: "",
-        }});
+        }}, options.apiKey);
       }}
     }} catch (err) {{
       const errText = err instanceof Error ? `${{err.name}}: ${{err.message}}` : String(err);
@@ -254,8 +277,9 @@ export function createShadowProxy<TArgs extends unknown[], TResult>(
         legacy_output: scrubTelemetry(serializeSafe(authoritative), 1000),
         modernized_output: "",
         error: scrubTelemetry(errText, 500),
-      }});
+      }}, options.apiKey);
     }}
+    }})();
     return authoritative;
   }};
 }}

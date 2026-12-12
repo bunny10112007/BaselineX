@@ -166,6 +166,41 @@ def test_receipt_store_works_with_postgres_stub(tmp_path, monkeypatch):
     assert loaded.outcome == "pass"
 
 
+@pytest.mark.parametrize("outcome", ["insufficient", "unavailable", "fail"])
+def test_route_preserves_explicit_runner_outcome(outcome):
+    from app.routes.modernize import _build_receipt_payload
+
+    report = SimpleNamespace(
+        run_id="run-real", file_path="module.py", modernized_code="print(1)\n",
+        characterization_tests="assert True", status="VERIFIED_PARITY",
+        cases_run=1, cases_passed=1, verification_scope="stdout_only", outcome=outcome,
+        parity=SimpleNamespace(parity_verified=True),
+    )
+    assert _build_receipt_payload(report, "print(1)\n")["outcome"] == outcome
+
+
+def test_route_legacy_fallback_does_not_invent_independent_cases():
+    from app.routes.modernize import _build_receipt_payload
+
+    report = SimpleNamespace(
+        run_id="run-legacy", file_path="module.py", modernized_code="def f(): pass\n",
+        characterization_tests="def test_import():\n    assert True\n", status="VERIFIED_PARITY",
+        parity=SimpleNamespace(
+            parity_verified=True, tests_passed=True, baseline_exit_code=0,
+            modernized_exit_code=0, baseline_stdout="", stdout_exact_match=True,
+            test_output="1 passed",
+        ),
+    )
+    payload = _build_receipt_payload(report, "def f(): pass\n")
+    assert payload["verification_scope"] == "structural_only"
+    assert payload["cases_run"] == 0
+    assert payload["outcome"] == "insufficient"
+    report.parity.baseline_stdout = "real observed output"
+    payload = _build_receipt_payload(report, "def f(): pass\n")
+    assert payload["verification_scope"] == "stdout_only"
+    assert payload["cases_run"] == 1
+
+
 def _register_and_client(email: str, org_name: str, workspace_name: str) -> TestClient:
     tc = TestClient(app)
     res = tc.post(
@@ -191,6 +226,7 @@ def test_http_receipt_endpoint_auth_tenant_isolation_and_exact_hashes(monkeypatc
 
     alice = _register_and_client("alice@alpha.dev", "Alpha Corp", "Core")
     bob = _register_and_client("bob@beta.dev", "Beta Corp", "Payments")
+    alice_user = alice.get("/api/auth/me").json()["user"]
 
     # Reject client attempts to supply or repair receipt fields
     tamper = alice.post(
@@ -221,8 +257,8 @@ def test_http_receipt_endpoint_auth_tenant_isolation_and_exact_hashes(monkeypatc
     assert run_res.status_code == 200, run_res.text
     run_body = run_res.json()
     assert run_body["status"] == "VERIFIED_PARITY"
-    assert run_body["org_id"] == "alpha-corp"
-    assert run_body["workspace_id"] == "core"
+    assert run_body["org_id"] == alice_user["org_id"]
+    assert run_body["workspace_id"] == alice_user["workspace_id"]
     receipt_id = run_body["receipt_id"]
     assert isinstance(receipt_id, str) and len(receipt_id) >= 32
 
@@ -238,8 +274,8 @@ def test_http_receipt_endpoint_auth_tenant_isolation_and_exact_hashes(monkeypatc
     receipt = get_alice.json()
     assert receipt["receipt_id"] == receipt_id
     assert receipt["run_id"] == run_body["run_id"]
-    assert receipt["org_id"] == "alpha-corp"
-    assert receipt["workspace_id"] == "core"
+    assert receipt["org_id"] == alice_user["org_id"]
+    assert receipt["workspace_id"] == alice_user["workspace_id"]
     assert receipt["source_sha256"] == _sha256(legacy_source)
     assert receipt["display_candidate_sha256"] == _sha256(run_body["modernized_code"])
     assert receipt["candidate_sha256"] == _sha256(run_body["modernized_code"])
@@ -271,12 +307,12 @@ def test_http_structural_sqlite_fail_and_storage_503_mapping(monkeypatch):
 
     alice = _register_and_client("scope@acme.dev", "Acme", "Verify")
 
-    # 1) Structural-only Java offline fallback -> legacy status preserved, receipt outcome='insufficient'
+    # 1) Structural-only Java offline fallback cannot claim executed behavioral parity.
     java_sample = alice.get("/api/modernize/sample", params={"lang": "java"}).json()
     java_res = alice.post("/api/modernize/run", json=java_sample)
     assert java_res.status_code == 200
     java_body = java_res.json()
-    assert java_body["status"] == "VERIFIED_PARITY"
+    assert java_body["status"] == "PARITY_FAILED"
     java_receipt = alice.get(f"/api/modernize/receipts/{java_body['receipt_id']}").json()
     assert java_receipt["verification_scope"] == "structural_only"
     assert java_receipt["cases_run"] == 0

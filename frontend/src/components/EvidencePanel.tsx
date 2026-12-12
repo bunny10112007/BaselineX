@@ -51,13 +51,6 @@ export function deriveEvidenceState(
       ? receipt.cases_run
       : typeof report.cases_run === "number"
       ? report.cases_run
-      : report.parity.fuzz_summary && report.parity.fuzz_summary.fuzz_cases_run > 0
-      ? report.parity.fuzz_summary.fuzz_cases_run + (report.characterization_tests.trim() ? 1 : 0)
-      : report.parity.runner_backend === "local_sandbox" &&
-        (report.parity.test_output || "").includes("structural_offline_fallback")
-      ? 0
-      : report.parity.parity_verified
-      ? 1
       : 0;
 
   const casesPassed =
@@ -65,11 +58,6 @@ export function deriveEvidenceState(
       ? receipt.cases_passed
       : typeof report.cases_passed === "number"
       ? report.cases_passed
-      : report.parity.fuzz_summary && report.parity.fuzz_summary.fuzz_cases_run > 0
-      ? report.parity.fuzz_summary.fuzz_cases_passed +
-        (report.characterization_tests.trim() && report.parity.tests_passed ? 1 : 0)
-      : casesRun >= 1 && report.parity.parity_verified && report.parity.tests_passed
-      ? 1
       : 0;
 
   const verificationScope: VerificationScope =
@@ -102,6 +90,8 @@ export function deriveEvidenceState(
   const receiptId = receipt?.receipt_id ?? report.receipt_id ?? null;
   const trustedPass =
     Boolean(receiptId) &&
+    (receipt === null || (receipt.receipt_id === report.receipt_id && receipt.run_id === report.run_id)) &&
+    ["independent_callable_cases", "stdout_only"].includes(verificationScope) &&
     outcome === "pass" &&
     policyPassed === true &&
     casesRun >= 1 &&

@@ -7,8 +7,14 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.services.modernizer import ModernizationReport
+from app.services.modernizer import (
+    ModernizationReport,
+    ParityCheckResult,
+    build_golden_test_code,
+    build_golden_test_filename,
+)
 from app.services.receipt_store import VerificationReceipt
+from app.services.security_gate import prepare_deployable_code
 
 GITHUB_API_BASE = "https://api.github.com"
 GITHUB_TIMEOUT_SECONDS = 15.0
@@ -61,6 +67,7 @@ def is_trusted_pass_receipt(receipt: VerificationReceipt | None) -> bool:
         return False
     return (
         receipt.outcome == "pass"
+        and receipt.verification_scope in {"independent_callable_cases", "stdout_only"}
         and receipt.policy_passed is True
         and receipt.cases_run >= 1
         and receipt.cases_passed == receipt.cases_run
@@ -306,15 +313,6 @@ async def _upsert_github_file(
     _raise_for_github_status(put_resp, branch_base, token)
 
 
-_ASSERTION_LINE_RE = re.compile(
-    r"^\s*(?!#|//|/\*|\*)(?:.*\bassert\b|\bdef\s+test_|\btest\s*\(|\bit\s*\(|\bexpect\s*\(|@Test\b|\[(?:Fact|Theory|Test)\])"
-)
-
-
-def _has_active_test_assertions(test_code: str) -> bool:
-    return any(_ASSERTION_LINE_RE.match(line) for line in test_code.splitlines())
-
-
 def _enforce_unverified_draft_body(title: str, body: str) -> tuple[str, str]:
     clean_title = title.replace("(VERIFIED_PARITY)", "").strip()
     if "[UNVERIFIED DRAFT]" not in clean_title:
@@ -346,7 +344,7 @@ async def _verify_live_repo_base_for_receipt(
     norm_path: str,
     token: str,
     receipt: VerificationReceipt,
-) -> None:
+) -> str:
     if receipt.repo_full_name and receipt.repo_full_name.strip().lower() != repo_clean.lower():
         raise PrExporterError(
             409,
@@ -375,40 +373,42 @@ async def _verify_live_repo_base_for_receipt(
         encoding = str(meta.get("encoding") or "").lower()
         raw_content = meta.get("content")
         if encoding == "base64" and isinstance(raw_content, str):
-            live_sha = _sha256_bytes(base64.b64decode(raw_content))
+            try:
+                source_bytes = base64.b64decode("".join(raw_content.split()), validate=True)
+                source_text = source_bytes.decode("utf-8")
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise PrExporterError(409, "Base file content could not be decoded for verification.") from exc
+            live_sha = _sha256_bytes(source_bytes)
             if live_sha != receipt.source_sha256:
                 raise PrExporterError(
                     409,
                     f"Base file '{norm_path}' on '{branch_base}' changed after verification (concurrent edits detected). "
                     "Re-import and re-run verification before opening a PR.",
                 )
-            return
-        if isinstance(raw_content, str):
+            return source_text
+        if encoding in {"", "utf-8", "utf8"} and isinstance(raw_content, str):
             if _sha256_utf8(raw_content) != receipt.source_sha256:
                 raise PrExporterError(
                     409,
                     f"Base file '{norm_path}' on '{branch_base}' changed after verification. "
                     "Re-import and re-run verification before opening a PR.",
                 )
-            return
-        if receipt.base_commit_sha is not None or receipt.repo_full_name is not None:
-            raise PrExporterError(
-                409,
-                f"Base file '{norm_path}' content was unavailable for SHA verification at {base_sha}. "
-                "Re-run verification before opening a PR.",
-            )
-        return
+            return raw_content
+        raise PrExporterError(
+            409,
+            f"Base file '{norm_path}' content was unavailable for SHA verification at {base_sha}. "
+            "Re-run verification before opening a PR.",
+        )
 
     if base_file_resp.status_code == 404:
-        if receipt.base_commit_sha is not None or receipt.repo_full_name is not None:
-            raise PrExporterError(
-                409,
-                f"Base file '{norm_path}' was not found on '{branch_base}' at {base_sha}. "
-                "Re-import and re-run verification before opening a PR.",
-            )
-        return
+        raise PrExporterError(
+            409,
+            f"Base file '{norm_path}' was not found on '{branch_base}' at {base_sha}. "
+            "Re-import and re-run verification before opening a PR.",
+        )
 
     _raise_for_github_status(base_file_resp, branch_base, token)
+    raise PrExporterError(409, "Base file content was unavailable for verification.")
 
 
 async def create_github_pr(
@@ -425,6 +425,8 @@ async def create_github_pr(
     golden_test_code: str | None = None,
     receipt: VerificationReceipt | None = None,
     deployable_code: str | None = None,
+    characterization_tests: str | None = None,
+    parity_result: ParityCheckResult | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> GitHubPrResult:
     """Create a branch, commit verified code (and optional golden test), and open a PR."""
@@ -438,7 +440,7 @@ async def create_github_pr(
 
     norm_path = _normalize_repo_file_path(file_path, "target file")
     norm_golden_path: str | None = None
-    if include_golden_test and golden_test_filename and golden_test_code and golden_test_code.strip():
+    if receipt is None and include_golden_test and golden_test_filename and golden_test_code and golden_test_code.strip():
         candidate = _normalize_repo_file_path(golden_test_filename, "golden test")
         if candidate != norm_path:
             norm_golden_path = candidate
@@ -452,17 +454,11 @@ async def create_github_pr(
                 409,
                 f"Verification receipt is for '{receipt_path}', not '{norm_path}'. Re-run verification.",
             )
-        if _sha256_utf8(deploy_text) != receipt.candidate_sha256:
+        if _sha256_utf8(modernized_code) != receipt.display_candidate_sha256:
             raise PrExporterError(
                 409,
-                "Candidate code was modified after verification; re-run verification before opening a PR.",
+                "Displayed candidate code was modified after verification; re-run verification before opening a PR.",
             )
-        if include_golden_test and receipt.tests_sha256 is not None:
-            if not golden_test_code or not _has_active_test_assertions(golden_test_code):
-                raise PrExporterError(
-                    409,
-                    "Behavioral test assertions were removed or commented out after verification; re-run verification.",
-                )
 
     token = github_token.strip()
     if not token:
@@ -495,7 +491,7 @@ async def create_github_pr(
 
             # 1b. Verify live base commit and base file bytes match server receipt
             if receipt is not None:
-                await _verify_live_repo_base_for_receipt(
+                original_source = await _verify_live_repo_base_for_receipt(
                     client=client,
                     repo_clean=repo_clean,
                     branch_base=branch_base,
@@ -504,6 +500,35 @@ async def create_github_pr(
                     token=token,
                     receipt=receipt,
                 )
+                try:
+                    deploy_text = prepare_deployable_code(original_source, deploy_text)
+                    executed_tests = prepare_deployable_code(original_source, characterization_tests or "")
+                except ValueError as exc:
+                    raise PrExporterError(409, str(exc)) from exc
+                if _sha256_utf8(deploy_text) != receipt.candidate_sha256:
+                    raise PrExporterError(409, "Deployable candidate code was modified after verification; re-run verification.")
+                if receipt.tests_sha256 is not None and _sha256_utf8(executed_tests) != receipt.tests_sha256:
+                    raise PrExporterError(409, "Verification tests were modified after verification; re-run verification.")
+                if include_golden_test:
+                    # The client-provided wrapper and output path are not evidence. Rebuild
+                    # from the exact executed suite and the hash-checked original source.
+                    if receipt.tests_sha256 is None:
+                        norm_golden_path = None
+                        golden_test_code = None
+                    elif parity_result is None or not executed_tests.strip():
+                        raise PrExporterError(409, "Verified golden test artifacts are unavailable; re-run verification or omit the golden suite.")
+                    else:
+                        is_js = receipt.runtime == "node"
+                        is_java = receipt.runtime == "java"
+                        is_dotnet = receipt.runtime == "dotnet"
+                        norm_golden_path = build_golden_test_filename(norm_path, is_js, is_java=is_java, is_dotnet=is_dotnet)
+                        if norm_golden_path == norm_path:
+                            raise PrExporterError(409, "Golden test path conflicts with the candidate source path.")
+                        golden_test_code = build_golden_test_code(
+                            norm_path, executed_tests, parity_result, is_js,
+                            is_sql=receipt.runtime == "sql", is_java=is_java,
+                            is_dotnet=is_dotnet, baseline_code=original_source,
+                        )
 
             # 2. Create feature branch from base SHA
             create_ref_resp = await client.post(
@@ -547,6 +572,7 @@ async def create_github_pr(
                         "body": effective_body,
                         "head": branch_name,
                         "base": branch_base,
+                        "draft": not is_trusted_pass_receipt(receipt),
                     },
                 )
                 _raise_for_github_status(pr_resp, branch_base, token)

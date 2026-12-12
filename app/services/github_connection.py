@@ -12,6 +12,7 @@ import sqlite3
 from typing import Any
 
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, ConfigDict
 
 from app.core.db import DatabaseConfigurationError, _get_audit_db_path, database_session
@@ -85,12 +86,24 @@ def _sanitize_secret(text: str, secret: str) -> str:
 
 
 def _encryption_root_key() -> bytes:
-    raw = (
-        os.getenv("BASELINEX_TOKEN_ENCRYPTION_KEY", "").strip()
-        or os.getenv("BASELINEX_GITHUB_OAUTH_CLIENT_SECRET", "").strip()
-        or os.getenv("BASELINEX_API_KEYS", "").strip()
-        or "baselinex-local-github-connection-key"
-    )
+    from app.core import is_cloud_mode
+    raw = (os.getenv("BASELINEX_TOKEN_ENCRYPTION_KEY", "").strip()
+           or os.getenv("BASELINEX_CONNECTION_ENCRYPTION_KEY", "").strip())
+    if not raw:
+        if is_cloud_mode():
+            raise GitHubConnectionStorageError("Configure a stable BASELINEX_CONNECTION_ENCRYPTION_KEY before saving GitHub connections.")
+        path = _get_audit_db_path().parent / "connection-storage.key"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "w") as handle:
+                handle.write(secrets.token_urlsafe(48))
+        raw = path.read_text()
+    if len(raw) < 32:
+        raise GitHubConnectionStorageError("GitHub connection encryption key must contain at least 32 characters.")
     return hashlib.sha256(raw.encode("utf-8")).digest()
 
 
@@ -109,19 +122,19 @@ def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
 
 
 def _encrypt_token(token: str) -> str:
-    root = _encryption_root_key()
-    enc_key = hmac.new(root, b"enc", hashlib.sha256).digest()
-    mac_key = hmac.new(root, b"mac", hashlib.sha256).digest()
-    nonce = secrets.token_bytes(16)
-    plaintext = token.encode("utf-8")
-    stream = _keystream(enc_key, nonce, len(plaintext))
-    ciphertext = bytes(a ^ b for a, b in zip(plaintext, stream))
-    tag = hmac.new(mac_key, nonce + ciphertext, hashlib.sha256).digest()
-    packed = base64.urlsafe_b64encode(nonce + tag + ciphertext).decode("ascii")
-    return f"v1:{packed}"
+    # New connections use an authenticated, maintained encryption primitive.
+    cipher = Fernet(base64.urlsafe_b64encode(_encryption_root_key()))
+    return "v2:" + cipher.encrypt(token.encode("utf-8")).decode("ascii")
 
 
 def _decrypt_token(stored: str) -> str | None:
+    if stored.startswith("v2:"):
+        cipher = Fernet(base64.urlsafe_b64encode(_encryption_root_key()))
+        try:
+            return cipher.decrypt(stored[3:].encode("ascii")).decode("utf-8")
+        except (InvalidToken, ValueError, UnicodeError):
+            return None
+    # Read existing v1 connections during migration; all new writes use v2.
     if not stored.startswith("v1:"):
         return None
     try:

@@ -71,6 +71,7 @@ def test_github_connection_lifecycle_encryption_and_repo_access(monkeypatch):
     try:
         alice = _register_user("alice@acme.io", "Acme", "Core")
         bob = _register_user("bob@beta.io", "Beta", "Pay")
+        alice_user = alice.get("/api/auth/me").json()["user"]
 
         # Initial status: strictly {connected: False, login: None}
         init_res = alice.get("/api/github/connection")
@@ -98,13 +99,13 @@ def test_github_connection_lifecycle_encryption_and_repo_access(monkeypatch):
             row = conn.execute("SELECT token_ciphertext, org_id, workspace_id FROM user_github_connections").fetchone()
             assert row is not None
             assert secret_tok not in str(row["token_ciphertext"])
-            assert row["org_id"] == "acme"
+            assert row["org_id"] == alice_user["org_id"]
             assert row["workspace_id"] == "core"
 
         # Forged tenant headers cannot access Alice's connection as Bob
         bob_status = bob.get(
             "/api/github/connection",
-            headers={"X-BaseLineX-Org-Id": "acme", "X-BaseLineX-Workspace-Id": "core"},
+            headers={"X-BaseLineX-Org-Id": alice_user["org_id"], "X-BaseLineX-Workspace-Id": alice_user["workspace_id"]},
         )
         assert bob_status.status_code == 200
         assert bob_status.json() == {"connected": False, "login": None}

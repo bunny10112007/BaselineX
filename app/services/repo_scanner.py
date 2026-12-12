@@ -467,6 +467,8 @@ def _scan_directory_sync(
             skipped_files += 1
             continue
 
+        if not source.strip():
+            continue
         line_count = len(source.splitlines())
         if language == "python":
             imports, risk_score, risk_findings = _analyze_python_source(source)

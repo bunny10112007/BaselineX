@@ -50,7 +50,7 @@ _TOKEN_SECRET_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
     ("gemini-aq-key", re.compile(r"\bAQ\.[A-Za-z0-9\-_]{20,}\b"), "Gemini API key token"),
     (
         "github-token",
-        re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b"),
+        re.compile(r"\b(?:github_pat|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b"),
         "GitHub personal/OAuth access token",
     ),
     ("sk-api-key", re.compile(r"\bsk[-_][A-Za-z0-9\-_]{16,}\b"), "Secret API key (sk_*)"),
@@ -389,3 +389,12 @@ def scan_dangerous_sinks(source_code: str, file_path: str) -> list[SecurityFindi
 
     findings.sort(key=lambda f: (f.line, f.rule_id))
     return findings
+
+
+def prepare_deployable_code(original: str, candidate: str) -> str:
+    """Resolve display placeholders from the original source, never deploy unknown markers."""
+    _, mapping, _ = redact_secrets(original)
+    result = restore_secrets(candidate, mapping)
+    if re.search(r"__BASELINEX_(?:DEP_)?SECRET_\d+__", result):
+        raise ValueError("Cannot deploy unresolved secret placeholders; supply the original source.")
+    return result

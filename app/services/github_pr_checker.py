@@ -94,6 +94,7 @@ class ParsedPullRequestEvent(BaseModel):
     pr_number: int = Field(ge=1)
     head_sha: str = ""
     base_ref: str = ""
+    base_sha: str = ""
     head_ref: str = ""
     html_url: str = ""
 
@@ -104,6 +105,7 @@ class PrChangedFile(BaseModel):
     filename: str
     status: str = "modified"
     source_code: str = ""
+    baseline_source: str | None = None
     target_runtime: str | None = None
 
 
@@ -297,6 +299,7 @@ def parse_pull_request_webhook(payload: dict[str, Any]) -> ParsedPullRequestEven
         pr_number=raw_pr_num,
         head_sha=head_sha,
         base_ref=base_ref,
+        base_sha=str(base_obj.get("sha") or ""),
         head_ref=head_ref,
         html_url=html_url,
     )
@@ -496,6 +499,7 @@ async def fetch_pr_changed_files_from_github(
                         filename=norm_name,
                         status=status,
                         source_code=source_text,
+                        baseline_source=await _fetch_repo_file_at_ref(client, repo_full_name=event.repo_full_name, file_path=norm_name, ref=event.base_sha or event.base_ref, token=resolved_token, allow_404=True),
                         target_runtime=SUPPORTED_EXTENSION_RUNTIMES[suffix],
                     )
                 )
@@ -506,7 +510,7 @@ async def fetch_pr_changed_files_from_github(
                     client,
                     repo_full_name=event.repo_full_name,
                     file_path=".baselinex.yml",
-                    ref=resolved_head_sha,
+                    ref=event.base_sha or event.base_ref,
                     token=resolved_token,
                     allow_404=True,
                 )
@@ -576,7 +580,7 @@ def _persist_pr_file_receipt(
     *,
     tenant: TenantContext,
     repo_full_name: str,
-    head_sha: str,
+    base_sha: str,
     file_path: str,
     source_code: str,
     target_runtime: str,
@@ -584,75 +588,36 @@ def _persist_pr_file_receipt(
     policy_ok: bool,
 ) -> VerificationReceipt | None:
     runtime = _resolve_pr_runtime_name(file_path, target_runtime)
-    test_output = getattr(report.parity, "test_output", "") or ""
-    if runtime == "sql":
-        legacy_scope = "sqlite_projection"
-    elif runtime in {"java", "dotnet"} and "structural_offline_fallback" in test_output:
-        legacy_scope = "structural_only"
-    else:
-        legacy_scope = "executable"
-
-    if legacy_scope == "structural_only":
+    # Receipt evidence comes from the runner-backed report, never an import test
+    # name, process exit status, or non-empty test artifact.
+    cases_run = getattr(report, "cases_run", 0)
+    cases_passed = getattr(report, "cases_passed", 0)
+    verification_scope = getattr(report, "verification_scope", None) or "structural_only"
+    outcome = getattr(report, "outcome", None) or "insufficient"
+    if verification_scope == "structural_only":
         cases_run, cases_passed = 0, 0
-    elif legacy_scope == "sqlite_projection":
-        cases_run = 1
-        cases_passed = 1 if report.parity.parity_verified else 0
-    else:
-        fuzz = getattr(report.parity, "fuzz_summary", None)
-        if fuzz is not None and not fuzz.worker_failed and fuzz.fuzz_cases_run > 0:
-            test_cases = 1 if report.characterization_tests.strip() else 0
-            cases_run = fuzz.fuzz_cases_run + test_cases
-            cases_passed = fuzz.fuzz_cases_passed + (test_cases if report.parity.tests_passed else 0)
-        elif (
-            report.characterization_tests.strip()
-            or report.parity.baseline_exit_code == 0
-            or report.parity.modernized_exit_code == 0
-            or test_output.strip()
-        ):
-            cases_run = 1
-            cases_passed = 1 if (report.parity.parity_verified and report.parity.tests_passed) else 0
-        else:
-            cases_run, cases_passed = 0, 0
-
-    if legacy_scope == "sqlite_projection":
-        verification_scope = "sqlite_projection"
-    elif legacy_scope == "structural_only":
-        verification_scope = "structural_only"
-    else:
-        verification_scope = "independent_callable_cases" if cases_run >= 1 else "structural_only"
-
-    if (
-        report.status == "VERIFIED_PARITY"
-        and cases_run >= 1
-        and cases_passed == cases_run
-        and policy_ok
-    ):
-        outcome = "pass"
-    elif cases_run == 0:
-        outcome = "insufficient"
-    else:
+    if not policy_ok and outcome == "pass":
         outcome = "fail"
-
     candidate_sha = _sha256_utf8(report.modernized_code)
     payload = {
         "schema_version": 1,
         "run_id": report.run_id,
         "file_path": file_path,
         "repo_full_name": repo_full_name,
-        "base_commit_sha": head_sha or None,
-        "source_sha256": _sha256_utf8(source_code),
+        "base_commit_sha": base_sha or None,
+        "source_sha256": getattr(report, "source_sha256", None) or _sha256_utf8(source_code),
         "display_candidate_sha256": candidate_sha,
-        "candidate_sha256": candidate_sha,
-        "tests_sha256": _sha256_utf8(report.characterization_tests) if report.characterization_tests else None,
-        "baseline_snapshot_sha256": None,
-        "candidate_snapshot_sha256": None,
+        "candidate_sha256": getattr(report, "candidate_sha256", None) or candidate_sha,
+        "tests_sha256": getattr(report, "tests_sha256", None) or (_sha256_utf8(report.characterization_tests) if report.characterization_tests else None),
+        "baseline_snapshot_sha256": getattr(report, "baseline_snapshot_sha256", None),
+        "candidate_snapshot_sha256": getattr(report, "candidate_snapshot_sha256", None),
         "runtime": runtime,
         "verification_scope": verification_scope,
         "outcome": outcome,
         "cases_run": cases_run,
         "cases_passed": cases_passed,
         "policy_passed": policy_ok,
-        "runner_revision": None,
+        "runner_revision": getattr(report, "runner_revision", None),
     }
     try:
         rid = save_receipt(tenant, payload)
@@ -735,6 +700,8 @@ async def evaluate_pull_request_files(
         eligible_files.append((norm_path, changed.source_code, runtime))
 
     repo_files_map = {path: code for path, code, _ in eligible_files}
+    baselines = {item.filename: item.baseline_source for item in bundle.files}
+    baseline_files = {path: source for path, source in baselines.items() if source is not None}
     results: list[PrFileCheckResult] = []
     file_receipts: list[VerificationReceipt] = []
     policy_violations: list[PrPolicyViolationSummary] = []
@@ -744,10 +711,16 @@ async def evaluate_pull_request_files(
     for norm_path, source_code, target_runtime in eligible_files:
         run_id = uuid.uuid4().hex[:12]
         try:
+            if baselines.get(norm_path) is None:
+                raise ModernizerServiceError(422, "Baseline source is unavailable; candidate behavior cannot be certified.")
             report = await modernize_and_verify_module(
                 run_id=run_id,
                 file_path=norm_path,
-                legacy_code=source_code,
+                legacy_code=baselines[norm_path],
+                candidate_code=source_code,
+                repo_full_name=event.repo_full_name,
+                base_commit_sha=event.base_sha or None,
+                baseline_repo_files=baseline_files if Path(norm_path).suffix in {".py", ".js", ".ts", ".cjs", ".mts", ".mjs"} else None,
                 target_runtime=target_runtime,
                 repo_files=repo_files_map,
                 policy=active_policy,
@@ -762,9 +735,9 @@ async def evaluate_pull_request_files(
                 _persist_pr_file_receipt,
                 tenant=active_tenant,
                 repo_full_name=event.repo_full_name,
-                head_sha=effective_head_sha,
+                base_sha=event.base_sha,
                 file_path=norm_path,
-                source_code=source_code,
+                source_code=baselines[norm_path],
                 target_runtime=target_runtime,
                 report=report,
                 policy_ok=policy_ok,
@@ -836,7 +809,7 @@ async def evaluate_pull_request_files(
         record_usage_event,
         org_id=active_tenant.org_id,
         workspace_id=active_tenant.workspace_id,
-        verified_modules=completed_modules,
+        verified_modules=0,
         parity_runs=completed_modules,
         pr_checks=1,
     )
@@ -870,25 +843,11 @@ async def evaluate_pull_request_files(
 
     if publish_check_run:
         is_github_sourced = prefetched_files is None and event.action != "manual"
-        has_valid_provided_receipt = (
-            provided_receipt is not None
-            and is_trusted_pass_receipt(provided_receipt)
-            and provided_receipt.repo_full_name == event.repo_full_name
-            and bool(effective_head_sha)
-            and provided_receipt.base_commit_sha == effective_head_sha
-            and len(eligible_files) == 1
-            and provided_receipt.file_path == eligible_files[0][0]
-            and provided_receipt.source_sha256 == _sha256_utf8(eligible_files[0][1])
-        )
-        effective_receipts = (
-            [provided_receipt]
-            if has_valid_provided_receipt and provided_receipt is not None
-            else file_receipts
-        )
-        allow_check_run = is_github_sourced or has_valid_provided_receipt
+        allow_check_run = is_github_sourced and not skipped_files and not truncated
         pub_kwargs: dict[str, Any] = {
             "allow_trusted_success": allow_check_run,
-            "trusted_receipts": effective_receipts,
+            "trusted_receipts": file_receipts,
+            "base_commit_sha": event.base_sha or None,
         }
         if github_token is not None:
             pub_kwargs["token"] = github_token
@@ -996,6 +955,7 @@ async def publish_github_check_run(
     check_run_publisher: CheckRunPublisher | None = None,
     allow_trusted_success: bool = False,
     trusted_receipts: list[VerificationReceipt] | None = None,
+    base_commit_sha: str | None = None,
 ) -> CheckRunPublishResult:
     """Publish a GitHub Check Run only when SHA, source verification, and passing receipts hold."""
     raw_conclusion: Literal["success", "failure"] = (
@@ -1032,11 +992,14 @@ async def publish_github_check_run(
         receipts = list(trusted_receipts or [])
         receipts_valid = (
             summary.checked_files >= 1
-            and len(receipts) >= summary.checked_files
+            and bool(base_commit_sha)
+            and len(receipts) == summary.checked_files
+            and {r.file_path for r in receipts} == {r.file_path for r in summary.results if r.passed}
             and all(
                 is_trusted_pass_receipt(r)
-                and (not r.repo_full_name or r.repo_full_name == summary.repo)
-                and (not r.base_commit_sha or r.base_commit_sha == effective_sha)
+                and r.repo_full_name == summary.repo
+                and r.base_commit_sha == base_commit_sha
+                and r.org_id == summary.org_id and r.workspace_id == summary.workspace_id
                 for r in receipts
             )
         )

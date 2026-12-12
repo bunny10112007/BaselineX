@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { BarChart3, Code2, Command, FileCode2, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
-import { AuditDashboard } from "./components/AuditDashboard";
+const AuditDashboard = React.lazy(() => import("./components/AuditDashboard").then(module => ({ default: module.AuditDashboard })));
 import { AuthPage } from "./components/AuthPage";
 import { LandingPage } from "./components/LandingPage";
 import { ModernizerWorkspace } from "./components/ModernizerWorkspace";
@@ -759,7 +759,9 @@ export function App() {
                 onRunInTerminal={(cmd) => void handleRunTerminalCommand(cmd)}
               />
             ) : (
-              <AuditDashboard workspaceScopeKey={workspaceScopeKey} />
+              <React.Suspense fallback={<p role="status" className="p-6 text-sm text-zinc-400">Loading audit history…</p>}>
+                <AuditDashboard workspaceScopeKey={workspaceScopeKey} />
+              </React.Suspense>
             )}
           </main>
 
@@ -774,6 +776,7 @@ export function App() {
               />
               <TerminalPane
                 width={terminalWidth}
+                cloudMode={cloudMode}
                 cwd={terminalCwd}
                 entries={terminalEntries}
                 draftCommand={terminalDraft}

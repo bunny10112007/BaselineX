@@ -7,9 +7,10 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 
 from app.core import is_cloud_mode
+from app.services import runner_client
 from app.services.security_gate import scrub_text_of_secrets
 
 LLM_PROVIDER_HEADER = "X-BaseLineX-Llm-Provider"
@@ -44,6 +45,9 @@ class LlmRuntimeConfig(BaseModel):
     base_url: str = ""
     custom_model_override: bool = False
     custom_api_key_override: bool = False
+    # Dispatch overrides include operator configuration; credential ownership is
+    # tracked separately and stays out of response payloads and schemas.
+    _api_key_source: Literal["operator", "request", "none"] | None = PrivateAttr(default=None)
 
     def clear_secret(self) -> None:
         """Wipe ephemeral credential material after a request completes."""
@@ -172,7 +176,7 @@ def resolve_llm_config(
             "OpenAI-compatible provider requires X-BaseLineX-Llm-Base-Url or BASELINEX_LLM_BASE_URL.",
         )
 
-    return LlmRuntimeConfig(
+    config = LlmRuntimeConfig(
         provider=provider,
         api_key=api_key,
         model=model,
@@ -180,6 +184,8 @@ def resolve_llm_config(
         custom_model_override=custom_model,
         custom_api_key_override=custom_key,
     )
+    config._api_key_source = "request" if header_key_clean else "operator" if api_key else "none"
+    return config
 
 
 def get_llm_config(request: Request) -> LlmRuntimeConfig:
@@ -337,7 +343,7 @@ LlmKeyMode = Literal["operator_provided", "byo_request_key", "offline_mode"]
 
 
 def get_llm_readiness_status(llm_config: LlmRuntimeConfig | None = None) -> dict[str, Any]:
-    """Return non-secret active AI key mode and runner/provider readiness metadata."""
+    """Report non-secret configuration readiness, without claiming live connectivity."""
     cfg = llm_config if llm_config is not None else resolve_llm_config()
     offline_flag = os.getenv("BASELINEX_OFFLINE_MODE", "").strip().lower() in {
         "1",
@@ -357,23 +363,31 @@ def get_llm_readiness_status(llm_config: LlmRuntimeConfig | None = None) -> dict
         key_mode: LlmKeyMode = "offline_mode"
         key_mode_label = "Offline mode"
         ai_configured = False
-    elif cfg.custom_api_key_override or (has_openai_endpoint and cfg.custom_model_override):
+    elif cfg.api_key and (
+        cfg._api_key_source == "request"
+        or (cfg._api_key_source is None and cfg.custom_api_key_override)
+    ):
         key_mode = "byo_request_key"
         key_mode_label = "BYO request key"
         ai_configured = True
+    elif has_openai_endpoint and not cfg.api_key and cfg.base_url != os.getenv("BASELINEX_LLM_BASE_URL", "").strip().rstrip("/"):
+        key_mode = "byo_request_key"
+        key_mode_label = "User-provided AI endpoint"
+        ai_configured = True
     elif cfg.api_key or has_openai_endpoint:
         key_mode = "operator_provided"
-        key_mode_label = "Operator-provided AI key"
+        key_mode_label = "Operator-provided AI key" if cfg.api_key else "Operator-provided AI endpoint"
         ai_configured = True
     else:
         key_mode = "offline_mode"
         key_mode_label = "Offline mode"
         ai_configured = False
 
-    dedicated_runner_configured = bool(
-        os.getenv("BASELINEX_RUNNER_URL", "").strip()
-        and os.getenv("BASELINEX_RUNNER_TOKEN", "").strip()
-    )
+    try:
+        runner_client.runner_config()
+        dedicated_runner_configured = True
+    except runner_client.RunnerError:
+        dedicated_runner_configured = False
     public_compiler_configured = bool(os.getenv("BASELINEX_ONLINECOMPILER_API_KEY", "").strip())
     cloud = is_cloud_mode()
     runner_ready = (not cloud) or dedicated_runner_configured
@@ -382,12 +396,12 @@ def get_llm_readiness_status(llm_config: LlmRuntimeConfig | None = None) -> dict
     if cloud and not dedicated_runner_configured:
         if public_compiler_configured:
             warnings.append(
-                "Dedicated isolated runner is not configured (BASELINEX_RUNNER_URL / BASELINEX_RUNNER_TOKEN). "
+                "Dedicated isolated runner configuration is missing or invalid (trusted HTTPS origin and service token of at least 32 characters required). "
                 "Single-file Python 3.14 public compiler opt-in is available, or configure an isolated runner."
             )
         else:
             warnings.append(
-                "Isolated runner is not configured (set BASELINEX_RUNNER_URL and BASELINEX_RUNNER_TOKEN)."
+                "Isolated runner configuration is missing or invalid (set BASELINEX_RUNNER_URL to a trusted HTTPS origin and BASELINEX_RUNNER_TOKEN to at least 32 characters)."
             )
     if not ai_configured:
         if require_ai_key:

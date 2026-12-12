@@ -62,7 +62,7 @@ async def test_golden_test_filename_and_code_generated_and_runnable(tmp_path, mo
     )
     assert js_report.golden_test_filename == "tests/legacy_invoice_service.parity.test.mjs"
     assert 'import test from "node:test"' in js_report.golden_test_code
-    assert "calculateInvoice" in js_report.golden_test_code
+    assert "modern_mod.js" in js_report.golden_test_code
 
 
 async def test_export_pr_markdown_includes_golden_test_fields(client, monkeypatch):
@@ -119,6 +119,11 @@ async def test_create_github_pr_respects_include_golden_test_flag(
             return httpx.Response(200, json={"object": {"sha": "base999"}})
         if request.method == "POST" and request.url.path.endswith("/git/refs"):
             return httpx.Response(201, json={"ref": body["ref"], "object": {"sha": body["sha"]}})
+        if request.method == "GET" and request.url.path.endswith("/contents/legacy_payroll_calc.py"):
+            return httpx.Response(200, json={
+                "sha": "source-blob", "encoding": "base64",
+                "content": base64.b64encode(modernizer.SAMPLE_LEGACY_CODE.encode("utf-8")).decode("ascii"),
+            })
         if request.method == "GET" and "/contents/" in request.url.path:
             return httpx.Response(404, json={"message": "Not Found"})
         if request.method == "PUT" and "/contents/" in request.url.path:

@@ -276,14 +276,12 @@ def _resolve_case_counts(
         return 0, 0
     parity = getattr(report, "parity", None)
     parity_verified = getattr(parity, "parity_verified", None) is True
-    tests_passed = getattr(parity, "tests_passed", None) is True
     if legacy_scope == "sqlite_projection":
-        return 1, 1 if parity_verified else 0
+        return (1, 1 if parity_verified else 0) if getattr(parity, "baseline_stdout", "") else (0, 0)
 
     fuzz = getattr(parity, "fuzz_summary", None) if parity is not None else None
     fuzz_run = getattr(fuzz, "fuzz_cases_run", None) if fuzz is not None else None
     fuzz_passed = getattr(fuzz, "fuzz_cases_passed", None) if fuzz is not None else None
-    tests_text = _opt_str(getattr(report, "characterization_tests", None)) or ""
     if (
         fuzz is not None
         and getattr(fuzz, "worker_failed", None) is False
@@ -291,21 +289,12 @@ def _resolve_case_counts(
         and type(fuzz_passed) is int
         and fuzz_run > 0
     ):
-        test_cases = 1 if tests_text.strip() else 0
-        cases_run = fuzz_run + test_cases
-        cases_passed = fuzz_passed + (test_cases if tests_passed else 0)
-        return cases_run, cases_passed
+        return fuzz_run, max(0, min(fuzz_passed, fuzz_run))
 
-    test_output = _opt_str(getattr(parity, "test_output", None)) if parity is not None else ""
     baseline_exit = getattr(parity, "baseline_exit_code", None) if parity is not None else None
     modernized_exit = getattr(parity, "modernized_exit_code", None) if parity is not None else None
-    if (
-        tests_text.strip()
-        or baseline_exit == 0
-        or modernized_exit == 0
-        or (test_output or "").strip()
-    ):
-        passed = 1 if (parity_verified and tests_passed) else 0
+    if getattr(parity, "baseline_stdout", ""):
+        passed = int(parity_verified and baseline_exit == modernized_exit == 0 and getattr(parity, "stdout_exact_match", False) is True)
         return 1, passed
 
     return 0, 0
@@ -329,7 +318,10 @@ def _resolve_verification_scope(
     if legacy_scope == "structural_only":
         return "structural_only"
     if legacy_scope == "executable":
-        return "independent_callable_cases" if cases_run >= 1 else "structural_only"
+        fuzz = getattr(getattr(report, "parity", None), "fuzz_summary", None)
+        if fuzz is not None and getattr(fuzz, "worker_failed", True) is False and getattr(fuzz, "fuzz_cases_run", 0) > 0:
+            return "independent_callable_cases"
+        return "stdout_only" if cases_run >= 1 else "structural_only"
     return "structural_only"
 
 
@@ -373,15 +365,23 @@ def _build_receipt_payload(
     legacy_scope = _resolve_legacy_scope(report, effective_file_path, effective_target_runtime)
     cases_run, cases_passed = _resolve_case_counts(report, legacy_scope)
     verification_scope = _resolve_verification_scope(report, legacy_scope, cases_run)
+    if verification_scope == "structural_only":
+        cases_run, cases_passed = 0, 0
 
     report_status = _opt_str(getattr(report, "status", None))
-    if (
+    explicit_outcome = getattr(report, "outcome", None)
+    parity = getattr(report, "parity", None)
+    if explicit_outcome in {"fail", "insufficient", "unavailable"}:
+        outcome: ReceiptOutcome = explicit_outcome
+    elif (
         report_status == "VERIFIED_PARITY"
+        and getattr(parity, "parity_verified", False) is True
+        and verification_scope != "structural_only"
         and cases_run >= 1
         and cases_passed == cases_run
         and policy_passed
     ):
-        outcome: ReceiptOutcome = "pass"
+        outcome = "pass"
     elif cases_run == 0:
         outcome = "insufficient"
     else:
@@ -507,7 +507,7 @@ async def _execute_and_record_run(
         record_usage_event,
         org_id=active_tenant.org_id,
         workspace_id=active_tenant.workspace_id,
-        verified_modules=int(report.status == "VERIFIED_PARITY" and report.parity.parity_verified),
+        verified_modules=0,  # The modernizer already settles its reserved module atomically.
         parity_runs=1,
     )
     report_with_sync = report_with_timing.model_copy(
@@ -969,6 +969,8 @@ async def _resolve_and_verify_pr_receipt(
     tenant: TenantContext,
     report: ModernizeRunResponse,
     explicit_receipt_id: str | None,
+    *,
+    allow_redacted_artifacts: bool = False,
 ) -> VerificationReceipt | None:
     req_rid = (explicit_receipt_id or "").strip() or None
     rep_rid = (report.receipt_id or "").strip() or None
@@ -1006,13 +1008,13 @@ async def _resolve_and_verify_pr_receipt(
             status_code=409,
             detail="Displayed candidate code was modified after verification; re-run verification.",
         )
-    if _sha256_utf8(candidate_text) != receipt.candidate_sha256:
+    if _sha256_utf8(candidate_text) != receipt.candidate_sha256 and not allow_redacted_artifacts:
         raise HTTPException(
             status_code=409,
             detail="Deployable candidate code was modified after verification; re-run verification.",
         )
     if receipt.tests_sha256 is not None:
-        if _sha256_utf8(report.characterization_tests) != receipt.tests_sha256:
+        if _sha256_utf8(report.characterization_tests) != receipt.tests_sha256 and not allow_redacted_artifacts:
             raise HTTPException(
                 status_code=409,
                 detail="Verification tests were modified after verification; re-run verification.",
@@ -1030,13 +1032,13 @@ async def export_pr_markdown(
     is_sql = is_sql_target(req.report.file_path, req.report.target_runtime)
     is_java = is_java_target(req.report.file_path, req.report.target_runtime)
     is_dotnet = is_dotnet_target(req.report.file_path, req.report.target_runtime)
-    golden_filename = req.report.golden_test_filename.strip() or build_golden_test_filename(
+    golden_filename = (req.report.golden_test_filename.strip() if receipt is None else "") or build_golden_test_filename(
         req.report.file_path,
         is_js=is_js,
         is_java=is_java,
         is_dotnet=is_dotnet,
     )
-    golden_code = req.report.golden_test_code or build_golden_test_code(
+    golden_code = (req.report.golden_test_code if receipt is None else "") or build_golden_test_code(
         req.report.file_path,
         req.report.characterization_tests,
         req.report.parity,
@@ -1045,6 +1047,8 @@ async def export_pr_markdown(
         is_java=is_java,
         is_dotnet=is_dotnet,
     )
+    if receipt is not None and receipt.tests_sha256 is None:
+        golden_filename, golden_code = "", ""
     enriched_report = req.report.model_copy(
         update={
             "golden_test_filename": golden_filename,
@@ -1083,10 +1087,19 @@ async def create_live_github_pr(
         effective_tenant = tenant
         resolved_token = req.github_token
 
-    receipt = await _resolve_and_verify_pr_receipt(effective_tenant, req.report, req.receipt_id)
-    pr_title = (req.pr_title or "").strip() or build_pr_title(req.report, receipt=receipt)
+    receipt = await _resolve_and_verify_pr_receipt(
+        effective_tenant, req.report, req.receipt_id, allow_redacted_artifacts=True,
+    )
+    publication_report = req.report
+    if receipt is not None:
+        golden_filename = build_golden_test_filename(
+            req.report.file_path, receipt.runtime == "node",
+            is_java=receipt.runtime == "java", is_dotnet=receipt.runtime == "dotnet",
+        ) if req.include_golden_test and receipt.tests_sha256 is not None else ""
+        publication_report = req.report.model_copy(update={"golden_test_filename": golden_filename})
+    pr_title = (req.pr_title or "").strip() or build_pr_title(publication_report, receipt=receipt)
     pr_body = build_pr_markdown(
-        req.report,
+        publication_report,
         include_golden_test=req.include_golden_test,
         receipt=receipt,
     )
@@ -1105,6 +1118,8 @@ async def create_live_github_pr(
             golden_test_code=req.report.golden_test_code,
             receipt=receipt,
             deployable_code=deployable if isinstance(deployable, str) else None,
+            characterization_tests=req.report.characterization_tests,
+            parity_result=req.report.parity,
             transport=transport,
         )
     except PrExporterError as exc:
