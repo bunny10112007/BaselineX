@@ -1,0 +1,8 @@
+# Replace this hostname with a domain you control, pointing to the dedicated VM.
+runner.example.com {
+    reverse_proxy 127.0.0.1:8090 {
+        transport http {
+            response_header_timeout 510s
+        }
+    }
+}

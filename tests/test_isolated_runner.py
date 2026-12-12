@@ -37,6 +37,11 @@ def test_docker_command_requires_gvisor_and_has_no_host_mounts():
     assert "-v" not in argv
     assert "--privileged" not in argv
     assert "--env" not in argv
+    assert "nofile=256:256" in argv
+    assert "/tmp:rw,nosuid,nodev,size=128m,mode=1777" in argv
+    # A finite file-size limit kills .NET's sparse W^X JIT mapping at startup.
+    # Actual storage remains bounded by tmpfs and the read-only root above.
+    assert not any(arg.startswith("fsize=") for arg in argv)
 
 
 async def test_gateway_requires_token_and_hmac_before_running(monkeypatch):
