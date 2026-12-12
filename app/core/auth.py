@@ -1,7 +1,12 @@
 import hmac
+import hashlib
+import json
+import logging
 import os
+import re
 from fastapi import Depends, HTTPException, Request
 
+from app.core import is_cloud_mode
 from app.core.tenant import TenantContext, get_tenant_context
 from app.services.auth_service import (
     API_KEY_PREFIX,
@@ -13,6 +18,8 @@ from app.services.auth_service import (
 )
 
 API_KEYS_ENV_VAR = "BASELINEX_API_KEYS"
+SCOPED_API_KEYS_ENV = "BASELINEX_SCOPED_API_KEYS"
+logger = logging.getLogger(__name__)
 AUTH_ERROR_DETAIL = "Invalid or missing API key"
 LOGIN_VERIFICATION_REQUIRED_DETAIL = "Login verification required before accessing workspace endpoints."
 ALLOWLIST_DENIED_DETAIL = "Account is not authorized by workspace allowlist policy."
@@ -31,9 +38,42 @@ def get_configured_api_keys() -> tuple[str, ...]:
     return tuple(keys)
 
 
+def get_scoped_api_keys() -> dict[str, TenantContext]:
+    """Operator-managed SHA-256 key digests mapped to exact tenant identities."""
+    raw = os.getenv(SCOPED_API_KEYS_ENV, "").strip()
+    if not raw:
+        return {}
+    try:
+        entries = json.loads(raw)
+        if not isinstance(entries, dict):
+            raise ValueError("Expected key mapping")
+        result = {}
+        for digest, scope in entries.items():
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError("Invalid key digest")
+            if not isinstance(scope, dict) or set(scope) != {"org_id", "workspace_id", "actor"}:
+                raise ValueError("Incomplete key scope")
+            result[digest] = TenantContext.model_validate(scope)
+        return result
+    except (ValueError, TypeError):
+        logger.error("Invalid scoped API key configuration; scoped keys rejected.")
+        return {}
+
+
+def resolve_scoped_key(presented: str | None) -> TenantContext | None:
+    if not presented:
+        return None
+    digest = hashlib.sha256(presented.encode("utf-8")).hexdigest()
+    match = None
+    for expected, scope in get_scoped_api_keys().items():
+        if hmac.compare_digest(digest, expected):
+            match = scope
+    return match
+
+
 def is_api_key_auth_enabled() -> bool:
     """Return True when one or more valid API keys are configured."""
-    return bool(get_configured_api_keys())
+    return bool(os.getenv(SCOPED_API_KEYS_ENV, '').strip() or (not is_cloud_mode() and get_configured_api_keys()))
 
 
 def is_auth_gate_enabled() -> bool:
@@ -70,8 +110,17 @@ def is_valid_api_key(presented_key: str, allowed_keys: tuple[str, ...]) -> bool:
 
 def require_api_key(request: Request) -> str | None:
     """Enforce API key or verified user session when auth/login gate is enabled."""
-    allowed_keys = get_configured_api_keys()
+    allowed_keys = () if is_cloud_mode() else get_configured_api_keys()
     presented_key = extract_api_key(request)
+    request.state.api_key_tenant = None
+    scoped = resolve_scoped_key(presented_key)
+    if scoped is not None:
+        request.state.api_key_tenant = scoped
+        request.state.session_user = None
+        request.state.session_token = None
+        request.state.session_login_verified = True
+        request.state._session_checked = True
+        return "scoped-api-key"
     if allowed_keys and presented_key and is_valid_api_key(presented_key, allowed_keys):
         request.state.session_user = None
         request.state.session_token = None
@@ -114,7 +163,7 @@ def require_api_key(request: Request) -> str | None:
             )
         return f"session:{active_session.user.id}"
 
-    if allowed_keys or is_auth_required() or is_login_gate_enabled():
+    if is_auth_gate_enabled():
         raise HTTPException(
             status_code=401,
             detail=AUTH_ERROR_DETAIL,

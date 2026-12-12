@@ -208,6 +208,7 @@ export function App() {
       const next: WorkspaceConfig = {
         ...prev,
         api_key: "",
+        llm_api_key: "",
       };
       saveWorkspaceConfig(next);
       return next;
@@ -291,6 +292,7 @@ export function App() {
                 api_key: "",
                 org_id: meData.user!.org_id,
                 workspace_id: meData.user!.workspace_id,
+                llm_api_key: "",
               };
               saveWorkspaceConfig(next);
               return next;

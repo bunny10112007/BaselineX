@@ -12,7 +12,7 @@ async def client():
         yield ac
 
 
-async def test_readiness_and_health_report_key_mode_without_leaking_secrets(client, monkeypatch):
+async def test_readiness_and_health_report_key_mode_without_leaking_secrets(client, monkeypatch, configure_scoped_keys):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("BASELINEX_LLM_API_KEY", raising=False)
     monkeypatch.delenv("BASELINEX_OFFLINE_MODE", raising=False)
@@ -55,7 +55,7 @@ async def test_readiness_and_health_report_key_mode_without_leaking_secrets(clie
 
     # 4) Cloud mode without isolated runner surfaces runner_ready=False
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
-    monkeypatch.setenv("BASELINEX_API_KEYS", "cloud-readiness-key")
+    configure_scoped_keys(["cloud-readiness-key"])
     h_cloud = await client.get("/api/health")
     assert h_cloud.status_code == 200
     assert h_cloud.json()["runner_ready"] is False

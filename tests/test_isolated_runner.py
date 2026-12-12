@@ -300,12 +300,12 @@ async def test_gateway_returns_429_when_tenant_concurrency_saturated(monkeypatch
         assert "x-baselinex-signature" in first_res.headers
 
 
-async def test_cloud_runner_failure_never_falls_back(monkeypatch):
+async def test_cloud_runner_failure_never_falls_back(monkeypatch, configure_scoped_keys):
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
     monkeypatch.setenv("BASELINEX_RUNNER_URL", "https://runner.example")
     monkeypatch.setenv("BASELINEX_RUNNER_TOKEN", "x" * 32)
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
-    monkeypatch.setenv("BASELINEX_API_KEYS", "test-key")
+    configure_scoped_keys(["test-key"])
 
     def unavailable(_job):
         raise runner_client.RunnerError("offline")
@@ -322,10 +322,10 @@ async def test_cloud_runner_failure_never_falls_back(monkeypatch):
     assert res.status_code == 503
 
 
-async def test_cloud_dispatches_parity_and_trace_remotely(monkeypatch, mock_isolated_runner):
+async def test_cloud_dispatches_parity_and_trace_remotely(monkeypatch, mock_isolated_runner, configure_scoped_keys):
     monkeypatch.setenv("BASELINEX_CLOUD_MODE", "true")
     monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
-    monkeypatch.setenv("BASELINEX_API_KEYS", "test-key")
+    configure_scoped_keys(["test-key"])
     original = runner_client.run_remote
     operations = []
     def record(job):

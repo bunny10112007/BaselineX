@@ -95,7 +95,7 @@ export function getDefaultWorkspaceConfig(): WorkspaceConfig {
 let volatileKeys = { api_key: "", llm_api_key: "" };
 
 export function loadWorkspaceConfig(): WorkspaceConfig {
-  const fallback = getDefaultWorkspaceConfig();
+  const fallback = { ...getDefaultWorkspaceConfig(), ...volatileKeys };
   if (typeof window === "undefined") {
     return fallback;
   }
@@ -132,14 +132,14 @@ export function loadWorkspaceConfig(): WorkspaceConfig {
 
 export function saveWorkspaceConfig(config: WorkspaceConfig): void {
   if (typeof window === "undefined") return;
+  const { api_key, llm_api_key, ...preferences } = config;
+  volatileKeys = { api_key: api_key || "", llm_api_key: llm_api_key || "" };
   try {
-    const { api_key, llm_api_key, ...preferences } = config;
-    volatileKeys = { api_key, llm_api_key: llm_api_key ?? "" };
     window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(preferences));
-    window.dispatchEvent(new Event(WORKSPACE_CHANGE_EVENT));
   } catch {
-    // Ignore private browsing or storage quota errors
+    // Preferences may be unavailable; in-memory credentials still work.
   }
+  window.dispatchEvent(new Event(WORKSPACE_CHANGE_EVENT));
 }
 
 export function buildWorkspaceHeaders(
