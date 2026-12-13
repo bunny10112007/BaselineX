@@ -64,6 +64,10 @@ The launcher checks and starts the gateway even when the tunnel is already
 running. Re-running it reuses the existing tunnel and keep-alive process, and
 prints the current public URL so it can be compared with Render's configuration.
 A healthy tunnel process alone does not mean the Linux gateway is available.
+The launcher also checks the tunnel's public authentication response. If the
+temporary hostname has expired, it replaces only the verified BaseLineX tunnel
+process and prints a new URL. That new URL must be saved in Render before hosted
+verification can run again; the existing service token stays unchanged.
 
 The .NET JIT needs a sparse memory-backed file without a finite RLIMIT_FSIZE.
 The gateway retains its read-only root, 128 MB writable temporary filesystem,

@@ -31,6 +31,31 @@ for ($runnerAttempt = 0; $runnerAttempt -lt 20; $runnerAttempt++) {
 if (-not $runnerReady) { throw 'The gateway is not ready; the tunnel was not started.' }
 $runnerTunnelLog = Join-Path $runnerStateDir 'tunnel-stderr.log'
 $runnerTunnel = $runnerExisting
+if ($runnerTunnel -and $runnerTunnel.ProcessName -eq 'cloudflared') {
+    $runnerOldLog = Get-Content -Raw -LiteralPath $runnerTunnelLog -ErrorAction SilentlyContinue
+    $runnerOldUrl = ''
+    if ($runnerOldLog) {
+        $runnerOldUrl = [regex]::Match($runnerOldLog, 'https://[a-z0-9-]+\.trycloudflare\.com').Value
+    }
+    $runnerPublicReady = $false
+    if ($runnerOldUrl) {
+        try {
+            Invoke-WebRequest -Uri ($runnerOldUrl + '/v1/execute') -Method Post -Body '{}' -ContentType application/json -UseBasicParsing -TimeoutSec 8 | Out-Null
+        } catch {
+            $runnerPublicReady = $_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401
+        }
+    }
+    if (-not $runnerPublicReady) {
+        $runnerOwnedProcess = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $runnerTunnel.Id)
+        if (-not $runnerOwnedProcess.CommandLine -or $runnerOwnedProcess.CommandLine -notmatch 'http://127\.0\.0\.1:8090(?:\s|"|$)') {
+            throw 'The recorded tunnel process could not be verified as this runner. No process was stopped.'
+        }
+        Write-Output 'The previous tunnel is unreachable. Replacing the expired runner tunnel.'
+        Stop-Process -Id $runnerTunnel.Id -ErrorAction Stop
+        $runnerTunnel.WaitForExit()
+        $runnerTunnel = $null
+    }
+}
 if (-not $runnerTunnel -or $runnerTunnel.ProcessName -ne 'cloudflared') {
     $runnerTunnelExe = (Get-Command cloudflared -ErrorAction Stop).Source
     $runnerTunnel = Start-Process $runnerTunnelExe -ArgumentList @('tunnel', '--url', 'http://127.0.0.1:8090', '--protocol', 'http2', '--no-autoupdate') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runnerStateDir 'tunnel.log') -RedirectStandardError $runnerTunnelLog -PassThru
@@ -38,6 +63,10 @@ if (-not $runnerTunnel -or $runnerTunnel.ProcessName -ne 'cloudflared') {
 @{ keep_alive_pid = $runnerKeepAlive.Id; tunnel_pid = $runnerTunnel.Id } | ConvertTo-Json | Set-Content -LiteralPath $runnerStatePath
 for ($runnerAttempt = 0; $runnerAttempt -lt 40; $runnerAttempt++) {
     $runnerLog = Get-Content -Raw -LiteralPath $runnerTunnelLog -ErrorAction SilentlyContinue
+    if (-not $runnerLog) {
+        Start-Sleep -Milliseconds 500
+        continue
+    }
     $runnerMatch = [regex]::Match([string]$runnerLog, 'https://[a-z0-9-]+\.trycloudflare\.com')
     if ($runnerMatch.Success) {
         Write-Output ('Runner URL: ' + $runnerMatch.Value)
