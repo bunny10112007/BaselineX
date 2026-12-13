@@ -1,8 +1,88 @@
 import json
+import asyncio
+import zipfile
+from pathlib import Path
 import httpx
 import pytest
 
 from app.main import app
+
+
+async def test_provider_rate_limit_pauses_without_fabricating_a_parity_failure(client, monkeypatch):
+    from app.routes import modernize as routes
+    from app.services.modernizer import ModernizerServiceError
+
+    async def limited(**kwargs):
+        assert kwargs["file_path"] == "cli.py"
+        raise ModernizerServiceError(429, "Provider quota reached; resume after reset.")
+
+    monkeypatch.setattr(routes, "_execute_and_record_run", limited)
+    response = await client.post("/api/modernize/batch-stream", json={
+        "files": [{"relative_path": "cli.py", "source_code": "print(1)\n", "target_runtime": "Python 3.12"}],
+        "stop_on_failure": True,
+    })
+    events = _parse_sse_events(response.text)
+    assert [name for name, _ in events] == ["file_started", "batch_paused"]
+    assert events[-1][1]["status"] == "PROVIDER_RATE_LIMITED"
+    assert events[-1][1]["failed_count"] == 0
+    assert "resume after reset" in events[-1][1]["detail"]
+
+
+async def test_payroll_batch_keeps_verified_prefix_and_cli_can_resume(client, monkeypatch):
+    from app.routes import modernize as routes
+    from app.services.modernizer import ModernizerServiceError
+
+    monkeypatch.setenv("BASELINEX_OFFLINE_MODE", "true")
+    with zipfile.ZipFile(Path(__file__).parents[1] / "demo-repos/legacy_payroll_py.zip") as archive:
+        sources = {name: archive.read(name).decode() for name in archive.namelist() if name.endswith(".py")}
+    order = ["utils/brackets.py", "services/calculator.py", "cli.py"]
+    files = [{"relative_path": path, "source_code": sources[path], "target_runtime": "Python 3.12"} for path in order]
+    original = routes._execute_and_record_run
+
+    async def pause_cli(**kwargs):
+        if kwargs["file_path"] == "cli.py":
+            raise ModernizerServiceError(429, "Provider quota reached.")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(routes, "_execute_and_record_run", pause_cli)
+    response = await client.post("/api/modernize/batch-stream", json={"files": files, "repo_files": sources})
+    events = _parse_sse_events(response.text)
+    completed = [data for name, data in events if name == "file_completed"]
+    assert [data["relative_path"] for data in completed] == order[:2]
+    assert all(data["parity_verified"] for data in completed)
+    assert events[-1][1]["verified_count"] == 2
+    assert events[-1][1]["failed_count"] == 0
+    assert events[-1][1]["status"] == "PROVIDER_RATE_LIMITED"
+
+    monkeypatch.setattr(routes, "_execute_and_record_run", original)
+    resumed = await client.post("/api/modernize/batch-stream", json={"files": files[2:], "repo_files": sources})
+    resumed_events = _parse_sse_events(resumed.text)
+    assert [data["relative_path"] for name, data in resumed_events if name == "file_started"] == ["cli.py"]
+    assert resumed_events[1][1]["parity_verified"] is True
+    assert resumed_events[-1][0] == "batch_finished"
+
+
+async def test_batch_sends_heartbeats_while_provider_is_waiting(client, monkeypatch):
+    from app.routes import modernize as routes
+    from app.services.modernizer import ModernizerServiceError
+    original_wait = asyncio.wait
+    calls = []
+
+    async def delayed(**_kwargs):
+        await asyncio.sleep(0.03)
+        raise ModernizerServiceError(429, "Provider quota reached.")
+
+    async def short_wait(tasks, *, timeout):
+        calls.append(timeout)
+        return await original_wait(tasks, timeout=0.001 if len(calls) == 1 else 1)
+
+    monkeypatch.setattr(routes, "_execute_and_record_run", delayed)
+    monkeypatch.setattr(routes.asyncio, "wait", short_wait)
+    response = await client.post("/api/modernize/batch-stream", json={"files": [{
+        "relative_path": "cli.py", "source_code": "print(1)", "target_runtime": "Python 3.12",
+    }]})
+    assert ": keep-alive\n\n" in response.text
+    assert _parse_sse_events(response.text)[-1][1]["status"] == "PROVIDER_RATE_LIMITED"
 
 
 @pytest.fixture

@@ -180,6 +180,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
   const zipAbortRef = useRef<AbortController | null>(null);
   const githubAbortRef = useRef<AbortController | null>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
+  const batchContextRef = useRef<string | null>(null);
   const roiAbortRef = useRef<AbortController | null>(null);
   const activeRepoPathRef = useRef<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -562,22 +563,47 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
     setApplyStatus(null);
     setIsBatchRunning(true);
 
+    const batchContext = JSON.stringify({
+      files: repoScan.files.map(entry => [entry.relative_path, entry.source_code, runtimeForRepoEntry(entry)]),
+      policy: policyEnabled ? policyYaml : null,
+    });
+    const resuming = ["paused", "error", "stopped"].includes(batchSummary.state) && batchContextRef.current === batchContext;
+    batchContextRef.current = batchContext;
+    const preservedReports: Record<string, ModernizationReport> = {};
+    if (resuming) {
+      for (const entry of repoScan.files) {
+        const previous = batchReports[entry.relative_path];
+        if (previous?.status === "VERIFIED_PARITY" && previous.parity.parity_verified &&
+            previous.target_runtime === runtimeForRepoEntry(entry) &&
+            (previous.policy_evaluation?.passed ?? true)) {
+          preservedReports[entry.relative_path] = previous;
+        }
+      }
+    }
+    const pendingFiles = repoScan.files.filter(entry => !preservedReports[entry.relative_path]);
+    const preservedCount = Object.keys(preservedReports).length;
+    if (pendingFiles.length === 0) {
+      batchAbortRef.current = null;
+      setIsBatchRunning(false);
+      setBatchSummary({ state: "finished", verifiedCount: preservedCount, failedCount: 0, totalFiles: repoScan.files.length });
+      return;
+    }
     const queuedStatuses: Record<string, BatchNodeStatus> = {};
     for (const entry of repoScan.files) {
-      queuedStatuses[entry.relative_path] = "queued";
+      queuedStatuses[entry.relative_path] = preservedReports[entry.relative_path] ? "VERIFIED_PARITY" : "queued";
     }
     setBatchStatuses(queuedStatuses);
-    setBatchReports({});
+    setBatchReports(preservedReports);
     setBatchSummary({
       state: "running",
-      verifiedCount: 0,
+      verifiedCount: preservedCount,
       failedCount: 0,
       totalFiles: repoScan.total_files,
-      activeFile: repoScan.files[0]?.relative_path,
+      activeFile: pendingFiles[0]?.relative_path,
     });
 
-    const reportsMap: Record<string, ModernizationReport> = {};
-    let verified = 0;
+    const reportsMap: Record<string, ModernizationReport> = { ...preservedReports };
+    let verified = preservedCount;
     let failed = 0;
 
     const processEvent = (eventName: string, payload: Record<string, unknown>) => {
@@ -626,12 +652,18 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
       }
       if (eventName === "batch_paused") {
         const pausedRel = String(payload.relative_path ?? "");
+        const detail = typeof payload.detail === "string" ? payload.detail : undefined;
+        if (detail) {
+          setErrorMsg(detail);
+          setBatchStatuses(prev => ({ ...prev, [pausedRel]: "queued" }));
+        }
         setBatchSummary({
           state: "paused",
-          verifiedCount: Number(payload.verified_count ?? verified),
+          verifiedCount: preservedCount + Number(payload.verified_count ?? (verified - preservedCount)),
           failedCount: Number(payload.failed_count ?? failed),
-          totalFiles: Number(payload.total_files ?? repoScan.files.length),
+          totalFiles: repoScan.files.length,
           pausedOn: pausedRel,
+          errorMessage: detail,
         });
         const failedEntry = repoScan.files.find((f) => f.relative_path === pausedRel);
         if (failedEntry) {
@@ -642,9 +674,9 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
       if (eventName === "batch_finished") {
         setBatchSummary({
           state: "finished",
-          verifiedCount: Number(payload.verified_count ?? verified),
+          verifiedCount: preservedCount + Number(payload.verified_count ?? (verified - preservedCount)),
           failedCount: Number(payload.failed_count ?? failed),
-          totalFiles: Number(payload.total_files ?? repoScan.files.length),
+          totalFiles: repoScan.files.length,
         });
       }
     };
@@ -655,7 +687,7 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          files: repoScan.files.map((entry) => ({
+          files: pendingFiles.map((entry) => ({
             relative_path: entry.relative_path,
             source_code: entry.source_code,
             target_runtime: runtimeForRepoEntry(entry),
@@ -720,6 +752,9 @@ export const ModernizerWorkspace: React.FC<ModernizerWorkspaceProps> = ({
 
   const runModernize = async () => {
     if (!legacyCode.trim() || isRunning) return;
+    // A manually edited single-file run must not be reused as evidence for the
+    // unchanged repository snapshot on a later queue resume.
+    batchContextRef.current = null;
     const publicCompiler = targetRuntime === "Python 3.14";
     if (publicCompiler && !window.confirm("Run PUBLIC, non-sensitive code with OnlineCompiler.io? Source and output may be retained for 365 days. Never submit private repositories, personal data or credentials. Python 3.14 stdout and pytest only; no fuzzing or tracing.")) return;
     runAbortRef.current?.abort();

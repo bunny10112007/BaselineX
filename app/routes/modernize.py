@@ -735,7 +735,7 @@ async def stream_batch_modernization(
                     continue
 
                 try:
-                    report = await _execute_and_record_run(
+                    run_task = asyncio.create_task(_execute_and_record_run(
                         file_path=item.relative_path,
                         legacy_code=item.source_code,
                         target_runtime=item.target_runtime,
@@ -743,7 +743,17 @@ async def stream_batch_modernization(
                         policy=policy_cfg,
                         tenant=tenant,
                         llm_config=llm_config,
-                    )
+                    ))
+                    try:
+                        while not run_task.done():
+                            completed, _ = await asyncio.wait({run_task}, timeout=10.0)
+                            if not completed:
+                                yield ": keep-alive\n\n"
+                        report = await run_task
+                    finally:
+                        if not run_task.done():
+                            run_task.cancel()
+                            await asyncio.gather(run_task, return_exceptions=True)
                 except QuotaExceededError as exc:
                     yield _format_sse(
                         "batch_paused",
@@ -773,6 +783,16 @@ async def stream_batch_modernization(
                     )
                     return
                 except (ModernizerServiceError, LlmProviderError) as exc:
+                    if exc.status_code == 429:
+                        yield _format_sse("batch_paused", {
+                            "relative_path": item.relative_path,
+                            "status": "PROVIDER_RATE_LIMITED",
+                            "detail": exc.detail,
+                            "verified_count": verified_count,
+                            "failed_count": failed_count,
+                            "total_files": total,
+                        })
+                        return
                     report = _build_batch_error_report(item, exc.detail, tenant=tenant)
 
                 policy_passed = (

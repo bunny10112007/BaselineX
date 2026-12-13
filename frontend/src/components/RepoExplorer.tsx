@@ -358,7 +358,7 @@ export const RepoExplorer: React.FC<RepoExplorerProps> = ({
                     className="h-8 flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-md bg-brand-500 hover:bg-brand-400 text-xs font-medium text-bx-on-accent transition-colors"
                   >
                     <Play className="w-3 h-3 fill-current" />
-                    <span>Modernize Entire Repo</span>
+                    <span>{["paused", "error", "stopped"].includes(batchSummary.state) ? "Resume queue" : "Modernize Entire Repo"}</span>
                   </button>
                 ) : (
                   <button
@@ -411,6 +411,9 @@ export const RepoExplorer: React.FC<RepoExplorerProps> = ({
                     {batchSummary.failedCount > 0 ? ` · ${batchSummary.failedCount} fail` : ""}
                   </span>
                 </div>
+              )}
+              {batchSummary.state === "paused" && batchSummary.errorMessage && (
+                <p role="alert" className="text-xs text-rose-300 leading-relaxed">{batchSummary.errorMessage}</p>
               )}
             </div>
           )}

@@ -788,6 +788,39 @@ def _build_modernization_prompts(
     return system_instruction, "\n".join(prompt_parts)
 
 
+def _gemini_retry_delay(exc: genai_errors.APIError, attempt: int) -> float | None:
+    """Honor short provider cooldowns; do not retry exhausted daily/zero quotas."""
+    details = getattr(exc, "details", {})
+    error = details.get("error", details) if isinstance(details, dict) else {}
+    entries = error.get("details", []) if isinstance(error, dict) else []
+    entries = entries if isinstance(entries, list) else []
+    quota_text = json.dumps(entries).lower()
+    if any(marker in quota_text for marker in ("perday", "per_day", "per day")):
+        return None
+    if "limit: 0" in str(getattr(exc, "message", "")).lower():
+        return None
+    for entry in entries:
+        if not isinstance(entry, dict) or not str(entry.get("@type", "")).endswith("RetryInfo"):
+            continue
+        match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)s", str(entry.get("retryDelay", "")))
+        if match:
+            delay = float(match.group(1))
+            return max(1.0, delay) if delay <= 60 else None
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", {}) or {}
+    raw_delay = headers.get("Retry-After", "")
+    try:
+        delay = float(raw_delay)
+    except (TypeError, ValueError):
+        delay = None
+    if delay is not None:
+        return max(1.0, delay) if 0 <= delay <= 60 else None
+    message = str(getattr(exc, "message", "")).lower()
+    if "perminute" in quota_text or "rate limit" in message or "temporar" in message:
+        return min(15.0 * (2 ** attempt), 60.0)
+    return None
+
+
 def _invoke_gemini_with_retry_sync(
     *,
     file_path: str,
@@ -800,7 +833,8 @@ def _invoke_gemini_with_retry_sync(
     thinking_level = (os.getenv("GEMINI_THINKING_LEVEL", "").strip() or "MEDIUM").upper()
     active_client = client if client is not None else genai.Client(api_key=api_key)
 
-    for attempt in range(2):
+    retry_wait = 0.0
+    for attempt in range(4):
         try:
             resp = active_client.models.generate_content(
                 model=model_id,
@@ -819,8 +853,13 @@ def _invoke_gemini_with_retry_sync(
                 time.sleep(1.0)
                 continue
             if code == 429:
+                delay = _gemini_retry_delay(exc, attempt)
+                if delay is not None and attempt < 3 and retry_wait + delay <= 120:
+                    retry_wait += delay
+                    time.sleep(delay)
+                    continue
                 raise ModernizerServiceError(
-                    429, "Gemini API rate limit reached. Retry shortly or clear GEMINI_API_KEY for offline mode."
+                    429, "Gemini quota or rate limit reached before verification. Wait for the provider quota to reset, then resume the queue. Verified modules are preserved; no parity result was produced for this module."
                 ) from exc
             if code in (400, 401, 403):
                 detail = scrub_text_of_secrets(
