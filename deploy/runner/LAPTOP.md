@@ -51,12 +51,19 @@ References:
 
 ## Starting again after a Windows restart
 
-Run `deploy/runner/start-laptop-runner.ps1` from PowerShell. It starts the
+Run `.\deploy\runner\start-laptop-runner.cmd` from PowerShell or Command Prompt.
+The launcher uses a process-only PowerShell execution policy exception and does
+not change any saved Windows execution policies. It starts the
 installed Linux gateway, waits for its authentication boundary, and starts a
 hidden Quick Tunnel. It prints only the public tunnel URL. Update that URL in
 Render and redeploy whenever it changes. The protected service token remains in
 `/etc/baselinex-runner/runner.env` inside `BaseLineXRunner`; never paste it into
 chat or commit it. No automatic Windows startup task is installed.
+
+The launcher checks and starts the gateway even when the tunnel is already
+running. Re-running it reuses the existing tunnel and keep-alive process, and
+prints the current public URL so it can be compared with Render's configuration.
+A healthy tunnel process alone does not mean the Linux gateway is available.
 
 The .NET JIT needs a sparse memory-backed file without a finite RLIMIT_FSIZE.
 The gateway retains its read-only root, 128 MB writable temporary filesystem,
