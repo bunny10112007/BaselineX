@@ -52,6 +52,7 @@ from app.services.sql_modernizer import (
     is_sql_target,
 )
 from app.services.tracer import ExecutionTraceSummary, capture_python_execution_trace_sync
+from app.services.verified_rewrite import find_verified_rewrite
 
 
 class ModernizerServiceError(Exception):
@@ -1879,8 +1880,10 @@ async def modernize_and_verify_module(
     attempts: list[ParityAttempt] = []
     api_key = active_llm.api_key if active_llm.provider == "gemini" else ""
     shared_client = genai.Client(api_key=api_key) if (api_key and not _is_offline_mode()) else None
+    reused_rewrite = False
 
     async def _request_plan(feedback_text: str | None) -> ModernizationPlan:
+        nonlocal reused_rewrite
         if candidate_code is not None:
             safe_candidate = redact_with_known_map(candidate_code, secret_map)
             return ModernizationPlan(
@@ -1890,26 +1893,30 @@ async def modernize_and_verify_module(
                 characterization_tests="def test_imports():\n    import legacy_mod\n    import modern_mod\n" if not (is_js or is_sql or is_java or is_dotnet) else "import test from 'node:test';\ntest('modules load', async () => { await import('./legacy_mod.cjs'); await import('./modern_mod" + (Path(normalized_path).suffix or ".js") + "'); });\n",
                 migration_notes=["Candidate is fixed; automatic repair is disabled for submitted patches."],
             )
-        if use_custom_llm_dispatch:
+        try:
+            if use_custom_llm_dispatch:
+                return await asyncio.to_thread(
+                    _call_byo_llm_modernizer_sync, normalized_path, redacted_source,
+                    numbered_source, target_runtime, active_llm, feedback_text, shared_client,
+                )
             return await asyncio.to_thread(
-                _call_byo_llm_modernizer_sync,
-                normalized_path,
-                redacted_source,
-                numbered_source,
-                target_runtime,
-                active_llm,
-                feedback_text,
-                shared_client,
+                _call_gemini_modernizer_sync, normalized_path, redacted_source,
+                numbered_source, target_runtime, feedback_text, shared_client,
             )
-        return await asyncio.to_thread(
-            _call_gemini_modernizer_sync,
-            normalized_path,
-            redacted_source,
-            numbered_source,
-            target_runtime,
-            feedback_text,
-            shared_client,
-        )
+        except ModernizerServiceError as exc:
+            if exc.status_code != 429 or active_llm.provider != "gemini" or secret_map or is_js or is_sql or is_java or is_dotnet:
+                raise
+            cached = await asyncio.to_thread(find_verified_rewrite, active_tenant, normalized_path, legacy_code, target_runtime)
+            if cached is None:
+                raise
+            reused_rewrite = True
+            return ModernizationPlan(
+                module_summary="Reused a previously verified rewrite after Gemini reached its quota. Behavioral verification was executed again for this run.",
+                citations=[LineCitation(file_path=normalized_path, start_line=1, end_line=max(1, line_count), finding="Prior rewrite selected for fresh verification against this unchanged source.")],
+                modernized_code=cached,
+                characterization_tests="def test_imports():\n    import legacy_mod\n    import modern_mod\n",
+                migration_notes=["Generation source: prior verified rewrite from this workspace. No new AI generation was available; all parity evidence and the receipt are from this run."],
+            )
 
     try:
         try:
@@ -1941,6 +1948,8 @@ async def modernize_and_verify_module(
                     self_heal_reason=(
                         "Attempt 1 passed baseline parity and characterization tests."
                         if parity.parity_verified
+                        else "The prior rewrite failed fresh verification; patch remains blocked while AI generation is unavailable."
+                        if reused_rewrite
                         else "Attempt 1 failed parity verification; triggering self-heal pass with stdout & test diagnostics."
                     ),
                 )
@@ -1974,7 +1983,7 @@ async def modernize_and_verify_module(
                 )
                 attempt_1_divergence = attempt_1_trace.first_divergence
 
-            if not parity.parity_verified and candidate_code is None:
+            if not parity.parity_verified and candidate_code is None and not reused_rewrite:
                 feedback = redact_with_known_map(
                     _build_self_heal_feedback(parity, plan.modernized_code),
                     secret_map,
